@@ -12,6 +12,16 @@
 
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
+  '7.0.0': [
+    'NUEVO DISEÑO, EMPEZANDO POR EL DASHBOARD. La aplicación estrena un estilo más limpio: modo oscuro en negro puro, modo claro en blanco perla y una letra nueva pensada para leer cifras. El Dashboard es la primera pantalla rediseñada; las demás ya usan los colores nuevos y se irán rediseñando una por una.',
+    'TU DEUDA DE UN VISTAZO. La cifra grande es tu deuda total, con el porcentaje del cupo que usas y una barra que la reparte en compras, diferidas y avances. Si la deuda pasa el cupo, te lo dice.',
+    'PRÓXIMOS PAGOS ORDENADOS POR URGENCIA, con el total por pagar arriba: primero lo vencido, luego lo que vence en los próximos días, cada uno con su fecha límite.',
+    'LAS COMPRAS DE TUS ÚLTIMOS SEIS CICLOS, en barras pequeñas debajo de "Compras del ciclo", para comparar el mes en curso con los anteriores. Pasa el mouse por una barra para ver su monto.',
+    'LOS INTERESES DEL MES SUMAN EXACTO. La tarjeta de intereses muestra también el de la última cuota de los planes que ya terminaron: entraba en el total, pero no se veía en el detalle.',
+    'CADA TARJETA MUESTRA CUÁNTO DE SU CUPO USAS, su disponible y su próximo corte, y su deuda es la misma que ves al abrirla (con los saldos a favor ya descontados).',
+    'EL TEMA SE CAMBIA CON UN INTERRUPTOR CLARO / OSCURO arriba a la derecha, y la fecha de hoy aparece bajo el título de cada pantalla.',
+    'LA LETRA NUEVA VIENE DENTRO DE LA APLICACIÓN: no se descarga de internet.',
+  ],
   '6.8.0': [
     'EL ASISTENTE DETECTA LAS COMPRAS QUE EL BANCO COBRA AL 0%. El extracto imprime la tasa de cada compra: 0% es una compra nacional y una tasa mayor es internacional. Si la aplicacion la tiene clasificada distinto, el asistente lo avisa con el interes que sobra o que falta y te ofrece corregirla con un clic ("Marcar como nacional" o "Marcar como internacional"), en todas sus partes si la compra esta dividida.',
     'LA SUGERENCIA DE "COMPRA INTERNACIONAL" APRENDE DE TUS CORRECCIONES. Antes bastaba una compra marcada por error para que el formulario siguiera sugiriendo "internacional" en todas las siguientes de ese comercio. Ahora manda la clasificacion mas reciente: en cuanto corriges una, deja de sugerirse. Tambien se corrigieron las compras de comercios que el banco cobra al 0% y estaban marcadas como internacionales.',
