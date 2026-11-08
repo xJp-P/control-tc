@@ -13,6 +13,9 @@
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
   '7.0.0': [
+    'NUEVO: MIS COMPRAS. Debajo del Dashboard hay una vista con lo tuyo de todas las tarjetas, sin terceros ni avances. Lo primero que ves es cuánto gastaste este mes: tus compras del ciclo más la cuota de lo que diferiste en él.',
+    'Aparte aparecen las cuotas de meses anteriores y el total, que es el impacto real en tu flujo de caja. Cada tarjeta muestra los mismos subtotales y su fecha de corte; al abrirla ves el detalle, y cada compra diferida indica su cuota, por ejemplo "Cuota 2/12".',
+    'El panel "Compras del ciclo" del Dashboard ahora lleva a Mis compras y aclara que su cifra incluye terceros.',
     'LA PESTAÑA PROYECCIONES, RENOVADA. Arriba ves en qué mes quedas libre de cuotas, cuánto falta por pagar y lo que viene: la próxima cuota, el mes de mayor alivio y cuánto pagarás en un año.',
     'La cuota de cada mes se apila en una gráfica por diferidas y avances, con el detalle al pasar el ratón. La tabla separa los años y dice cuánto queda después de cada mes.',
     'CORREGIDO: la fecha en que terminas de pagar cambiaba según el selector de 12, 24 o 36 meses, y con un plan más largo anunciaba una fecha falsa. Ahora el selector solo recorta la gráfica y la tabla.',

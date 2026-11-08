@@ -867,6 +867,73 @@ tr.f:hover .tb-chev, .tb-chev.abierta { color: var(--text); }
   .py-grafica { padding: 22px 20px 18px; }
   .py-eje span:not(.enero):nth-child(even) { visibility: hidden; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   MIS COMPRAS v7: reutiliza .dash-hero, .res-ciclo y las tablas .tb-*. Solo lo propio va aqui.
+   OJO: en las tablas v7 las clases x-* se ocultan en ancho reducido; aqui las columnas usan mc-*.
+   ═══════════════════════════════════════════════════════════════════ */
+.mc-sub { font-size: 13px; color: var(--text-3); margin-top: 12px; }
+/* La invitacion al mes anterior: un enlace discreto, sin peso de boton. */
+.mc-ver { padding: 0; border: 0; background: none; font: inherit; color: var(--text-2); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.mc-ver:hover { color: var(--text); text-decoration-color: currentColor; }
+.mc-ver:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.mc-meta { margin-top: 26px; gap: 10px 48px; }
+.mc-cuotas, .mc-total { display: flex; align-items: baseline; gap: 8px; }
+.mc-usd { font-size: 12px; color: var(--text-3); }
+.mc-reparto { font-size: 12.5px; color: var(--text-3); margin-top: 28px; }
+.mc-hero > .ds-segbar { margin-top: 10px; }
+.mc-hero > .loading { padding: 40px 0 28px; }
+.mc-seccion { margin-top: 44px; }
+
+/* Una fila por tarjeta: su corte, sus dos subtotales y el total. */
+.mc-tarjetas .c-tj { width: auto; } .mc-tarjetas .c-corte { width: 96px; } .mc-tarjetas .c-nuevas { width: 160px; } .mc-tarjetas .c-ant { width: 160px; } .mc-tarjetas .c-tot { width: 150px; } .mc-tarjetas .c-chev { width: 56px; }
+.tb-t.mc-tarjetas tr.f > td { padding-top: 15px; padding-bottom: 15px; }
+.mc-quien { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.mc-quien > span:last-child { min-width: 0; }
+.mc-corte { font-size: 13px; line-height: 21px; color: var(--text-2); }
+.mc-corte-sub { display: none; }
+.mc-sin .d-n, .mc-sin .m, .mc-sin .m2, .mc-sin .mc-corte { color: var(--text-3); }
+.mc-sin .ds-glyph { opacity: .5; }
+
+/* La tabla de la tarjeta: solo lectura, tres columnas y la fecha una sola vez por dia. */
+.mc-panel { padding: 8px 28px 14px; }
+.mc-libro { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13.5px; }
+.mc-libro .l-fecha { width: 76px; } .mc-libro .l-val { width: 150px; }
+.mc-libro th { position: static; background: transparent; padding: 14px 12px 12px; font-size: 12px; font-weight: 400; color: var(--text-3); text-align: left; text-transform: none; letter-spacing: 0; white-space: nowrap; border-bottom: 1px solid var(--line-strong); }
+.mc-libro th.r, .mc-libro td.r { text-align: right; }
+.mc-libro td { padding: 11px 12px; vertical-align: top; border-bottom: 1px solid var(--line); }
+.mc-libro tbody tr:hover { background: transparent; }
+.mc-libro .fe { line-height: 21px; color: var(--text-2); white-space: nowrap; }
+/* Dentro de un mismo dia, la linea tenue arranca en la descripcion. */
+.mc-libro tr.sd > td.fe { border-bottom-color: transparent; }
+.mc-libro tbody tr:last-child > td { border-bottom-color: transparent; }
+.mc-libro tr.mc-g td { padding: 24px 12px 10px; font-size: 13px; }
+.mc-libro tr.mc-g:first-child td { padding-top: 16px; }
+.mc-libro tr.mc-g .nom { font-weight: 600; color: var(--text); }
+.mc-g-tot { float: right; color: var(--text-3); font-size: 12.5px; }
+.mc-g-tot b { font-weight: 600; color: var(--text); }
+
+/* El panel del Dashboard lleva a esta vista. */
+.dash-tile-ir { cursor: pointer; transition: border-color .15s var(--ease); }
+.dash-tile-ir:hover { border-color: var(--line-strong); }
+.dash-tile-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.dash-tile-link svg { color: var(--text-3); }
+.dash-tile-ir:hover .dash-tile-link svg { color: var(--text); }
+.dash-tile-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.res-ciclo button:disabled { opacity: .3; cursor: default; background: transparent; color: var(--text-2); }
+
+@media (max-width: 1240px) {
+  .mc-tarjetas col.c-corte { width: 0; }
+  .mc-tarjetas .mc-colcorte { padding-left: 0 !important; padding-right: 0 !important; font-size: 0; }
+  .mc-tarjetas .mc-colcorte > * { display: none !important; }
+  .mc-corte-sub { display: inline; }
+}
+@media (max-width: 1100px) {
+  .mc-tarjetas .c-nuevas, .mc-tarjetas .c-ant, .mc-tarjetas .c-tot { width: 128px; }
+  .mc-tarjetas .c-chev { width: 44px; }
+  .mc-panel { padding: 8px 16px 12px; }
+  .mc-libro .l-val { width: 120px; } .mc-libro .l-fecha { width: 66px; }
+}
 </style>
 </head>
 <body>
@@ -884,6 +951,7 @@ tr.f:hover .tb-chev, .tb-chev.abierta { color: var(--text); }
 <script src="js/formularios.js"></script>
 <script src="js/pagos.js"></script>
 <script src="js/proyecciones.js"></script>
+<script src="js/mis_compras.js"></script>
 <script src="js/calculadora.js"></script>
 <script src="js/historial.js"></script>
 <script src="js/terceros.js"></script>

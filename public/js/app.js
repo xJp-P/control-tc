@@ -277,6 +277,7 @@ function App() {
   const [initialTab, setInitialTab] = useState(null);
   function selectCard(id, tab) { setSelectedCardId(id); setInitialTab(tab || null); setView('card'); }
   function goToDashboard() { setView('dashboard'); setSelectedCardId(null); loadTarjetas(); }
+  function irAMisCompras() { setView('compras'); setSelectedCardId(null); loadTarjetas(); }
 
   function saveNewCard(data) {
     api('/tarjetas', { method: 'POST', body: data }).then(r => {
@@ -308,6 +309,9 @@ function App() {
         // Dashboard
         e('div', { className: 'nav-item' + (view === 'dashboard' ? ' active' : ''), onClick: goToDashboard },
           e(Ico, { name: 'home', size: 18 }), 'Dashboard'
+        ),
+        e('div', { className: 'nav-item' + (view === 'compras' ? ' active' : ''), onClick: irAMisCompras },
+          e(Ico, { name: 'bag', size: 18 }), 'Mis compras'
         ),
 
         // Tarjetas section — solo activas
@@ -420,7 +424,8 @@ function App() {
       ),
 
       e('div', { className: 'content' },
-        view === 'dashboard' && e(GlobalDashboard, { tarjetas, onSelectCard: selectCard, onNewCard: () => setShowNewCardModal(true) }),
+        view === 'dashboard' && e(GlobalDashboard, { tarjetas, onSelectCard: selectCard, onNewCard: () => setShowNewCardModal(true), onMisCompras: irAMisCompras }),
+        view === 'compras' && e(MisCompras, { tarjetas }),
         view === 'card' && selectedCardId && e(CardView, { tarjetaId: selectedCardId, initialTab, onBack: goToDashboard, onRefreshTarjetas: loadTarjetas }),
         view === 'calculadora' && e(Calculadora, { tarjetas }),
         view === 'historial' && e(Historial),

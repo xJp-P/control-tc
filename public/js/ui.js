@@ -66,7 +66,7 @@ const DS = {
     }, DS.tip(p.texto, p.nombre, p.color, extra, DS.borde(i, n))),
 };
 
-function CicloPicker({ value, onChange }) {
+function CicloPicker({ value, onChange, max }) {
   function shift(delta) {
     const [y, m] = value.split('-').map(Number);
     const d = new Date(y, m - 1 + delta);
@@ -76,7 +76,7 @@ function CicloPicker({ value, onChange }) {
   return e('div', { className: 'res-ciclo', role: 'group', 'aria-label': 'Ciclo' },
     e('button', { type: 'button', title: 'Ciclo anterior', 'aria-label': 'Ciclo anterior', onClick: () => shift(-1) }, e(Ico, { name: 'chevron-left', size: 16 })),
     e('span', null, label),
-    e('button', { type: 'button', title: 'Ciclo siguiente', 'aria-label': 'Ciclo siguiente', onClick: () => shift(1) }, e(Ico, { name: 'chevron-right', size: 16 }))
+    e('button', { type: 'button', title: 'Ciclo siguiente', 'aria-label': 'Ciclo siguiente', disabled: !!max && value >= max, onClick: () => shift(1) }, e(Ico, { name: 'chevron-right', size: 16 }))
   );
 }
 
