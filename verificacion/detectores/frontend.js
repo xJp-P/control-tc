@@ -3575,7 +3575,177 @@ const F20 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20];
+// ═══ F21 — Proyecciones v7 ═══
+// El defecto que la vigila: la fecha de "libre de cuotas" salia del ultimo mes DENTRO del horizonte elegido,
+// asi que con 12 meses y un plan de 36 anunciaba una fecha falsa. Aqui el selector solo recorta lo dibujado.
+const F21_MES = (inicio, k) => { const p = inicio.split('-').map(Number), d = new Date(Date.UTC(p[0], p[1] - 1 + k, 1)); return d.toISOString().slice(0, 7); };
+const F21_SERIE = (n) => {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const mes = F21_MES('2020-03', i), dif = 300000 - 1000 * i, av = i < 18 ? 200000 : 0;
+    // El mes 2 imita el redondeo del backend: totalExtracto no siempre es la suma exacta de las dos columnas.
+    out.push({ mes, fechaCorte: mes + '-30', totalDiferidas: dif, totalAvances: av, interesesDiferidas: 10000, interesesAvances: av ? 5000 : 0, totalExtracto: dif + av + (i === 2 ? 1 : 0) });
+  }
+  return out;
+};
+const F21 = {
+  id: 'F21',
+  nombre: 'Pestana Proyecciones v7: la fecha no depende del selector y las cifras cuadran',
+  medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(crudo).join('') : (n.hijos || []).map(crudo).join(''));
+    const texto = n => crudo(n).replace(/\s+/g, ' ').trim();
+    const num = s => { const m = /\$([\d.]+)/.exec(String(s)); return m ? parseInt(m[1].replace(/\./g, ''), 10) : 0; };
+    const TJ = { id: 21 };
+    const dibujar = (datos, rango, hoy) => {
+      const sem = []; sem[0] = datos === null ? null : Object.assign({ tarjetaId: TJ.id }, datos); sem[1] = rango || 24;
+      const c = montarConEstado(raiz, sem);
+      c.todayISO = () => hoy || '2020-03-10';
+      return { arbol: c.Proyecciones({ tarjeta: TJ }), c };
+    };
+    const celda = (fila, clase, valor) => num(texto(nodosConClase(nodosConClase(fila, clase)[0], valor)[0]));
+    const LARGA = { proyeccion: F21_SERIE(40) }, CORTA = { proyeccion: F21_SERIE(20) };
+    let v12, v24, v36;
+    try { v12 = dibujar(LARGA, 12); v24 = dibujar(LARGA, 24); v36 = dibujar(LARGA, 36); }
+    catch (e) { return resultado(false, {}, ['FALLO renderizando Proyecciones: ' + e.message]); }
+    if (v24.c.__hooks[0] !== null || v24.c.__hooks[1] !== 24) return resultado(false, {}, ['FALLO de sanidad: las ranuras 0 (data) y 1 (rango) de Proyecciones cambiaron']);
+
+    // [A] La fecha y lo que se pide al backend no dependen del selector.
+    [[v12, 12], [v24, 24], [v36, 36]].forEach(([v, r]) => {
+      const fig = texto(nodosConClase(v.arbol, 'dash-hero-figure')[0]);
+      if (fig !== 'Julio 2023') F('[A]: con ' + r + ' meses la fecha dice "' + fig + '" y debe decir "Julio 2023"');
+      const chip = texto(nodosConClase(v.arbol, 'ds-chip')[0]);
+      if (chip !== 'En 40 meses') F('[A]: con ' + r + ' meses el chip dice "' + chip + '"');
+      const urls = [];
+      v.c.api = u => { urls.push(u); return Promise.resolve({ proyeccion: [] }); };
+      const ef = v.c.__efectos[0];
+      if (!ef) { F('[A]: no hay efecto que cargue la proyeccion'); return; }
+      ef.fn();
+      cifras.url = urls[0];
+      if (!/meses=120(&|$)/.test(urls[0] || '')) F('[A]: con ' + r + ' meses se pide "' + urls[0] + '": el horizonte no puede salir del selector');
+      if (!Array.isArray(ef.deps) || ef.deps.length !== 1 || ef.deps[0] !== TJ.id) F('[A]: el efecto vuelve a pedir datos por algo distinto a la tarjeta');
+    });
+
+    // [B] El selector recorta grafica y tabla, por mes y no por posicion.
+    [[v12, 12], [v24, 24], [v36, 36]].forEach(([v, r]) => {
+      const col = nodosConClase(v.arbol, 'py-col').length, fil = nodosConClase(v.arbol, 'f').length, eje = (nodosConClase(v.arbol, 'py-eje')[0].hijos[0] || []).length;
+      if (col !== r || fil !== r || eje !== r) F('[B]: con ' + r + ' meses hay ' + col + ' barras, ' + fil + ' filas y ' + eje + ' marcas');
+    });
+    const botones = (nodosConClase(v24.arbol, 'py-rango')[0].hijos[0] || []);
+    if (botones.length !== 3) F('[B]: el selector debe ofrecer 12, 24 y 36 meses');
+    else {
+      const activos = botones.filter(b => b.props.className === 'activa');
+      if (activos.length !== 1 || texto(activos[0]) !== '24 meses') F('[B]: el selector no marca el horizonte activo');
+      botones[0].props.onClick();
+      const ll = v24.c.__setState.filter(x => x.ranura === 1).pop();
+      if (!ll || ll.valor !== 12) F('[B]: el boton de 12 meses no cambia el horizonte');
+    }
+    const conHueco = { proyeccion: F21_SERIE(30).filter((f, i) => i !== 5) };
+    const hueco = dibujar(conHueco, 12);
+    if (nodosConClase(hueco.arbol, 'f').length !== 11) F('[B]: un mes sin cuota no debe adelantar el recorte (hay ' + nodosConClase(hueco.arbol, 'f').length + ' filas, deben ser 11)');
+
+    // [C] Fila, tabla y panel son los mismos pesos.
+    const toda = dibujar(CORTA, 36);
+    const filas = nodosConClase(toda.arbol, 'f');
+    if (filas.length !== 20) return resultado(false, cifras, ['FALLO de sanidad: se esperaban 20 filas y hay ' + filas.length]);
+    let suma = 0, queda;
+    const totalHero = num(texto(nodosConClase(toda.arbol, 'py-total')[0]));
+    let restante = totalHero;
+    filas.forEach((fl, i) => {
+      const d = celda(fl, 'py-dif', 'm2'), a = celda(fl, 'py-av', 'm2'), t = celda(fl, 'py-tot', 'm');
+      if (d + a !== t) F('[C]: la fila ' + i + ' no suma: ' + d + ' + ' + a + ' != ' + t);
+      suma += t; restante -= t;
+      queda = texto(nodosConClase(fl, 'py-queda')[0]);
+      if (restante > 0 && num(queda) !== restante) F('[C]: en la fila ' + i + ' "Queda despues" dice ' + queda + ' y deberia ser ' + restante);
+    });
+    cifras.total = totalHero;
+    if (suma !== totalHero) F('[C]: las filas suman ' + suma + ' y "Cuotas por pagar" dice ' + totalHero);
+    if (queda !== 'Sin cuotas') F('[C]: el ultimo mes debe decir "Sin cuotas" y dice "' + queda + '"');
+    const leyenda = nodosConClase(toda.arbol, 'val').reduce((s, n) => s + num(texto(n)), 0);
+    if (leyenda !== totalHero) F('[C/PARTICION]: la leyenda suma ' + leyenda + ' y el total es ' + totalHero);
+    const barra = nodosConClase(toda.arbol, 'ds-seg').reduce((s, n) => s + parseInt(n.props.style.flex, 10), 0);
+    if (barra !== totalHero) F('[C/PARTICION]: la barra reparte ' + barra + ' de ' + totalHero);
+    const intHero = num(texto(nodosConClase(toda.arbol, 'py-intereses')[0]));
+    const intEsperado = F21_SERIE(20).reduce((s, f) => s + f.interesesDiferidas + f.interesesAvances, 0);
+    if (intHero !== intEsperado) F('[C]: los intereses dicen ' + intHero + ' y son ' + intEsperado);
+    const parcial = nodosConClase(v12.arbol, 'f');
+    if (num(texto(nodosConClase(parcial[11], 'py-queda')[0])) <= 0) F('[C]: con 12 meses la ultima fila debe seguir diciendo cuanto queda de los meses no dibujados');
+
+    // [D] Lo que viene: cada dato sale del mes correcto.
+    const bloque = (v, c) => texto(nodosConClase(v.arbol, c)[0]);
+    if (bloque(v24, 'py-proxima').indexOf('Marzo 2020') === -1) F('[D]: antes del corte, la proxima cuota es la de este mes: ' + bloque(v24, 'py-proxima'));
+    const tras = bloque(dibujar(LARGA, 24, '2020-03-31'), 'py-proxima');
+    if (tras.indexOf('Abril 2020') === -1) F('[D]: con el corte ya pasado, la proxima cuota es la del mes siguiente: ' + tras);
+    const al = bloque(v24, 'py-alivio');
+    if (al.indexOf('Septiembre 2021') === -1 || al.indexOf('$201.000') === -1) F('[D]: el mayor alivio debe ser septiembre de 2021 con $201.000: ' + al);
+    const unAno = bloque(v24, 'py-unano');
+    if (unAno.indexOf('$488.000') === -1 || unAno.indexOf('marzo de 2021') === -1) F('[D]: "En un año" debe ser $488.000 en marzo de 2021: ' + unAno);
+    const unAnoHueco = bloque(hueco, 'py-unano');
+    if (unAnoHueco.indexOf('$488.000') === -1 || unAnoHueco.indexOf('marzo de 2021') === -1) F('[D]: "En un año" contó posiciones y no meses: ' + unAnoHueco);
+    if (bloque(dibujar({ proyeccion: F21_SERIE(6) }, 24), 'py-unano').indexOf('Ya sin cuotas') === -1) F('[D]: un plan que acaba antes de un año debe decir "Ya sin cuotas"');
+    let uno;
+    try { uno = dibujar({ proyeccion: F21_SERIE(1) }, 24); } catch (e) { F('[D]: una sola cuota rompe la pantalla: ' + e.message); }
+    if (uno && bloque(uno, 'py-alivio').indexOf('Abril 2020') === -1) F('[D]: con una sola cuota, el alivio es el mes siguiente: ' + bloque(uno, 'py-alivio'));
+
+    // [E] Lo que no debe afirmar nada.
+    const carg = texto(dibujar(null).arbol);
+    if (carg.indexOf('Calculando') === -1 || carg.indexOf('$') !== -1) F('[E]: mientras carga dibuja cifras: "' + carg + '"');
+    const ajena = texto(dibujar(Object.assign({ tarjetaId: 99 }, LARGA)).arbol);
+    if (ajena.indexOf('Calculando') === -1) F('[E]: muestra la proyeccion de otra tarjeta mientras llega la suya');
+    if (texto(dibujar({ error: true }).arbol).indexOf('No se pudo') === -1) F('[E]: un error del backend no se dice');
+    const vacia = dibujar({ proyeccion: [] });
+    if (texto(vacia.arbol).indexOf('Sin cuotas futuras') === -1 || nodosConClase(vacia.arbol, 'py-col').length) F('[E]: el estado sin cuotas no se muestra');
+    const larguisima = texto(nodosConClase(dibujar({ proyeccion: F21_SERIE(120) }).arbol, 'dash-hero-figure')[0]);
+    if (larguisima !== 'Más de 10 años') F('[E]: un plan que llega al borde del horizonte anuncia una fecha que no sabe: ' + larguisima);
+
+    // [F] Escala, limpieza y CSS.
+    const guias = nodosConClase(v24.arbol, 'py-guia').length;
+    cifras.guias = guias;
+    if (guias < 1 || guias > 6) F('[F]: la grafica tiene ' + guias + ' guias');
+    nodosConClase(v24.arbol, 'py-barra').forEach(b => { if (parseFloat(b.props.style.height) > 100) F('[F]: una barra se sale de la escala'); });
+    let ruido = 0;
+    recorrerArbol(v24.arbol, n => { const cl = n.props && n.props.className, st = n.props && n.props.style; if ((typeof cl === 'string' && /text-mono|badge/.test(cl)) || (st && st.fontFamily)) ruido++; });
+    if (ruido) F('[F]: la pantalla volvio a usar monoespaciada o etiquetas de color (' + ruido + ')');
+    // Las clases x-* son las columnas que las tablas v7 ocultan en ancho reducido: aqui descuadrarian la cabecera.
+    let conX = 0;
+    nodosConClase(v24.arbol, 'py-tabla').forEach(t => recorrerArbol(t, n => { if (n.props && typeof n.props.className === 'string' && /(^| )x-/.test(n.props.className)) conX++; }));
+    if (conX) F('[F]: ' + conX + ' celdas usan clases x-*, que se ocultan en ancho reducido sin ocultar su cabecera');
+    const css = leer(INDEX(raiz));
+    if (css.indexOf('.py-rango button.activa') === -1 || css.indexOf('.py-col:focus-visible .ds-tip { display: block; opacity: 1; visibility: visible; }') === -1) F('[F]: se perdio el CSS de la grafica o del selector, o el tooltip quedo invisible');
+    if (/^\.bar-chart /m.test(css)) F('[F]: volvio el CSS de las barras viejas');
+
+    // [G] El backend no se salta ni repite meses cuando hoy es 29, 30 o 31.
+    const dates = require(path.join(raiz, 'backend', 'helpers', 'dates.js'));
+    const rutaP = require.resolve(path.join(raiz, 'backend', 'routes', 'proyecciones.js'));
+    const hoyOriginal = dates.hoyLocal;
+    try {
+      dates.hoyLocal = () => '2026-10-31';
+      delete require.cache[rutaP];
+      const AV = { id: 1, tarjeta_id: 1, monto: 1200000, tasa_mv: 0.02, plazo: 12, fecha_desembolso: '2026-09-15', dia_corte: 30, comision: 0 };
+      const db = { prepare: sql => ({ all: () => (/FROM avances/.test(sql) ? [AV] : []), get: () => ({ dia_corte: 30, banco: 'Otro' }) }) };
+      let salida = null;
+      require(rutaP)(db).stack[0].route.stack[0].handle({ query: { meses: '6', tarjeta_id: '1' } }, { json: x => { salida = x; } });
+      const ms = salida.proyeccion.map(p => p.mes);
+      cifras.dia31 = ms.join(',');
+      if (cifras.dia31 !== '2026-10,2026-11,2026-12,2027-01,2027-02,2027-03') F('[G]: un dia 31 los meses salen mal: ' + cifras.dia31);
+    } catch (e) { F('[G]: no se pudo ejecutar la ruta: ' + e.message); }
+    finally { dates.hoyLocal = hoyOriginal; delete require.cache[rutaP]; }
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'la fecha de libre de cuotas vuelve a depender del horizonte que se elige en el selector',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'proyecciones.js');
+    const src = leer(p);
+    const aguja = "'&meses=' + HORIZONTE";
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro la peticion en proyecciones.js');
+    fs.writeFileSync(p, src.replace(aguja, "'&meses=' + rango"), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;
