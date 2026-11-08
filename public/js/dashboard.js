@@ -9,7 +9,7 @@
 // ═══════════════════════════════════════════════════════════════════
 // GLOBAL DASHBOARD
 // ═══════════════════════════════════════════════════════════════════
-function GlobalDashboard({ tarjetas, onSelectCard, onNewCard }) {
+function GlobalDashboard({ tarjetas, onSelectCard, onNewCard, onMisCompras }) {
   const [dashData, setDashData] = useState(null);
   const [cardDash, setCardDash] = useState({});
   const [cardDashListo, setCardDashListo] = useState(false);
@@ -146,13 +146,13 @@ function GlobalDashboard({ tarjetas, onSelectCard, onNewCard }) {
     const serie = Array.isArray(dashData.comprasPorCiclo) ? dashData.comprasPorCiclo : [];
     const n = serie.length;
     const max = Math.max(1, ...serie.map(s => s.total || 0));
-    return e('div', { className: 'ds-panel dash-tile' },
+    return e('div', { className: 'ds-panel dash-tile dash-tile-ir', onClick: onMisCompras },
       e('div', { className: 'ds-panel-head' },
-        e('h3', { className: 'ds-panel-title' }, 'Compras del ciclo'),
+        e('h3', { className: 'ds-panel-title' }, e('button', { type: 'button', className: 'dash-tile-link', title: 'Ver Mis compras', onClick: ev => { ev.stopPropagation(); onMisCompras(); } }, 'Compras del ciclo', e(Ico, { name: 'chevron-right', size: 15 }))),
         e('span', { className: 'ds-panel-aside' }, capital(mesLargo(hoy.slice(0, 7))))
       ),
       e('div', { className: 'dash-tile-value' }, fmtCOP(dashData.comprasCiclo)),
-      e('p', { className: 'dash-tile-sub' }, tarjetasActivas.length + (tarjetasActivas.length === 1 ? ' tarjeta' : ' tarjetas') + ' · ciclo en curso'),
+      e('p', { className: 'dash-tile-sub' }, tarjetasActivas.length + (tarjetasActivas.length === 1 ? ' tarjeta' : ' tarjetas') + ' · ciclo en curso · incluye terceros'),
       n > 1 && e('div', { className: 'dash-spark' },
         e('div', { className: 'dash-spark-bars', role: 'group', 'aria-label': 'Compras de los últimos ' + n + ' ciclos' },
           serie.map((s, i) => {
