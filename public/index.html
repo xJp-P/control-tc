@@ -246,11 +246,6 @@ tbody tr.row-highlight { background: var(--accent-bg); }
 .badge-intl { background: rgba(20,184,166,0.15); color: #14b8a6; }
 
 /* BAR CHART */
-.bar-chart { display: flex; align-items: flex-end; gap: 4px; height: 200px; padding: 10px 0; }
-.bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.bar { width: 100%; max-width: 40px; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 2px; transition: height 0.3s; }
-.bar-label { font-size: 10px; color: var(--text-muted); }
-.bar-value { font-size: 10px; color: var(--text-secondary); font-weight: 600; }
 
 /* PERSONA CARDS */
 .persona-dot { width: 10px; height: 10px; border-radius: 50%; }
@@ -813,6 +808,64 @@ tr.f:hover .tb-chev, .tb-chev.abierta { color: var(--text); }
   .tc-ledger .x-ban { padding-left: 0; padding-right: 0; font-size: 0; }
   .tc-ledger .x-ban > * { display: none !important; }
   .tc-ledger .l-acc { width: 76px; } .tc-ledger .l-fecha { width: 62px; } .tc-ledger .l-rem { width: 130px; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   PROYECCIONES v7: reutiliza .res-top, .dash-hero, .res-fechas y las tablas .tb-*. Solo lo propio va aqui.
+   ═══════════════════════════════════════════════════════════════════ */
+.py-sub { font-size: 13px; color: var(--text-3); margin-top: 10px; }
+.py-hero > .ds-segbar { margin-top: auto; }
+.py-hero .dash-hero-figure { font-size: clamp(38px, 2.2vw + 18px, 56px); letter-spacing: -0.035em; }
+.py-hero .dash-hero-meta { margin: 20px 0 30px; }
+.py-vacio { max-width: 620px; margin-top: 8px; }
+/* El horizonte mueve la grafica y la tabla; la fecha de arriba no depende de el. */
+.py-rango { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); }
+.py-rango button { min-width: 74px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: transparent; font: inherit; font-size: 13px; font-weight: 500; color: var(--text-3); cursor: pointer; user-select: none; }
+.py-rango button:hover { color: var(--text); }
+.py-rango button.activa { background: var(--surface-3); color: var(--text); }
+.py-rango button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* La grafica: barras finas apiladas sobre la linea base, sin numeros en cada barra. */
+.py-grafica { padding: 26px 30px 22px; }
+.py-leyenda { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 12.5px; color: var(--text-2); margin-bottom: 24px; }
+.py-leyenda span { display: inline-flex; align-items: center; gap: 8px; }
+.py-area { position: relative; height: 230px; padding-left: 58px; }
+.py-guia { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line); }
+.py-guia span { position: absolute; left: 0; top: -8px; padding-right: 8px; background: var(--surface); font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.py-barras { position: relative; display: flex; align-items: flex-end; gap: 6px; height: 100%; border-bottom: 1px solid var(--line-strong); }
+.py-col { position: relative; flex: 1 1 0; min-width: 0; max-width: 120px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; outline-offset: 2px; border-radius: 4px; }
+.py-col:hover, .py-col:focus-visible { background: var(--surface-2); }
+.py-barra { width: 100%; max-width: 22px; display: flex; flex-direction: column; gap: 2px; }
+.py-barra i { display: block; }
+.py-barra i:first-child { border-radius: 4px 4px 0 0; }
+.py-col:hover .py-barra, .py-col:focus-visible .py-barra { filter: brightness(1.15); }
+.py-col .ds-tip { bottom: auto; top: 6px; min-width: 182px; }
+.py-col:hover .ds-tip, .py-col:focus-visible .ds-tip { display: block; opacity: 1; visibility: visible; }
+.py-col .ds-tip.start { left: calc(100% + 8px); transform: none; }
+.py-col .ds-tip.end { left: auto; right: calc(100% + 8px); transform: none; }
+.py-tip-fila { display: flex; justify-content: space-between; gap: 18px; font-size: 12px; color: var(--text-2); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.py-tip-fila b { font-weight: 500; color: var(--text); }
+.py-valor { position: absolute; z-index: 1; bottom: calc(var(--alto) + 6px); left: 50%; transform: translateX(-50%); font-size: 11.5px; font-weight: 500; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.py-valor.ini { left: 0; transform: none; }
+.py-eje { display: flex; gap: 6px; padding-left: 58px; margin-top: 7px; }
+.py-eje span { flex: 1 1 0; min-width: 0; max-width: 120px; text-align: center; font-size: 11px; color: var(--text-3); line-height: 1.3; white-space: nowrap; }
+.py-eje span b { display: block; font-weight: 500; color: var(--text-2); }
+.py-eje.denso span:not(.enero):nth-child(even) { visibility: hidden; }
+
+/* La tabla: el año separa, y cada mes dice cuanto queda despues de pagarlo. */
+.py-seccion { margin-top: 44px; }
+.py-tabla .c-mes { width: auto; } .py-tabla .c-dif { width: 160px; } .py-tabla .c-av { width: 160px; } .py-tabla .c-tot { width: 170px; } .py-tabla .c-queda { width: 170px; }
+.tb-t tr.py-anio td { padding: 24px 12px 8px; font-size: 13px; font-weight: 600; color: var(--text); border-bottom: 1px solid var(--line); }
+.tb-t tr.py-anio:first-child td { padding-top: 14px; }
+.py-cambio { color: var(--text-3); }
+@media (max-width: 1240px) {
+  .py-tabla .c-dif, .py-tabla .c-av { width: 130px; } .py-tabla .c-tot, .py-tabla .c-queda { width: 140px; }
+}
+@media (max-width: 1060px) {
+  .py-tabla .c-dif, .py-tabla .c-av { width: 112px; } .py-tabla .c-tot, .py-tabla .c-queda { width: 122px; }
+  .py-barras, .py-eje { gap: 3px; }
+  .py-grafica { padding: 22px 20px 18px; }
+  .py-eje span:not(.enero):nth-child(even) { visibility: hidden; }
 }
 </style>
 </head>

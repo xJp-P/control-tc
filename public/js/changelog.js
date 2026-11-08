@@ -13,6 +13,10 @@
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
   '7.0.0': [
+    'LA PESTAÑA PROYECCIONES, RENOVADA. Arriba ves en qué mes quedas libre de cuotas, cuánto falta por pagar y lo que viene: la próxima cuota, el mes de mayor alivio y cuánto pagarás en un año.',
+    'La cuota de cada mes se apila en una gráfica por diferidas y avances, con el detalle al pasar el ratón. La tabla separa los años y dice cuánto queda después de cada mes.',
+    'CORREGIDO: la fecha en que terminas de pagar cambiaba según el selector de 12, 24 o 36 meses, y con un plan más largo anunciaba una fecha falsa. Ahora el selector solo recorta la gráfica y la tabla.',
+    'Corregido: los días 29, 30 y 31 la proyección podía saltarse un mes y repetir el siguiente.',
     'LA PESTAÑA TERCEROS, RENOVADA. Una fila por persona, ordenadas por lo que deben, con su avance de reembolso; al abrirla ves sus compras en una sola tabla, separadas por mes.',
     'Lo que le debes al banco y lo que te devolvió cada persona ahora van en columnas separadas. Para apartar en bolsillo, haz clic en el estado del reembolso.',
     'LA PESTAÑA PAGOS, RENOVADA. Arriba ves cuánto hay por pagar y de qué se compone, y tu historial: último pago, puntualidad y lo pagado en el año.',
