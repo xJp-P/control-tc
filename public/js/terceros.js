@@ -13,9 +13,11 @@ function Terceros({ tarjeta }) {
   const [saldosFavor, setSaldosFavor] = useState({ creditos: [], porPersona: {}, gestionables: {} });
   const [favorModal, setFavorModal] = useState(null);   // { persona_id, nombre, color }
   const [aplicarSel, setAplicarSel] = useState(null);   // { creditoId, compra_destino_id, monto }
+  const [abiertas, setAbiertas] = useState(null);       // acordeón: { persona_id: true }; null = solo la que más debe
+  const [listo, setListo] = useState(false);            // sin esto, mientras carga diría "$0, Todo cobrado"
 
   const loadData = useCallback(() => {
-    api('/terceros?tarjeta_id=' + tarjeta.id).then(setCompras);
+    api('/terceros?tarjeta_id=' + tarjeta.id).then(l => { setCompras(l); setListo(true); });
     api('/saldos-favor').then(setSaldosFavor).catch(() => {});
   }, [tarjeta.id]);
 
@@ -127,55 +129,43 @@ function Terceros({ tarjeta }) {
   const reembolsoCuota = (q) => Math.min(Math.max(0, q.monto_bolsillo_cuota || 0), q.total);
   const pendienteCuota = (q) => q.total - reembolsoCuota(q);
 
-  // Columna DINERO unificada (compras 1-cuota y cuotas de diferida): "Pagado" (verde) si el tercero
-  // saldó — sea por el toggle "Recibido" o porque el bolsillo/reembolso cubre el total —; "Pendiente"
-  // (rojo) si aún debe. En parcial conserva el detalle "$apartado / $total · Falta" (sigue pendiente).
-  const dineroCell = (settled, bol, total) => {
-    if (settled) return e('span', { className: 'badge badge-pagado' }, 'Pagado');
-    if (bol > 0 && total > 0 && bol < total) {
-      const falta = Math.max(0, total - bol);
-      const pct = Math.min(100, Math.round(bol / total * 100));
-      return e('div', null,
-        e('span', { className: 'badge badge-vencido' }, 'Pendiente'),
-        e('div', { style: { fontSize: 11, color: 'var(--purple)', fontWeight: 600, marginTop: 3 } }, fmtCOP(bol) + ' / ' + fmtCOP(total)),
-        e('div', { style: { background: 'var(--bg-tertiary)', borderRadius: 4, height: 4, marginTop: 3, width: 80 } },
-          e('div', { style: { background: 'var(--purple)', borderRadius: 4, height: 4, width: pct + '%' } })),
-        e('div', { style: { fontSize: 10, color: 'var(--text-muted)', marginTop: 2 } }, 'Falta: ' + fmtCOP(falta))
-      );
-    }
-    return e('span', { className: 'badge badge-vencido' }, 'Pendiente');
+  // ─── Una sola fuente de cifras ───
+  // Cada fila (una compra o una cuota) parte su total en lo recibido y lo pendiente. El mes, la persona y
+  // el panel principal SUMAN esas filas: no pueden contradecirse entre sí, y recibido + pendiente es
+  // siempre el total de la fila. Reembolso = lo que me devolvió el tercero; banco = lo que yo le debo al
+  // banco: son dos libros distintos y cada fila lleva los dos.
+  const filaDeCuota = (c, q) => {
+    const recibido = c.tercero_pagado ? q.total : reembolsoCuota(q);
+    return { c, q, mes: q.fecha_corte ? q.fecha_corte.slice(0, 7) : (c.ciclo || 'Sin ciclo'), fecha: q.fecha_corte || c.fecha, total: q.total, recibido, pendiente: q.total - recibido, bancoPagado: !!q.ciclo_pagado };
   };
+  const filaDeCompra = (c) => {
+    const total = objetivoTerceroCop(c);
+    const recibido = c.tercero_pagado ? total : Math.min(c.monto_bolsillo || 0, total);
+    return { c, q: null, mes: c.ciclo || 'Sin ciclo', fecha: c.fecha, total, recibido, pendiente: total - recibido, bancoPagado: c.estado === 'pagado' };
+  };
+  const suma = (lista, campo) => lista.reduce((s, x) => s + x[campo], 0);
 
-  // Group by persona
-  const grouped = {};
+  const grupos = {};
   compras.forEach(c => {
-    const key = c.persona_id;
-    if (!grouped[key]) grouped[key] = { persona_id: c.persona_id, nombre: c.persona_nombre, color: c.persona_color, compras: [], totalPendiente: 0, totalPendienteUsd: 0, totalRecibido: 0, totalRecibidoUsd: 0 };
-    grouped[key].compras.push(c);
-    if (c.tercero_pagado) {
-      grouped[key].totalRecibido += c.valor_cop;
-      if (c.valor_usd && c.valor_usd > 0) grouped[key].totalRecibidoUsd += c.valor_usd;
-    } else if (c.es_diferida) {
-      const reembolsado = (c.cuotas || []).reduce((s, q) => s + reembolsoCuota(q), 0);
-      grouped[key].totalPendiente += c.valor_pendiente || 0;
-      grouped[key].totalPendienteUsd += c.valor_usd_pendiente || 0;
-      grouped[key].totalRecibido += reembolsado;
-    } else {
-      const bol = c.monto_bolsillo || 0;
-      grouped[key].totalPendiente += objetivoTerceroCop(c) - bol;
-      grouped[key].totalRecibido += bol;
-      if (c.valor_usd && c.valor_usd > 0) grouped[key].totalPendienteUsd += c.valor_usd;
-    }
+    const g = grupos[c.persona_id] || (grupos[c.persona_id] = { persona_id: c.persona_id, nombre: c.persona_nombre, color: c.persona_color, compras: [], filas: [], pendiente: 0, pendienteUsd: 0, recibido: 0, nPendientes: 0 });
+    const filas = (c.es_diferida && c.cuotas && c.cuotas.length > 0) ? c.cuotas.map(q => filaDeCuota(c, q)) : [filaDeCompra(c)];
+    const usd = c.tercero_pagado ? 0 : c.es_diferida ? (c.valor_usd_pendiente || 0) : (c.valor_usd > 0 ? c.valor_usd : 0);
+    const pend = suma(filas, 'pendiente');
+    g.compras.push(c);
+    g.filas = g.filas.concat(filas);
+    g.pendiente += pend;
+    g.recibido += suma(filas, 'recibido');
+    g.pendienteUsd += usd;
+    if (pend > 0 || usd > 0) g.nPendientes++;
   });
-  const personas = Object.values(grouped);
-  const totalPendiente = compras.filter(c => !c.tercero_pagado).reduce((s, c) => s + (c.es_diferida ? (c.valor_pendiente || 0) : objetivoTerceroCop(c) - (c.monto_bolsillo || 0)), 0);
-  const totalPendienteUsd = compras.filter(c => !c.tercero_pagado).reduce((s, c) => s + (c.es_diferida ? (c.valor_usd_pendiente || 0) : (c.valor_usd || 0)), 0);
-  const totalRecibido = compras.reduce((s, c) => {
-    if (c.tercero_pagado) return s + c.valor_cop;
-    if (c.es_diferida) return s + (c.cuotas || []).reduce((a, q) => a + reembolsoCuota(q), 0);
-    return s + (c.monto_bolsillo || 0);
-  }, 0);
-  const fmtUsd = (n) => 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
+  const personas = Object.values(grupos).sort((a, b) => b.pendiente - a.pendiente || String(a.nombre).localeCompare(String(b.nombre)));
+  const totalPendiente = suma(personas, 'pendiente');
+  const totalPendienteUsd = suma(personas, 'pendienteUsd');
+  const totalRecibido = suma(personas, 'recibido');
+  const comprasPendientes = suma(personas, 'nPendientes');
+  const porMes = {};
+  personas.forEach(p => p.filas.forEach(f => { porMes[f.mes] = (porMes[f.mes] || 0) + f.pendiente; }));
+  const mesesPendientes = Object.keys(porMes).filter(k => porMes[k] > 0).sort((a, b) => b.localeCompare(a));
 
   // Compras que recibieron un cruce de saldo a favor: su estado/bolsillo NO se tocan por la vía directa
   // (Desmarcar / quitar bolsillo) porque descuadraría el crédito. Se gestionan con "Deshacer" en el
@@ -185,222 +175,169 @@ function Terceros({ tarjeta }) {
     if (ap.tipo === 'cruce' && ap.compra_destino_id != null) compraIdsConCruce.add(String(ap.compra_destino_id));
   }));
 
-  return e('div', null,
-    // Summary cards
-    e('div', { className: 'cards-row' },
-      bimonCard({
-        variant: 'warning',
-        title: 'Me Deben',
-        copValue: fmtCOP(totalPendiente),
-        usdValue: fmtUsd(totalPendienteUsd),
-        hasUsd: totalPendienteUsd > 0,
-        footerSub: compras.filter(c => !c.tercero_pagado).length + ' compras pendientes'
-      })
-    ),
+  // ─── Pantalla (v7) ─── Diseño aprobado en docs/prototipos/terceros_tarjeta_prototype.html.
+  const { fechaCorta: fc, mesLargo: mes, capital: cap, iniciales, pct } = DS;
+  const mesAnio = c => (c === 'Sin ciclo' ? c : cap(mes(c)) + ' ' + c.slice(0, 4));
+  const plural = (n, s, p) => n + ' ' + (n === 1 ? s : p);
+  const avatar = (nombre, color) => e('span', { className: 'ds-avatar', 'aria-hidden': 'true', style: { boxShadow: 'inset 0 0 0 1.5px ' + (color || 'var(--line-strong)') } }, iniciales(nombre));
+  // null = todavía nadie tocó el acordeón: abierta solo la persona que más debe.
+  const estaAbierta = (p, i) => (abiertas === null ? i === 0 : !!abiertas[p.persona_id]);
+  const alternar = (p) => setAbiertas(prev => {
+    const base = prev === null ? (personas[0] ? { [personas[0].persona_id]: true } : {}) : prev;
+    return Object.assign({}, base, { [p.persona_id]: !base[p.persona_id] });
+  });
+  const abrirFavor = p => { setAplicarSel(null); setFavorModal({ persona_id: p.persona_id, nombre: p.nombre, color: p.color }); };
 
-    personas.length === 0
-      ? e('div', { className: 'empty-state' }, e('div', { className: 'icon' }, e(Ico, { name: 'users', size: 48, color: 'var(--text-muted)' })), e('div', null, 'No hay compras asignadas a terceros'))
-      : personas.map(p => {
-          // Agrupar compras por ciclo (más reciente primero)
-          const ciclosMap = {};
-          p.compras.forEach(c => {
-            if (c.es_diferida && c.cuotas && c.cuotas.length > 0) {
-              c.cuotas.forEach(q => {
-                const cic = q.fecha_corte ? q.fecha_corte.slice(0, 7) : (c.ciclo || 'Sin ciclo');
-                if (!ciclosMap[cic]) ciclosMap[cic] = [];
-                ciclosMap[cic].push({ _compra: c, _cuota: q });
-              });
-            } else {
-              const cic = c.ciclo || 'Sin ciclo';
-              if (!ciclosMap[cic]) ciclosMap[cic] = [];
-              ciclosMap[cic].push({ _compra: c, _cuota: null });
-            }
-          });
-          const ciclos = Object.keys(ciclosMap).sort((a, b) => b.localeCompare(a));
-          return e('div', { key: p.nombre, className: 'persona-card', style: { marginBottom: 20 } },
-            e('div', { className: 'persona-card-header' },
-              e('div', { className: 'persona-name' }, e('span', { className: 'persona-dot', style: { background: p.color } }), p.nombre),
-              e('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
-                e('span', { style: { fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginRight: 4 } }, 'Total deudor'),
-                (p.totalPendiente > 0 || (p.totalPendienteUsd || 0) > 0) && e('div', { style: {
-                  background: 'rgba(251,191,36,0.10)', border: '1px solid rgba(251,191,36,0.25)',
-                  borderRadius: 8, padding: '4px 12px', display: 'flex', flexDirection: 'column', alignItems: 'flex-end'
-                } },
-                  e('span', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1 } }, 'Pendiente'),
-                  e('span', { style: { fontSize: 14, fontWeight: 700, color: 'var(--warning)', fontFamily: 'monospace' } }, fmtCOP(p.totalPendiente)),
-                  (p.totalPendienteUsd || 0) > 0 && e('span', { style: { fontSize: 12, fontWeight: 700, color: '#4FC3F7', fontFamily: 'monospace' } }, fmtUsd(p.totalPendienteUsd))
-                ),
-                (p.totalRecibido > 0 || (p.totalRecibidoUsd || 0) > 0) && e('div', { style: {
-                  background: 'rgba(52,211,153,0.10)', border: '1px solid rgba(52,211,153,0.25)',
-                  borderRadius: 8, padding: '4px 12px', display: 'flex', flexDirection: 'column', alignItems: 'flex-end'
-                } },
-                  e('span', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1 } }, 'Recibido'),
-                  e('span', { style: { fontSize: 14, fontWeight: 700, color: 'var(--success)', fontFamily: 'monospace' } }, fmtCOP(p.totalRecibido)),
-                  (p.totalRecibidoUsd || 0) > 0 && e('span', { style: { fontSize: 12, fontWeight: 700, color: '#4FC3F7', fontFamily: 'monospace' } }, fmtUsd(p.totalRecibidoUsd))
-                ),
-                // Saldo a favor del tercero (reversos): chip clickable → abre el modal de gestión.
-                // Solo aparece si hay algo que hacer: dinero sin repartir (VERDE con el monto) o algún
-                // cruce sobre una compra de un ciclo ABIERTO (gris, "Ver historial"). Si el saldo es $0 y
-                // todo se usó en meses ya pagados, ese libro está cerrado → el chip DESAPARECE: no hay
-                // razón de negocio para deshacer pagos de meses anteriores y esas compras ni salen ya en
-                // la tabla (v5.6.1). La regla vive en el backend (`gestionables`); aquí solo se consume.
-                ((saldosFavor.gestionables || {})[p.persona_id]) && (() => {
-                  const disp = saldosFavor.porPersona[p.persona_id] || 0;
-                  const activo = disp > 0;
-                  return e('div', {
-                    className: 'badge-clickable',
-                    style: { display: 'inline-flex', alignItems: 'center', gap: 8, background: activo ? 'rgba(52,211,153,0.16)' : 'var(--bg-input)', border: '1px solid ' + (activo ? 'rgba(52,211,153,0.55)' : 'var(--border)'), borderRadius: 8, padding: '6px 10px', cursor: 'pointer' },
-                    onClick: () => { setAplicarSel(null); setFavorModal({ persona_id: p.persona_id, nombre: p.nombre, color: p.color }); },
-                    title: 'Gestionar saldo a favor de ' + p.nombre
-                  },
-                    e(Ico, { name: 'dollar', size: 15, color: activo ? 'var(--success)' : 'var(--text-muted)' }),
-                    e('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.15, gap: 3 } },
-                      e('span', { style: { fontSize: 9.5, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, fontWeight: 700 } }, 'Dinero a favor'),
-                      e('span', { style: { fontSize: 13, fontWeight: 700, fontFamily: 'monospace', color: activo ? 'var(--success)' : 'var(--text-secondary)' } }, activo ? fmtCOP(disp) : 'Ver historial')
-                    ),
-                    e(Ico, { name: 'chevron-right', size: 14, color: activo ? 'var(--success)' : 'var(--text-muted)' })
-                  );
-                })()
-              )
-            ),
-            e('div', { className: 'persona-card-body' },
-              ciclos.map(cic => {
-                const rows = ciclosMap[cic];
-                const subPendiente = rows.reduce((s, { _compra: c, _cuota: q }) => {
-                  if (q) return s + (c.tercero_pagado ? 0 : pendienteCuota(q));
-                  return s + (c.tercero_pagado ? 0 : objetivoTerceroCop(c) - (c.monto_bolsillo || 0));
-                }, 0);
-                const subRecibido = rows.reduce((s, { _compra: c, _cuota: q }) => {
-                  if (q) return s + (c.tercero_pagado ? q.total : reembolsoCuota(q));
-                  return s + (c.tercero_pagado ? c.valor_cop : (c.monto_bolsillo || 0));
-                }, 0);
-                return e('div', { key: cic, style: { marginBottom: 12 } },
-                  e('div', { style: { display: 'flex', alignItems: 'center', background: 'var(--bg-tertiary)', borderRadius: 6, padding: '7px 12px', marginBottom: 8, gap: 10 } },
-                    e('span', { style: { fontWeight: 700, fontSize: 13, color: 'var(--accent)' } }, fmtCicloLabel(cic)),
-                    subPendiente > 0 && e('span', { style: { fontSize: 12, color: 'var(--text-muted)', fontWeight: 400 } }, '—'),
-                    subPendiente > 0 && e('span', { style: { fontSize: 12, color: 'var(--warning)', fontWeight: 600 } }, 'Pendiente: ' + fmtCOP(subPendiente)),
-                    subRecibido  > 0 && e('span', { style: { fontSize: 12, color: 'var(--text-muted)', fontWeight: 400 } }, subPendiente > 0 ? '·' : '—'),
-                    subRecibido  > 0 && e('span', { style: { fontSize: 12, color: 'var(--success)', fontWeight: 600 } }, 'Recibido: ' + fmtCOP(subRecibido))
-                  ),
-                  e('table', null,
-                    e('thead', null, e('tr', null,
-                      e('th', null, 'Fecha'), e('th', null, 'Descripcion'),
-                      e('th', { className: 'text-right' }, 'Valor COP'),
-                      e('th', { className: 'text-right', style: { whiteSpace: 'nowrap', color: '#4FC3F7' } }, 'Valor USD'),
-                      aplicaIntl && e('th', { className: 'text-right', style: { whiteSpace: 'nowrap' } }, 'Tasa'),
-                      aplicaIntl && e('th', { className: 'text-right', style: { whiteSpace: 'nowrap' } }, 'Int Intl'),
-                      aplicaIntl && e('th', { className: 'text-right', style: { whiteSpace: 'nowrap' } }, 'Total'),
-                      e('th', null, 'Estado TC'), e('th', null, 'Dinero'), e('th', null, '')
-                    )),
-                    e('tbody', null,
-                      rows.map(({ _compra: c, _cuota: q }) => {
-                        if (q) {
-                          // Per-cuota bolsillo: cada cuota tiene su propio monto independiente
-                          const bolCuota = q.monto_bolsillo_cuota || 0;
-                          const cubierta = !!q.cubierta_bolsillo;
-                          const bolsilloParcial = !cubierta && bolCuota > 0;
-                          const hecha = c.tercero_pagado || cubierta;
-                          return e('tr', { key: c.id + '-q' + q.num, style: hecha ? { background: 'rgba(52,211,153,0.06)' } : bolsilloParcial ? { background: 'rgba(167,139,250,0.06)' } : null },
-                            e('td', null, fmtDate(q.fecha_corte)),
-                            e('td', { style: { fontWeight: 600 } },
-                              c.descripcion,
-                              // Contador de cuota como mini "pastilla" sutil (tema oscuro), no texto plano.
-                              e('span', { className: 'badge', style: { marginLeft: 8, fontSize: 10, fontWeight: 600, background: 'var(--bg-tertiary)', color: 'var(--text-muted)', padding: '2px 6px', borderRadius: 4 } }, 'Cuota ' + badgeCuotaLabel(q.num, c.cuotas.length, c.reprog_total))
-                            ),
-                            e('td', { className: 'text-right text-mono', style: { fontWeight: 600, color: hecha ? 'var(--success)' : undefined } },
-                              (c.valor_usd && c.valor_usd > 0 && !q.total)
-                                ? e('span', { style: { color: 'var(--text-muted)' } }, '—')
-                                : fmtCOP(q.total)
-                            ),
-                            e('td', { className: 'text-right text-mono', style: { color: '#4FC3F7', fontWeight: 600 } },
-                              c.valor_usd && c.valor_usd > 0
-                                ? 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(c.valor_usd / c.cuotas.length)
-                                : e('span', { style: { color: 'var(--text-muted)' } }, '—')
-                            ),
-                            aplicaIntl && e('td', { className: 'text-right text-mono', style: { fontSize: 12 } }, e('span', { style: { color: 'var(--text-muted)' } }, '—')),
-                            aplicaIntl && e('td', { className: 'text-right text-mono', style: { fontSize: 12 } }, e('span', { style: { color: 'var(--text-muted)' } }, '—')),
-                            aplicaIntl && e('td', { className: 'text-right text-mono', style: { fontSize: 12 } }, e('span', { style: { color: 'var(--text-muted)' } }, '—')),
-                            // ESTADO TC = estado REAL con el banco de ESTA cuota (no el redundante "diferida").
-                            // Pagado si el extracto de su ciclo ya se pagó; si no, Pendiente. Mismo criterio
-                            // (y mismas clases de color) que la fila simple de abajo.
-                            e('td', null, e('span', { className: 'badge badge-' + (q.ciclo_pagado ? 'pagado' : 'pendiente') }, q.ciclo_pagado ? 'Pagado' : 'Pendiente')),
-                            e('td', null, dineroCell(hecha, bolCuota, q.total)),
-                            e('td', { style: { whiteSpace: 'nowrap', textAlign: 'right' } },
-                              (q.ciclo_pagado && hecha)
-                                // Cuota con corte pagado Y saldada por el tercero: el dinero reservado ya se
-                                // usó al pagar el extracto -> no hay bolsillo que apartar ni retirar.
-                                ? e('span', { className: 'badge', style: { background: 'rgba(148,163,184,0.15)', color: 'var(--text-muted)' } }, 'Saldada')
-                                : c.tercero_pagado
-                                  ? e('button', { className: 'btn btn-sm btn-danger', onClick: () => togglePagado(c.id) }, 'Desmarcar')
-                                  : e('button', {
-                                      className: 'btn btn-sm btn-success',
-                                      onClick: () => openBolsilloTercero(Object.assign({}, c, { _bolsilloCuota: bolCuota }), q.total, q.num)
-                                    }, 'Bolsillo')
-                            )
-                          );
-                        }
-                        const bol = c.monto_bolsillo || 0;
-                        const intlTercero = calcInteresIntlTercero(c);
-                        // El tercero debe su valor + su porción proporcional del interés intl de su
-                        // división (v4.8.2): el bolsillo cubre cuando alcanza valor+intl, igual que la
-                        // tabla principal (renderSingleRow) y la card "Me Deben" del dashboard.
-                        const objetivoTercero = objetivoTerceroCop(c);
-                        const bolCubre = bol >= objetivoTercero;
-                        const faltaBol = Math.max(0, objetivoTercero - bol);
-                        const pctBol = objetivoTercero > 0 ? Math.min(100, Math.round(bol / objetivoTercero * 100)) : 0;
-                        return e('tr', { key: c.id, style: (c.tercero_pagado || bolCubre) ? { background: 'rgba(52,211,153,0.08)' } : bol > 0 ? { background: 'rgba(167,139,250,0.06)' } : null },
-                          e('td', null, fmtDate(c.fecha)),
-                          e('td', { style: { fontWeight: 600 } }, c.descripcion,
-                            c.nota_personal && e('div', { style: { fontSize: 11, color: 'var(--text-muted)', fontWeight: 400, marginTop: 1 } }, c.nota_personal)
-                          ),
-                          e('td', { className: 'text-right text-mono', style: { fontWeight: 600, color: (c.tercero_pagado || bolCubre) ? 'var(--success)' : undefined } },
-                            (c.valor_usd && c.valor_usd > 0 && !c.valor_cop)
-                              ? e('span', { style: { color: 'var(--text-muted)' } }, '—')
-                              : fmtCOP(c.valor_cop)
-                          ),
-                          e('td', { className: 'text-right text-mono', style: { color: '#4FC3F7', fontWeight: 600 } },
-                            c.valor_usd && c.valor_usd > 0
-                              ? 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(c.valor_usd)
-                              : e('span', { style: { color: 'var(--text-muted)' } }, '—')
-                          ),
-                          aplicaIntl && tasaIntlTd(c, tarjeta),
-                          aplicaIntl && e('td', { className: 'text-right text-mono', style: { fontSize: 12 } }, intlTercero > 0 ? fmtCOP(intlTercero) : e('span', { style: { color: 'var(--text-muted)' } }, '—')),
-                          aplicaIntl && e('td', { className: 'text-right text-mono', style: { fontWeight: intlTercero > 0 ? 600 : undefined } }, fmtCOP(objetivoTercero)),
-                          // ESTADO TC = estado con el BANCO: ignora el bolsillo (que es plata del usuario, no
-                          // del banco). Una compra de tercero visible aquí aún no está pagada al banco → 'Pendiente'.
-                          // (La columna "Dinero" ya muestra si el tercero reembolsó; si el ciclo se paga, la compra
-                          // desaparece de Terceros.)
-                          e('td', null, e('span', { className: 'badge badge-' + (c.estado === 'pagado' ? 'pagado' : 'pendiente') }, c.estado === 'pagado' ? 'Pagado' : 'Pendiente')),
-                          e('td', null, dineroCell(c.tercero_pagado || bolCubre, bol, objetivoTercero)),
-                          e('td', { style: { whiteSpace: 'nowrap', textAlign: 'right' } },
-                            // Con cruce: atenuado y protegido SOLO si el cruce ya cubre el 100%. Si el
-                            // cruce es PARCIAL, cae al botón Bolsillo activo para completar el resto en
-                            // efectivo (el backend impide bajar del monto ya cruzado). v4.8.1.
-                            (compraIdsConCruce.has(String(c.id)) && (bolCubre || c.tercero_pagado))
-                              ? e('button', {
-                                  className: 'btn btn-sm btn-success',
-                                  style: { opacity: 0.5, cursor: 'not-allowed' },
-                                  // Este botón abre el modal por sí mismo (onClick), así que no depende del
-                                  // chip: por eso el texto no dice dónde está.
-                                  title: 'Esta compra recibió un saldo a favor cruzado. Gestiónalo desde "Dinero a favor".',
-                                  onClick: () => { setAplicarSel(null); setFavorModal({ persona_id: p.persona_id, nombre: p.nombre, color: p.color }); }
-                                }, 'Bolsillo')
-                              : c.tercero_pagado
-                                ? e('button', { className: 'btn btn-sm btn-danger', onClick: () => togglePagado(c.id) }, 'Desmarcar')
-                                : e('button', {
-                                    className: 'btn btn-sm btn-success',
-                                    onClick: () => openBolsilloTercero(c, objetivoTerceroCop(c))
-                                  }, 'Bolsillo')
-                          )
-                        );
-                      })
-                    )
-                  )
-                );
-              })
-            )
-          );
-        }),
+  // El estado del reembolso ES el botón del bolsillo, como en el Resumen.
+  const botonEstado = (icono, texto, titulo, onClick, estilo) => e('button', { key: 'e', type: 'button', className: 'tb-est', title: titulo, onClick, style: estilo }, icono, texto);
+  const icoRecibido = (color) => e(Ico, { key: 'i', name: 'check-circle', size: 15, color: color || 'var(--good)' });
+  const icoPendiente = () => e(Ico, { key: 'i', name: 'circle', size: 15, color: 'var(--text-3)' });
+  const lineasParcial = (abono, falta) => [
+    e('span', { key: 'a', className: 'sub ds-num' }, 'Abonó ' + fmtCOP(abono)),
+    e('span', { key: 'f', className: 'tb-falta ds-num' }, 'Falta ' + fmtCOP(falta)),
+  ];
+  const estadoFila = (f, p) => {
+    const { c, q } = f;
+    if (q) {
+      const bol = q.monto_bolsillo_cuota || 0, hecha = c.tercero_pagado || !!q.cubierta_bolsillo;
+      // Cuota de un corte ya pagado y saldada por el tercero: el dinero reservado ya se usó al pagar
+      // el extracto, así que no hay bolsillo que apartar ni retirar.
+      if (q.ciclo_pagado && hecha) return e('span', { className: 'tb-est' }, icoRecibido('var(--text-3)'), 'Saldada');
+      if (c.tercero_pagado) return e('span', { className: 'tb-est' }, icoRecibido(), 'Recibido');
+      const abrir = () => openBolsilloTercero(Object.assign({}, c, { _bolsilloCuota: bol }), q.total, q.num);
+      if (hecha) return botonEstado(icoRecibido(), 'Recibido', 'Gestionar bolsillo', abrir);
+      if (bol > 0) return [botonEstado(DS.parcial('i'), 'Parcial', 'Gestionar bolsillo', abrir)].concat(lineasParcial(bol, q.total - bol));
+      return botonEstado(icoPendiente(), 'Pendiente', 'Apartar en bolsillo', abrir);
+    }
+    const bol = c.monto_bolsillo || 0, objetivo = objetivoTerceroCop(c);
+    const soloUsd = c.valor_usd > 0 && !c.valor_cop;
+    const cubre = soloUsd ? (c.monto_bolsillo_usd || 0) >= c.valor_usd : bol >= objetivo;
+    // Con cruce al 100%: protegido. Si el cruce es PARCIAL sigue activo para completar el resto en
+    // efectivo (el backend impide bajar del monto ya cruzado). v4.8.1.
+    if (compraIdsConCruce.has(String(c.id)) && (cubre || c.tercero_pagado)) {
+      return botonEstado(icoRecibido(), 'Recibido', 'Esta compra recibió un saldo a favor cruzado. Gestiónalo desde "Dinero a favor".', () => abrirFavor(p), { cursor: 'not-allowed' });
+    }
+    if (c.tercero_pagado) return e('span', { className: 'tb-est' }, icoRecibido(), 'Recibido');
+    const abrir = () => openBolsilloTercero(c, objetivo);
+    if (cubre) return botonEstado(icoRecibido(), 'Recibido', 'Gestionar bolsillo', abrir);
+    if (bol > 0) return [botonEstado(DS.parcial('i'), 'Parcial', 'Gestionar bolsillo', abrir)].concat(lineasParcial(bol, objetivo - bol));
+    return botonEstado(icoPendiente(), 'Pendiente', 'Apartar en bolsillo', abrir);
+  };
+  const conCruceTotal = f => !f.q && compraIdsConCruce.has(String(f.c.id));
+  const subTasa = c => {
+    const esIntl = !!(c.es_internacional || (c.valor_usd && c.valor_usd > 0));
+    const congelada = c.tasa_intl != null;
+    const tasa = congelada ? c.tasa_intl : (tarjeta.tasa_mv_avances || 0);
+    if (!esIntl || !tasa) return null;
+    return e('span', { key: 't', className: 'sub ds-num' + (congelada ? '' : ' i'), title: congelada ? 'Tasa congelada de esta compra (la del extracto)' : 'Usando la tasa ACTUAL de la tarjeta (no congelada). Edita la compra y fija la del extracto.' }, pct(Number(tasa) * 100, 4));
+  };
+  const filaLibro = (f, p) => {
+    const { c, q } = f;
+    const hecha = f.pendiente <= 0 && f.total > 0;
+    const usdFila = c.valor_usd > 0 ? (q ? c.valor_usd / c.cuotas.length : c.valor_usd) : 0;
+    const soloUsd = usdFila > 0 && !f.total;
+    const interes = q ? 0 : calcInteresIntlTercero(c);
+    const subtitulo = q ? 'Cuota ' + badgeCuotaLabel(q.num, c.cuotas.length, c.reprog_total).replace('/', ' de ') : c.nota_personal;
+    const saldada = q && q.ciclo_pagado && (c.tercero_pagado || q.cubierta_bolsillo);
+    const verDesmarcar = c.tercero_pagado && !saldada && !conCruceTotal(f);
+    return e('tr', { key: c.id + (q ? '-q' + q.num : ''), className: 'fl' },
+      e('td', { className: 'fe' }, fc(f.fecha)),
+      e('td', null, e('span', { className: 'd-n', title: c.descripcion }, c.descripcion), subtitulo && e('span', { className: 'sub d-s' }, subtitulo)),
+      e('td', { className: 'r x-val' }, q ? (usdFila > 0 && f.total ? e('span', { className: 'm2 ds-num' }, fmtUsd(usdFila)) : null)
+        : [e('span', { key: 'v', className: 'm2 ds-num' }, soloUsd ? fmtUsd(usdFila) : fmtCOP(c.valor_cop)), usdFila > 0 && !soloUsd && e('span', { key: 'u', className: 'sub ds-num' }, fmtUsd(usdFila))]),
+      e('td', { className: 'r x-int' }, interes > 0 ? [e('span', { key: 'i', className: 'm2 ds-num' }, fmtCOP(interes)), subTasa(c)] : null),
+      e('td', { className: 'r' }, e('span', { className: 'm ds-num' + (hecha ? ' apag2' : '') }, soloUsd ? fmtUsd(usdFila) : fmtCOP(f.total)),
+        !aplicaIntl && usdFila > 0 && !soloUsd && e('span', { className: 'sub ds-num' }, fmtUsd(usdFila)),
+        interes > 0 && e('span', { className: 'sub ds-num int-inline' }, 'Int. ' + fmtCOP(interes))),
+      e('td', { className: 'x-ban' }, e('span', { className: 'tc-banco' + (f.bancoPagado ? ' pagado' : '') }, f.bancoPagado ? 'Pagado' : 'Por pagar')),
+      e('td', null, estadoFila(f, p)),
+      e('td', { className: 'acc' }, verDesmarcar ? e('button', { type: 'button', className: 'tc-boton b', onClick: () => togglePagado(c.id) }, 'Desmarcar') : null));
+  };
+  // El libro de una persona: UNA tabla; los meses son separadores.
+  const libro = p => {
+    const meses = {};
+    p.filas.forEach(f => { (meses[f.mes] = meses[f.mes] || []).push(f); });
+    const orden = Object.keys(meses).sort((a, b) => b.localeCompare(a));
+    const filas = orden.flatMap(m => {
+      const lista = meses[m].slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+      const debe = suma(lista, 'pendiente'), recibido = suma(lista, 'recibido');
+      return [e('tr', { key: 'm' + m, className: 'mes' }, e('td', { colSpan: 8 },
+        e('span', { className: 'nom' }, mesAnio(m)),
+        e('span', { className: 'res' },
+          debe > 0 && e('span', { key: 'd', className: 'ds-num' }, 'Debe ', e('b', null, fmtCOP(debe))),
+          recibido > 0 && e('span', { key: 'r', className: 'ds-num' }, 'Recibido ', e('b', null, fmtCOP(recibido))))))]
+        .concat(lista.map(f => filaLibro(f, p)));
+    });
+    return e('table', { className: 'tc-ledger' + (aplicaIntl ? '' : ' sin-intl') },
+      e('colgroup', null, ['l-fecha', '', 'l-val', 'l-int', 'l-tot', 'l-ban', 'l-rem', 'l-acc'].map((k, i) => e('col', { key: i, className: k || undefined }))),
+      e('thead', null, e('tr', null,
+        e('th', { scope: 'col' }, 'Fecha'), e('th', { scope: 'col' }, 'Descripción'), e('th', { scope: 'col', className: 'r x-val' }, 'Valor'), e('th', { scope: 'col', className: 'r x-int' }, 'Interés'),
+        e('th', { scope: 'col', className: 'r' }, aplicaIntl ? 'Total' : 'Valor'), e('th', { scope: 'col', className: 'x-ban' }, 'Banco'), e('th', { scope: 'col' }, 'Reembolso'), e('th', { scope: 'col' }, e('span', { className: 'sr-only' }, 'Acciones')))),
+      e('tbody', null, filas));
+  };
+  const filaPersona = (p, i) => {
+    const abierta = estaAbierta(p, i);
+    const total = p.pendiente + p.recibido, porc = total > 0 ? p.recibido / total * 100 : 0;
+    const disponible = saldosFavor.porPersona[p.persona_id] || 0;
+    const nMeses = new Set(p.compras.map(c => c.ciclo)).size;
+    return [
+      e('tr', { key: p.persona_id, className: 'f clic tc-persona', onClick: () => alternar(p) },
+        e('td', null, e('span', { className: 'tc-quien' }, avatar(p.nombre, p.color), e('span', null,
+          e('span', { className: 'd-n' }, p.nombre),
+          e('span', { className: 'sub d-s' }, plural(p.compras.length, 'compra', 'compras') + ' · ' + plural(nMeses, 'mes', 'meses'))))),
+        e('td', { className: 'r x-pend' }, e('span', { className: 'm2 ds-num' }, String(p.nPendientes))),
+        e('td', { className: 'r x-rec' }, e('span', { className: 'm2 ds-num' }, fmtCOP(p.recibido))),
+        e('td', null, e('span', { className: 'tc-av' },
+          e('span', { className: 'dash-meter-track', style: { background: 'color-mix(in srgb, var(--good) 16%, transparent)' } }, e('span', { className: 'dash-meter-fill', style: { display: 'block', width: porc + '%', background: 'var(--good)' } })),
+          e('span', { className: 'pct ds-num' }, Math.round(porc) + ' %'))),
+        e('td', { className: 'r tc-debe' }, p.pendiente > 0 || !(p.pendienteUsd > 0)
+          ? (p.pendiente > 0 ? e('span', { className: 'm ds-num' }, fmtCOP(p.pendiente)) : e('span', { className: 'tb-est tc-al-dia' }, icoRecibido(), 'Al día'))
+          : e('span', { className: 'm ds-num' }, fmtUsd(p.pendienteUsd)),
+          p.pendiente > 0 && p.pendienteUsd > 0 && e('span', { className: 'sub ds-num' }, '+ ' + fmtUsd(p.pendienteUsd))),
+        // Solo aparece si hay algo que hacer: dinero sin repartir, o un cruce sobre un ciclo ABIERTO.
+        // La regla vive en el backend (`gestionables`); aquí solo se consume. v5.6.1.
+        e('td', { className: 'r' }, (saldosFavor.gestionables || {})[p.persona_id] && e('button', {
+          type: 'button', className: 'tc-favor ds-num' + (disponible > 0 ? '' : ' sin-saldo'), title: 'Gestionar saldo a favor de ' + p.nombre,
+          onClick: ev => { ev.stopPropagation(); abrirFavor(p); } }, disponible > 0 ? fmtCOP(disponible) : 'Ver historial')),
+        e('td', { className: 'tb-acc' }, e('span', { className: 'tb-acc-in' }, e('button', {
+          type: 'button', className: 'tb-chev' + (abierta ? ' abierta' : ''), title: 'Ver las compras', 'aria-label': 'Ver las compras de ' + p.nombre, 'aria-expanded': abierta,
+          onClick: ev => { ev.stopPropagation(); alternar(p); } }, e(Ico, { name: 'chevron-down', size: 16 }))))),
+      abierta ? e('tr', { key: p.persona_id + '-det', className: 'tb-det' }, e('td', { colSpan: 7 }, e('div', { className: 'ds-panel tb-plan tc-panel' }, libro(p)))) : null,
+    ];
+  };
+  const totalGeneral = totalPendiente + totalRecibido, porcTotal = totalGeneral > 0 ? totalRecibido / totalGeneral * 100 : 0;
+  const totalFavor = personas.reduce((s, p) => s + (saldosFavor.porPersona[p.persona_id] || 0), 0);
+
+  return e('div', null,
+    !listo && compras.length === 0 ? e('div', { className: 'loading' }, 'Cargando...') : e('div', { className: 'res' },
+      e('section', { className: 'res-top', 'aria-label': 'Lo que te deben' },
+        e('article', { className: 'ds-panel dash-hero' },
+          e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Me deben'),
+            totalPendiente > 0 || totalPendienteUsd > 0
+              ? e('span', { className: 'ds-chip ds-chip-neutral' }, e(Ico, { name: 'users', size: 14 }), plural(personas.filter(p => p.pendiente > 0 || p.pendienteUsd > 0).length, 'persona', 'personas'))
+              : e('span', { className: 'ds-chip ds-chip-good' }, e(Ico, { name: 'check-circle', size: 14, color: 'var(--good)' }), 'Todo cobrado')),
+          e('div', { className: 'dash-hero-figure' }, e('span', { className: 'cur' }, '$'), fmtCOP(totalPendiente).replace('$', ''), totalPendienteUsd > 0 && e('span', { className: 'ds-usd-pill ds-num' }, '+ ' + fmtUsd(totalPendienteUsd))),
+          e('p', { className: 'tc-sub' }, comprasPendientes > 0 ? plural(comprasPendientes, 'compra pendiente', 'compras pendientes') : 'Sin compras pendientes'),
+          totalGeneral > 0 && e('div', { className: 'res-meter' },
+            e('div', { className: 'dash-meter-track', role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(porcTotal), style: { background: 'color-mix(in srgb, var(--good) 16%, transparent)' } },
+              e('div', { className: 'dash-meter-fill', style: { width: porcTotal + '%', background: 'var(--good)' } })),
+            e('div', { className: 'dash-meter-lbl' }, e('span', null, 'Recibido ' + fmtCOP(totalRecibido)), e('span', { className: 'ds-num' }, 'de ' + fmtCOP(totalGeneral)))),
+          totalFavor > 0 && e('div', { className: 'dash-hero-meta' }, e('div', { className: 'ds-kv' }, e('span', { className: 'k' }, 'Dinero a favor'), e('span', { className: 'v ds-num', style: { color: 'var(--good-text)' } }, fmtCOP(totalFavor))))),
+        e('article', { className: 'ds-panel tc-por-mes' },
+          e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Por mes'), e('span', { className: 'ds-panel-aside' }, 'Lo que falta cobrar')),
+          mesesPendientes.length > 0
+            ? e('div', { className: 'ds-rows' }, mesesPendientes.slice(0, 6).map(k => e('div', { key: k, className: 'ds-row' }, e('span', { className: 'k' }, mesAnio(k)), e('span', { className: 'v ds-num' }, fmtCOP(porMes[k])))))
+            : e('p', { className: 'tb-vacio' }, 'Nada pendiente.'))),
+      e('section', { className: 'tb', 'aria-label': 'Personas' },
+        e('div', { className: 'tc-cab' }, e('h2', null, 'Personas'), personas.length > 0 && e('p', null, 'Ordenadas por lo que deben')),
+        personas.length === 0
+          ? e('p', { className: 'tb-vacio' }, 'No hay compras asignadas a terceros en esta tarjeta.')
+          : e('div', { className: 'tb-wrap' }, e('table', { className: 'tb-t tc-personas', 'aria-label': 'Personas' },
+              e('colgroup', null, ['c-per', 'c-pend', 'c-rec', 'c-av', 'c-debe', 'c-fav', 'c-chev'].map(k => e('col', { key: k, className: k }))),
+              e('thead', null, e('tr', null,
+                e('th', { scope: 'col' }, 'Persona'), e('th', { scope: 'col', className: 'r x-pend' }, 'Pendientes'), e('th', { scope: 'col', className: 'r x-rec' }, 'Recibido'), e('th', { scope: 'col' }, 'Avance'),
+                e('th', { scope: 'col', className: 'r' }, 'Debe'), e('th', { scope: 'col', className: 'r' }, 'A favor'), e('th', { scope: 'col' }, e('span', { className: 'sr-only' }, 'Abrir')))),
+              e('tbody', null, personas.flatMap(filaPersona)))))),
 
     // Modal bolsillo (diferidas y compras normales de terceros)
     bolsilloModal && (() => {

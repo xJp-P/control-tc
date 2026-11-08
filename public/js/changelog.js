@@ -13,6 +13,8 @@
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
   '7.0.0': [
+    'LA PESTAÑA TERCEROS, RENOVADA. Una fila por persona, ordenadas por lo que deben, con su avance de reembolso; al abrirla ves sus compras en una sola tabla, separadas por mes.',
+    'Lo que le debes al banco y lo que te devolvió cada persona ahora van en columnas separadas. Para apartar en bolsillo, haz clic en el estado del reembolso.',
     'LA PESTAÑA PAGOS, RENOVADA. Arriba ves cuánto hay por pagar y de qué se compone, y tu historial: último pago, puntualidad y lo pagado en el año.',
     'Una sola línea de tiempo (Pagados, Por pagar y Próximos) con cada pago debajo del mes al que corresponde. Ya no hay una lista aparte de pagos.',
     'Desaparece el contador de extractos pendientes, que contaba los meses futuros como si se debieran.',

@@ -253,14 +253,7 @@ tbody tr.row-highlight { background: var(--accent-bg); }
 .bar-value { font-size: 10px; color: var(--text-secondary); font-weight: 600; }
 
 /* PERSONA CARDS */
-.persona-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
-.persona-card-header { padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-subtle); }
-.persona-name { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
 .persona-dot { width: 10px; height: 10px; border-radius: 50%; }
-.persona-total { font-size: 18px; font-weight: 700; color: var(--accent); }
-.persona-card-body { padding: 0; }
-.persona-card-body table { font-size: 12px; }
-.persona-card-body td, .persona-card-body th { padding: 7px 14px; }
 
 /* SECTIONS */
 .section-title { font-size: 16px; font-weight: 700; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
@@ -746,6 +739,80 @@ tr.f:hover .tb-chev, .tb-chev.abierta { color: var(--text); }
   .pg-tabla .c-lim { width: 92px; } .pg-tabla .c-hero { width: 118px; } .pg-tabla .c-cuando { width: 104px; } .pg-tabla .c-est { width: 118px; } .pg-tabla .c-acc { width: 92px; }
   .pg-tabla .tb-acc-in { margin-left: 0; }
   .pg-tabla .hija-n { padding-left: 6px; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   TERCEROS v7: reutiliza .res-top, .dash-hero y las tablas .tb-*. Solo lo propio va aqui.
+   ═══════════════════════════════════════════════════════════════════ */
+.tc-sub { font-size: 13px; color: var(--text-3); margin-top: 10px; }
+.tc-por-mes .ds-rows { margin-top: 14px; padding-top: 0; }
+.tc-por-mes .ds-row { padding: 9px 0; }
+.tc-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 16px; }
+.tc-cab h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.tc-cab p { font-size: 13px; color: var(--text-3); }
+.tc-personas .c-pend { width: 118px; } .tc-personas .c-rec { width: 138px; } .tc-personas .c-av { width: 176px; } .tc-personas .c-debe { width: 148px; } .tc-personas .c-fav { width: 138px; } .tc-personas .c-chev { width: 56px; }
+.tb-t.tc-personas tr.f > td { padding-top: 15px; padding-bottom: 15px; }
+.tc-quien { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.tc-quien .ds-avatar { width: 32px; height: 32px; font-size: 11.5px; }
+.tc-quien > span:last-child { min-width: 0; }
+.tc-av { display: flex; align-items: center; gap: 10px; height: 21px; }
+.tc-av .dash-meter-track { flex: 1; }
+.tc-av .pct { font-size: 12px; color: var(--text-3); width: 44px; flex-shrink: 0; text-align: right; white-space: nowrap; }
+.tc-al-dia { margin-right: -9px; }
+.tc-favor { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; height: 25px; padding: 0 8px; margin: -2px -8px -2px 0; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; font-weight: 500; color: var(--good-text); cursor: pointer; white-space: nowrap; }
+.tc-favor.sin-saldo { color: var(--text-3); }
+.tc-favor:hover { background: var(--surface-3); }
+/* El libro de una persona: UNA tabla, con los meses como separadores. */
+.tc-panel { padding: 8px 28px 16px; }
+.tc-ledger { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13.5px; }
+.tc-ledger .l-fecha { width: 72px; } .tc-ledger .l-val { width: 126px; } .tc-ledger .l-int { width: 96px; } .tc-ledger .l-tot { width: 120px; } .tc-ledger .l-ban { width: 92px; } .tc-ledger .l-rem { width: 146px; } .tc-ledger .l-acc { width: 92px; }
+.tc-ledger th { position: static; background: transparent; padding: 14px 12px 12px; font-size: 12px; font-weight: 400; color: var(--text-3); text-align: left; text-transform: none; letter-spacing: 0; white-space: nowrap; border-bottom: 1px solid var(--line-strong); }
+.tc-ledger th.r, .tc-ledger td.r { text-align: right; }
+.tc-ledger td { padding: 11px 12px; vertical-align: top; border-bottom: 1px solid var(--line); }
+.tc-ledger tbody tr:hover { background: transparent; }
+.tc-ledger tr.mes td { padding: 26px 12px 10px; font-size: 13px; }
+.tc-ledger tr.mes:first-child td { padding-top: 16px; }
+.tc-ledger tr.mes .nom { font-weight: 600; color: var(--text); }
+.tc-ledger tr.mes .res { display: inline-flex; gap: 18px; float: right; color: var(--text-3); font-size: 12.5px; }
+.tc-ledger tr.mes .res b { font-weight: 500; color: var(--text-2); }
+.tc-ledger tr.fl:hover > td { background: var(--surface-2); }
+.tc-ledger tbody tr.fl:last-child > td { border-bottom-color: transparent; }
+/* "Desmarcar" existe solo con el raton sobre su fila, la misma regla de las acciones del Resumen. */
+.tc-ledger .b { visibility: hidden; }
+.tc-ledger tr.fl:hover .b { visibility: visible; }
+.tc-ledger .tc-banco { font-size: 13px; color: var(--text-3); line-height: 21px; }
+.tc-ledger .tc-banco.pagado { color: var(--text-2); }
+.tc-ledger .acc { text-align: right; padding-left: 0; }
+.tc-boton { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; color: var(--text-2); font-size: 12.5px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.tc-boton:hover { background: var(--surface-3); color: var(--text); }
+.tc-ledger.sin-intl col.l-val, .tc-ledger.sin-intl col.l-int { width: 0; }
+.tc-ledger.sin-intl .x-val, .tc-ledger.sin-intl .x-int { padding-left: 0; padding-right: 0; font-size: 0; }
+.tc-ledger.sin-intl .x-val > *, .tc-ledger.sin-intl .x-int > * { display: none !important; }
+@media (max-width: 1320px) {
+  .tc-personas .c-av { width: 130px; }
+  .tc-ledger col.l-int { width: 0; }
+  .tc-ledger .x-int { padding-left: 0; padding-right: 0; font-size: 0; }
+  .tc-ledger .x-int > * { display: none !important; }
+  .tc-ledger .int-inline { display: flex; justify-content: flex-end; }
+}
+@media (max-width: 1180px) {
+  .tc-personas col.c-pend { width: 0; }
+  .x-pend { padding-left: 0 !important; padding-right: 0 !important; font-size: 0; }
+  .tb-t .x-pend > * { display: none !important; }
+  .tc-ledger col.l-val { width: 0; }
+  .tc-ledger .x-val { padding-left: 0; padding-right: 0; font-size: 0; }
+  .tc-ledger .x-val > * { display: none !important; }
+}
+@media (max-width: 1060px) {
+  .tc-personas col.c-rec { width: 0; }
+  .x-rec { padding-left: 0 !important; padding-right: 0 !important; font-size: 0; }
+  .tb-t .x-rec > * { display: none !important; }
+  .tc-personas .c-debe { width: 118px; } .tc-personas .c-fav { width: 112px; } .tc-personas .c-av { width: 110px; }
+  .tc-panel { padding: 8px 16px 12px; }
+  .tc-ledger col.l-ban { width: 0; }
+  .tc-ledger .x-ban { padding-left: 0; padding-right: 0; font-size: 0; }
+  .tc-ledger .x-ban > * { display: none !important; }
+  .tc-ledger .l-acc { width: 76px; } .tc-ledger .l-fecha { width: 62px; } .tc-ledger .l-rem { width: 130px; }
 }
 </style>
 </head>
