@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es" data-theme="dark">
+<html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,11 @@
 <!--
   PROTOTIPO ESTATICO del Dashboard v7 (rediseño UI/UX). No toca la app: no lee la API ni la base
   de datos. TODAS las cifras, tarjetas, bancos y personas de este archivo son FICTICIAS.
+
+  Funciona SIN JavaScript: todo el contenido esta escrito en el HTML, y el switch de tema, los
+  tooltips y el menu de movil son CSS puro (radio/checkbox + :has()). Asi se ve completo tambien en
+  visores que no ejecutan scripts, como la vista previa de archivos del panel de Claude. El script
+  del final solo agrega comodidades (recordar el tema, cerrar el menu con Esc, avisos al hacer clic).
 
   Por que CSS propio y no Tailwind: los tokens de :root son exactamente las variables que pasaran a
   public/index.html (--bg, --surface, --line, --text...), asi el prototipo se porta 1:1 al CSS real
@@ -20,14 +25,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script>
-  // Tema antes de pintar (sin parpadeo). localStorage puede fallar (modo privado): try/catch.
-  (function () {
-    var t = 'dark';
-    try { t = localStorage.getItem('ctc_v7_theme') || 'dark'; } catch (e) {}
-    document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
-  })();
-</script>
 <style>
 /* ═══════════════════════════════════════════════════════════════════
    TOKENS
@@ -38,8 +35,9 @@
   --ease: cubic-bezier(.2, .7, .2, 1);
   --sidebar-w: 252px;
 }
-/* Modo oscuro: True Black. Las superficies suben en pasos minimos de gris neutro (sin azul). */
-:root[data-theme="dark"] {
+/* Modo oscuro (por defecto): True Black. Las superficies suben en pasos minimos de gris neutro (sin
+   azul). El tema lo elige un radio (#tema-claro / #tema-oscuro) leido con :has(): sin JavaScript. */
+:root {
   color-scheme: dark;
   --bg: #000000;
   --surface: #0a0a0a;
@@ -71,7 +69,7 @@
   --scrim: rgba(0, 0, 0, 0.62);
 }
 /* Modo claro: blanco perla. Fondo calido muy claro, tarjetas blancas, sombra apenas perceptible. */
-:root[data-theme="light"] {
+:root:has(#tema-claro:checked) {
   color-scheme: light;
   --bg: #f6f6f3;
   --surface: #ffffff;
@@ -120,8 +118,10 @@ ul { list-style: none; margin: 0; padding: 0; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 svg.ico { flex-shrink: 0; display: block; }
 
-/* El cambio de tema anima colores solo durante el cambio (no al cargar). */
-.theme-anim, .theme-anim * { transition: background-color .28s var(--ease), border-color .28s var(--ease), color .28s var(--ease), box-shadow .28s var(--ease) !important; }
+/* El cambio de tema funde los colores de las superficies. */
+body, .sidebar, .topbar, .panel, .theme-switch, .btn-primary, .brand-mark, .icon-btn, .chip, .seg, .spark-bars .b, .avatar, .pago-ico {
+  transition: background-color .28s var(--ease), border-color .28s var(--ease), color .28s var(--ease), box-shadow .28s var(--ease);
+}
 
 /* ═══════════════════════════════════════════════════════════════════
    LAYOUT
@@ -204,15 +204,19 @@ svg.ico { flex-shrink: 0; display: block; }
   box-shadow: 0 1px 2px rgba(0, 0, 0, .18), inset 0 0 0 1px var(--line);
   transition: transform .3s var(--ease);
 }
-:root[data-theme="dark"] .theme-switch .thumb { transform: translateX(100%); }
-.theme-switch button {
+:root:has(#tema-oscuro:checked) .theme-switch .thumb { transform: translateX(100%); }
+.theme-switch label {
   position: relative; z-index: 1;
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  width: 98px; height: 32px; border: 0; border-radius: 999px;
-  background: transparent; color: var(--text-3);
+  width: 98px; height: 32px; border-radius: 999px;
+  color: var(--text-3); user-select: none;
   font-weight: 500; font-size: 13px; cursor: pointer;
 }
-.theme-switch button[aria-pressed="true"] { color: var(--text); }
+:root:has(#tema-claro:checked) label[for="tema-claro"],
+:root:has(#tema-oscuro:checked) label[for="tema-oscuro"] { color: var(--text); }
+:root:has(#tema-claro:focus-visible) label[for="tema-claro"],
+:root:has(#tema-oscuro:focus-visible) label[for="tema-oscuro"],
+:root:has(#menu-toggle:focus-visible) .icon-btn { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .content { padding: 10px 44px 64px; width: 100%; max-width: 1480px; }
 
@@ -269,7 +273,7 @@ svg.ico { flex-shrink: 0; display: block; }
 
 .segbar { display: flex; gap: 2px; height: 10px; margin: 34px 0 22px; }
 .segbar.thin { height: 6px; margin: 16px 0 6px; }
-.seg { height: 100%; border-radius: 5px; min-width: 3px; cursor: default; transition: filter .15s; }
+.seg { position: relative; height: 100%; border-radius: 5px; min-width: 3px; cursor: default; }
 .segbar.thin .seg { border-radius: 3px; }
 .seg:hover, .seg:focus-visible { filter: brightness(1.18); }
 .seg.track { background: var(--track); }
@@ -302,6 +306,8 @@ svg.ico { flex-shrink: 0; display: block; }
 }
 .pago-ico.crit { background: var(--crit-soft); color: var(--crit); }
 .pago-ico.warn { background: var(--warn-soft); color: var(--warn); }
+.pago .info { min-width: 0; }
+.pago .t, .pago .d, .pago .amt .v, .pago .amt .s { display: block; }
 .pago .t { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pago .d { font-size: 12.5px; color: var(--text-3); margin-top: 1px; line-height: 1.4; }
 .pago .amt { text-align: right; }
@@ -333,7 +339,7 @@ svg.ico { flex-shrink: 0; display: block; }
 /* Mini barras: ultimos 6 ciclos. Base en la linea, extremos superiores redondeados. */
 .spark { margin-top: auto; padding-top: 22px; }
 .spark-bars { display: flex; align-items: flex-end; gap: 8px; height: 56px; border-bottom: 1px solid var(--line-strong); }
-.spark-bars .b { flex: 1; border-radius: 4px 4px 0 0; background: var(--bar-muted); min-height: 2px; transition: filter .15s; }
+.spark-bars .b { position: relative; flex: 1; border-radius: 4px 4px 0 0; background: var(--bar-muted); min-height: 2px; }
 .spark-bars .b.now { background: var(--s-compras); }
 .spark-bars .b:hover, .spark-bars .b:focus-visible { filter: brightness(1.25); }
 .spark-lbl { display: flex; gap: 8px; margin-top: 7px; }
@@ -346,7 +352,7 @@ svg.ico { flex-shrink: 0; display: block; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 24px; }
 .tcard {
   display: flex; flex-direction: column; gap: 0; text-align: left;
-  padding: 26px; cursor: pointer;
+  padding: 26px; cursor: pointer; color: inherit; text-decoration: none;
   transition: border-color .2s var(--ease), background-color .2s var(--ease);
 }
 .tcard:hover { border-color: var(--line-strong); background: var(--surface-2); }
@@ -376,20 +382,27 @@ svg.ico { flex-shrink: 0; display: block; }
 
 .page-foot { margin-top: 56px; font-size: 12px; color: var(--text-3); text-align: center; }
 
-/* Tooltip unico (barras y segmentos): valor primero, nombre despues. */
-.tt {
-  position: fixed; z-index: 100; pointer-events: none;
-  min-width: 140px; padding: 9px 12px; border-radius: 10px;
-  background: var(--tt-bg); color: var(--text);
+/* Tooltips en CSS puro (hover y foco de teclado): cada segmento o barra lleva el suyo dentro.
+   Valor primero, nombre despues. Los de los extremos se anclan al borde para no salirse. */
+.tip {
+  position: absolute; z-index: 40; bottom: calc(100% + 10px); left: 50%;
+  display: block; min-width: 150px; padding: 9px 12px; border-radius: 10px;
+  background: var(--tt-bg); color: var(--text); text-align: left; white-space: nowrap;
   border: 1px solid var(--line-strong);
   box-shadow: 0 10px 30px -8px rgba(0, 0, 0, .35);
-  opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s;
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transform: translate(-50%, 4px); transition: opacity .12s, transform .12s, visibility .12s;
 }
-.tt.on { opacity: 1; transform: none; }
-.tt .tv { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.tt .tl { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); margin-top: 2px; }
-.tt .tl i { width: 12px; height: 2px; border-radius: 1px; display: inline-block; }
-.tt .ts { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+.tip.start { left: 0; transform: translate(0, 4px); }
+.tip.end { left: auto; right: 0; transform: translate(0, 4px); }
+.seg:hover, .seg:focus-visible, .spark-bars .b:hover, .spark-bars .b:focus-visible { filter: brightness(1.18); z-index: 2; }
+.seg:hover .tip, .seg:focus-visible .tip, .b:hover .tip, .b:focus-visible .tip { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.seg:hover .tip.start, .seg:focus-visible .tip.start, .b:hover .tip.start, .b:focus-visible .tip.start,
+.seg:hover .tip.end, .seg:focus-visible .tip.end, .b:hover .tip.end, .b:focus-visible .tip.end { transform: none; }
+.tip .tv { display: block; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tip .tl { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); margin-top: 2px; }
+.tip .tl i { width: 12px; height: 2px; border-radius: 1px; display: inline-block; }
+.tip .ts { display: block; font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
 
 .toast {
   position: fixed; left: 50%; bottom: 28px; z-index: 120;
@@ -417,9 +430,9 @@ svg.ico { flex-shrink: 0; display: block; }
     transform: translateX(-100%); transition: transform .28s var(--ease);
     box-shadow: 0 0 40px rgba(0, 0, 0, .25);
   }
-  .app.nav-open .sidebar { transform: none; }
+  :root:has(#menu-toggle:checked) .sidebar { transform: none; }
   .scrim { display: block; position: fixed; inset: 0; z-index: 50; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity .25s; }
-  .app.nav-open .scrim { opacity: 1; pointer-events: auto; }
+  :root:has(#menu-toggle:checked) .scrim { opacity: 1; pointer-events: auto; }
   .icon-btn { display: inline-flex; }
   .topbar { padding: 14px 16px; gap: 12px; }
   .topbar h1 { font-size: 19px; }
@@ -427,7 +440,7 @@ svg.ico { flex-shrink: 0; display: block; }
   .panel { padding: 22px; }
   .tile { padding: 22px; }
   .tcard { padding: 22px; }
-  .theme-switch button { width: 38px; }
+  .theme-switch label { width: 38px; }
   .theme-switch .lbl { display: none; }
   .section-head { margin-top: 40px; }
   .grid-top, .grid-kpi, .cards { gap: 16px; }
@@ -451,9 +464,10 @@ svg.ico { flex-shrink: 0; display: block; }
 </style>
 </head>
 <body>
+<input class="sr-only" type="radio" name="tema" id="tema-claro" value="light" aria-label="Tema claro">
+<input class="sr-only" type="radio" name="tema" id="tema-oscuro" value="dark" checked aria-label="Tema oscuro">
+<input class="sr-only" type="checkbox" id="menu-toggle" aria-label="Menú" tabindex="-1">
 <div class="app" id="app">
-
-  <!-- ─── Barra lateral ─── -->
   <aside class="sidebar" id="sidebar" aria-label="Navegación">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">TC</div>
@@ -462,463 +476,236 @@ svg.ico { flex-shrink: 0; display: block; }
         <div class="brand-ver">v7 · prototipo</div>
       </div>
     </div>
-
     <nav>
-      <button class="nav-item" aria-current="page"><span data-icon="home"></span><span class="grow">Dashboard</span></button>
-      <button class="nav-item" data-demo="Asistente IA"><span data-icon="sparkles"></span><span class="grow">Asistente IA</span></button>
-      <button class="nav-item" data-demo="Calculadora"><span data-icon="calc"></span><span class="grow">Calculadora</span></button>
-      <button class="nav-item" data-demo="Historial"><span data-icon="history"></span><span class="grow">Historial</span></button>
-
+      <button class="nav-item" type="button" aria-current="page"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11h13V9"/><path d="M10 20v-5.5h4V20"/></svg><span class="grow">Dashboard</span></button>
+      <button class="nav-item" type="button" data-demo="Asistente IA"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3.5l1.7 4.6 4.6 1.7-4.6 1.7L11 16.1l-1.7-4.6-4.6-1.7 4.6-1.7z"/><path d="M18.5 14.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg><span class="grow">Asistente IA</span></button>
+      <button class="nav-item" type="button" data-demo="Calculadora"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8.5 7.5h7"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01"/></svg><span class="grow">Calculadora</span></button>
+      <button class="nav-item" type="button" data-demo="Historial"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4.5V8H7"/><path d="M12 7.5V12l3 2"/></svg><span class="grow">Historial</span></button>
       <div class="nav-label">Mis tarjetas</div>
-      <div id="nav-cards"></div>
-      <button class="nav-item nav-add" data-demo="Nueva tarjeta"><span data-icon="plus"></span><span class="grow">Nueva tarjeta</span></button>
+      <button class="nav-item" type="button" data-demo="abre la tarjeta Visa Platinum"><span class="glyph sm" style="background: #2f6fd0"></span><span class="grow">Visa Platinum</span><span class="meta num">$ 9,8 M</span></button>
+      <button class="nav-item" type="button" data-demo="abre la tarjeta Mastercard Black"><span class="glyph sm" style="background: #3a3a3a"></span><span class="grow">Mastercard Black</span><span class="meta num">$ 4,3 M</span></button>
+      <button class="nav-item" type="button" data-demo="abre la tarjeta Nova"><span class="glyph sm" style="background: #7b61d9"></span><span class="grow">Nova</span><span class="meta num">$ 1,3 M</span></button>
+      <button class="nav-item nav-add" type="button" data-demo="Nueva tarjeta"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span class="grow">Nueva tarjeta</span></button>
     </nav>
-
     <div class="sidebar-foot">
-      <button class="nav-item" data-demo="Configuración"><span data-icon="sliders"></span><span class="grow">Configuración</span></button>
+      <button class="nav-item" type="button" data-demo="Configuración"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h10"/><path d="M19 6h2"/><path d="M3 12h4"/><path d="M11 12h10"/><path d="M3 18h12"/><path d="M19 18h2"/><path d="M16 4a2 2 0 1 1 0 4a2 2 0 0 1 0-4z"/><path d="M9 10a2 2 0 1 1 0 4a2 2 0 0 1 0-4z"/><path d="M17 16a2 2 0 1 1 0 4a2 2 0 0 1 0-4z"/></svg><span class="grow">Configuración</span></button>
       <div class="proto-pill">Prototipo estático · todas las cifras son ficticias</div>
     </div>
   </aside>
-  <div class="scrim" id="scrim"></div>
-
-  <!-- ─── Contenido ─── -->
+  <label class="scrim" for="menu-toggle" aria-hidden="true"></label>
   <div class="main">
     <header class="topbar" id="topbar">
-      <button class="icon-btn" id="menu-btn" aria-label="Abrir menú" aria-controls="sidebar" aria-expanded="false"><span data-icon="menu"></span></button>
+      <label class="icon-btn" for="menu-toggle" title="Menú"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></label>
       <div class="titles">
         <h1>Dashboard</h1>
-        <p class="sub" id="fecha-hoy"></p>
+        <p class="sub">Domingo, 8 de noviembre de 2026 · ciclo de noviembre</p>
       </div>
-      <div class="theme-switch" role="group" aria-label="Tema">
-        <span class="thumb" aria-hidden="true"></span>
-        <button type="button" data-theme-set="light" aria-pressed="false"><span data-icon="sun" data-size="15"></span><span class="lbl">Claro</span></button>
-        <button type="button" data-theme-set="dark" aria-pressed="true"><span data-icon="moon" data-size="15"></span><span class="lbl">Oscuro</span></button>
+      <div class="theme-switch" role="group" aria-label="Tema"><span class="thumb" aria-hidden="true"></span>
+        <label for="tema-claro"><svg class="ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 1 0 8a4 4 0 0 1 0-8z"/><path d="M12 2.5v2"/><path d="M12 19.5v2"/><path d="M4.9 4.9l1.4 1.4"/><path d="M17.7 17.7l1.4 1.4"/><path d="M2.5 12h2"/><path d="M19.5 12h2"/><path d="M4.9 19.1l1.4-1.4"/><path d="M17.7 6.3l1.4-1.4"/></svg><span class="lbl">Claro</span></label>
+        <label for="tema-oscuro"><svg class="ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8 8 0 0 1 9.8 4a8 8 0 1 0 10.2 10.2z"/></svg><span class="lbl">Oscuro</span></label>
       </div>
-      <button class="btn-primary" data-demo="Nueva tarjeta" aria-label="Nueva tarjeta"><span data-icon="plus" data-size="16"></span><span class="lbl">Nueva tarjeta</span></button>
+      <button class="btn-primary" type="button" data-demo="Nueva tarjeta" aria-label="Nueva tarjeta"><svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span class="lbl">Nueva tarjeta</span></button>
     </header>
-
     <main class="content">
       <section class="grid-top">
-        <article class="panel hero" id="hero" aria-labelledby="hero-t"></article>
-        <article class="panel pagos" id="pagos" aria-labelledby="pagos-t"></article>
+        <article class="panel hero" aria-labelledby="hero-t">
+          <div class="panel-head">
+            <h2 class="panel-title" id="hero-t">Deuda total</h2><span class="chip chip-good"><svg class="ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18z"/><path d="M8.5 12.3l2.4 2.4 4.6-4.9"/></svg>36,6 % del cupo · Uso saludable</span>
+          </div>
+          <div class="hero-figure"><span class="cur">$</span>15.384.920</div>
+          <div class="hero-meta">
+            <div class="kv"><span class="k">Disponible</span><span class="v num">$ 26.615.080</span></div>
+            <div class="kv"><span class="k">Cupo total</span><span class="v num">$ 42.000.000</span></div>
+          </div>
+          <div class="segbar" role="group" aria-label="Uso del cupo por tipo de deuda">
+            <div class="seg" tabindex="0" style="flex: 6120400 1 0px; background: var(--s-compras)" aria-label="Compras: $ 6.120.400 (14,6 % del cupo)"><span class="tip start" aria-hidden="true"><span class="tv">$ 6.120.400</span><span class="tl"><i style="background: var(--s-compras)"></i>Compras</span><span class="ts">14,6 % del cupo</span></span></div>
+            <div class="seg" tabindex="0" style="flex: 7854320 1 0px; background: var(--s-diferidas)" aria-label="Diferidas: $ 7.854.320 (18,7 % del cupo)"><span class="tip" aria-hidden="true"><span class="tv">$ 7.854.320</span><span class="tl"><i style="background: var(--s-diferidas)"></i>Diferidas</span><span class="ts">18,7 % del cupo</span></span></div>
+            <div class="seg" tabindex="0" style="flex: 1410200 1 0px; background: var(--s-avances)" aria-label="Avances: $ 1.410.200 (3,4 % del cupo)"><span class="tip" aria-hidden="true"><span class="tv">$ 1.410.200</span><span class="tl"><i style="background: var(--s-avances)"></i>Avances</span><span class="ts">3,4 % del cupo</span></span></div>
+            <div class="seg track" tabindex="0" style="flex: 26615080 1 0px" aria-label="Disponible: $ 26.615.080 (63,4 % del cupo)"><span class="tip end" aria-hidden="true"><span class="tv">$ 26.615.080</span><span class="tl"><i style="background: var(--line-strong)"></i>Disponible</span><span class="ts">63,4 % del cupo</span></span></div>
+          </div>
+          <div class="legend">
+            <div class="legend-item"><span class="name"><span class="dot" style="background: var(--s-compras)"></span>Compras</span><span class="val num">$ 6.120.400</span><span class="share">14,6 %</span></div>
+            <div class="legend-item"><span class="name"><span class="dot" style="background: var(--s-diferidas)"></span>Diferidas</span><span class="val num">$ 7.854.320</span><span class="share">18,7 %</span></div>
+            <div class="legend-item"><span class="name"><span class="dot" style="background: var(--s-avances)"></span>Avances</span><span class="val num">$ 1.410.200</span><span class="share">3,4 %</span></div>
+            <div class="legend-item"><span class="name"><span class="dot track"></span>Disponible</span><span class="val num">$ 26.615.080</span><span class="share">63,4 %</span></div>
+          </div>
+          <p class="footnote">El disponible puede diferir del banco por intereses devengados sin facturar y la cuota de manejo del mes.</p>
+        </article>
+        <article class="panel pagos" aria-labelledby="pagos-t">
+          <div class="panel-head">
+            <h2 class="panel-title" id="pagos-t">Próximos pagos</h2><span class="panel-aside">3 extractos</span>
+          </div>
+          <div class="pagos-total"><span class="v num">$ 4.691.450</span><span class="k">Total por pagar de extractos ya cortados</span></div>
+          <ul class="pagos-list">
+            <li>
+              <button class="pago" type="button" data-demo="abre Pagos de Nova"><span class="pago-ico crit"><svg class="ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18z"/><path d="M12 7.5v5"/><path d="M12 16.2h.01"/></svg></span><span class="info"><span class="t">Nova</span><span class="d">Extracto de octubre · págalo antes de abonar</span></span><span class="amt"><span class="v num">$ 86.400</span><span class="s s-crit">Vencido · 2 nov</span></span></button>
+            </li>
+            <li>
+              <button class="pago" type="button" data-demo="abre Pagos de Mastercard Black"><span class="pago-ico warn"><svg class="ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18z"/><path d="M12 7.5V12l3 2"/></svg></span><span class="info"><span class="t">Mastercard Black</span><span class="d">Extracto de octubre</span></span><span class="amt"><span class="v num">$ 1.920.300</span><span class="s s-warn">Vence en 4 días · 12 nov</span></span></button>
+            </li>
+            <li>
+              <button class="pago" type="button" data-demo="abre Pagos de Visa Platinum"><span class="pago-ico neutral"><svg class="ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4.5h12a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2z"/><path d="M4 9.5h16"/><path d="M8.5 2.5v4"/><path d="M15.5 2.5v4"/></svg></span><span class="info"><span class="t">Visa Platinum</span><span class="d">Extracto de octubre · abonado $ 500.000</span></span><span class="amt"><span class="v num">$ 2.684.750</span><span class="s s-neutral">Vence en 12 días · 20 nov</span></span></button>
+            </li>
+          </ul>
+          <p class="footnote">Cada extracto aparece al día siguiente de su corte y sale de la lista al pagarlo.</p>
+        </article>
       </section>
-
-      <section class="grid-kpi" id="kpis" aria-label="Indicadores del ciclo"></section>
-
+      <section class="grid-kpi" aria-label="Indicadores del ciclo">
+        <article class="panel tile" aria-labelledby="k1">
+          <div class="panel-head">
+            <h3 class="panel-title" id="k1">Compras del ciclo</h3><span class="panel-aside">Noviembre</span>
+          </div>
+          <div class="tile-value">$ 2.346.780</div>
+          <p class="tile-sub">3 tarjetas · ciclo en curso</p>
+          <div class="spark">
+            <div class="spark-bars" role="group" aria-label="Compras de los últimos 6 ciclos">
+              <div class="b" tabindex="0" style="height: 68.5%" aria-label="Junio: $ 1.980.400"><span class="tip start" aria-hidden="true"><span class="tv">$ 1.980.400</span><span class="tl"><i style="background: var(--bar-muted)"></i>Junio</span></span></div>
+              <div class="b" tabindex="0" style="height: 86.9%" aria-label="Julio: $ 2.512.900"><span class="tip" aria-hidden="true"><span class="tv">$ 2.512.900</span><span class="tl"><i style="background: var(--bar-muted)"></i>Julio</span></span></div>
+              <div class="b" tabindex="0" style="height: 60.4%" aria-label="Agosto: $ 1.744.300"><span class="tip" aria-hidden="true"><span class="tv">$ 1.744.300</span><span class="tl"><i style="background: var(--bar-muted)"></i>Agosto</span></span></div>
+              <div class="b" tabindex="0" style="height: 100.0%" aria-label="Septiembre: $ 2.890.150"><span class="tip" aria-hidden="true"><span class="tv">$ 2.890.150</span><span class="tl"><i style="background: var(--bar-muted)"></i>Septiembre</span></span></div>
+              <div class="b" tabindex="0" style="height: 76.3%" aria-label="Octubre: $ 2.205.600"><span class="tip" aria-hidden="true"><span class="tv">$ 2.205.600</span><span class="tl"><i style="background: var(--bar-muted)"></i>Octubre</span></span></div>
+              <div class="b now" tabindex="0" style="height: 81.2%" aria-label="Noviembre: $ 2.346.780 (ciclo en curso)"><span class="tip end" aria-hidden="true"><span class="tv">$ 2.346.780</span><span class="tl"><i style="background: var(--s-compras)"></i>Noviembre</span><span class="ts">Ciclo en curso</span></span></div>
+            </div>
+            <div class="spark-lbl" aria-hidden="true"><span>jun</span><span>jul</span><span>ago</span><span>sep</span><span>oct</span><span class="now">nov</span></div>
+          </div>
+        </article>
+        <article class="panel tile" aria-labelledby="k2">
+          <div class="panel-head">
+            <h3 class="panel-title" id="k2">Intereses del mes</h3><span class="panel-aside">Estimado</span>
+          </div>
+          <div class="tile-value">$ 187.432<span class="cents">,56</span></div>
+          <p class="tile-sub">Lo que suman los intereses de este ciclo</p>
+          <div class="segbar thin" role="group" aria-label="Reparto de intereses">
+            <div class="seg" tabindex="0" style="flex: 151204.1 1 0px; background: var(--s-diferidas)" aria-label="Diferidas: $ 151.204,10 (80,7 % del total)"><span class="tip start" aria-hidden="true"><span class="tv">$ 151.204,10</span><span class="tl"><i style="background: var(--s-diferidas)"></i>Diferidas</span><span class="ts">80,7 % del total</span></span></div>
+            <div class="seg" tabindex="0" style="flex: 28913.46 1 0px; background: var(--s-avances)" aria-label="Avances: $ 28.913,46 (15,4 % del total)"><span class="tip" aria-hidden="true"><span class="tv">$ 28.913,46</span><span class="tl"><i style="background: var(--s-avances)"></i>Avances</span><span class="ts">15,4 % del total</span></span></div>
+            <div class="seg" tabindex="0" style="flex: 7315 1 0px; background: var(--s-compras)" aria-label="Compras internacionales: $ 7.315,00 (3,9 % del total)"><span class="tip end" aria-hidden="true"><span class="tv">$ 7.315,00</span><span class="tl"><i style="background: var(--s-compras)"></i>Compras internacionales</span><span class="ts">3,9 % del total</span></span></div>
+          </div>
+          <div class="rows">
+            <div class="row"><span class="k"><span class="dot" style="background: var(--s-diferidas)"></span>Diferidas</span><span class="v num">$ 151.204,10</span></div>
+            <div class="row"><span class="k"><span class="dot" style="background: var(--s-avances)"></span>Avances</span><span class="v num">$ 28.913,46</span></div>
+            <div class="row"><span class="k"><span class="dot" style="background: var(--s-compras)"></span>Compras internacionales</span><span class="v num">$ 7.315,00</span></div>
+          </div>
+        </article>
+        <article class="panel tile" aria-labelledby="k3">
+          <div class="panel-head">
+            <h3 class="panel-title" id="k3">Me deben</h3><span class="panel-aside">3 personas</span>
+          </div>
+          <div class="tile-value">$ 1.284.500<span class="usd-pill num">+ USD 42,90</span></div>
+          <p class="tile-sub">Compras de terceros en tus tarjetas</p>
+          <div class="rows">
+            <div class="row"><span class="k"><span class="avatar" aria-hidden="true">LM</span>Laura Méndez</span><span class="v num">$ 642.000</span></div>
+            <div class="row"><span class="k"><span class="avatar" aria-hidden="true">AP</span>Andrés Pardo</span><span class="v num">$ 498.500<span class="usd">+ USD 42,90</span></span></div>
+            <div class="row"><span class="k"><span class="avatar" aria-hidden="true">SR</span>Sofía Ríos</span><span class="v num">$ 144.000</span></div>
+          </div>
+        </article>
+      </section>
       <section aria-labelledby="cards-t">
         <div class="section-head">
-          <h2 id="cards-t">Mis tarjetas</h2>
-          <span class="aside" id="cards-aside"></span>
+          <h2 id="cards-t">Mis tarjetas</h2><span class="aside">3 activas</span>
         </div>
-        <div class="cards" id="cards"></div>
+        <div class="cards">
+          <a class="panel tcard" href="#" data-demo="abre la tarjeta Visa Platinum">
+            <div class="tcard-head"><span class="glyph" style="background: linear-gradient(135deg, #2f6fd0, color-mix(in srgb, #2f6fd0 55%, #000))"></span>
+              <div>
+                <div class="tcard-name">Visa Platinum</div>
+                <div class="tcard-bank">Banco Andino · Visa</div>
+              </div><span class="chev"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></span>
+            </div>
+            <div class="tcard-debt">
+              <div class="k">Deuda total</div>
+              <div class="v num">$ 9.812.300</div>
+            </div>
+            <div class="meter">
+              <div class="meter-track" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="49.1" aria-label="Uso del cupo" style="background: color-mix(in srgb, var(--s-compras) 16%, transparent)">
+                <div class="meter-fill" style="width: 49.1%; background: var(--s-compras)"></div>
+              </div>
+              <div class="meter-lbl"><span><b>49,1 %</b> del cupo</span><span class="num">Cupo $ 20.000.000</span></div>
+            </div>
+            <div class="tstats">
+              <div><span class="k">Compras del ciclo</span><span class="v num">$ 1.402.180</span></div>
+              <div><span class="k">Disponible</span><span class="v num">$ 10.187.700</span></div>
+              <div><span class="k">Diferidas activas</span><span class="v num">6</span></div>
+              <div><span class="k">Próximo corte</span><span class="v">3 dic</span></div>
+            </div>
+          </a>
+          <a class="panel tcard" href="#" data-demo="abre la tarjeta Mastercard Black">
+            <div class="tcard-head"><span class="glyph" style="background: linear-gradient(135deg, #3a3a3a, color-mix(in srgb, #3a3a3a 55%, #000))"></span>
+              <div>
+                <div class="tcard-name">Mastercard Black</div>
+                <div class="tcard-bank">Banco Cordillera · Mastercard</div>
+              </div><span class="chev"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></span>
+            </div>
+            <div class="tcard-debt">
+              <div class="k">Deuda total</div>
+              <div class="v num">$ 4.310.420</div>
+            </div>
+            <div class="meter">
+              <div class="meter-track" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="28.7" aria-label="Uso del cupo" style="background: color-mix(in srgb, var(--s-compras) 16%, transparent)">
+                <div class="meter-fill" style="width: 28.7%; background: var(--s-compras)"></div>
+              </div>
+              <div class="meter-lbl"><span><b>28,7 %</b> del cupo</span><span class="num">Cupo $ 15.000.000</span></div>
+            </div>
+            <div class="tstats">
+              <div><span class="k">Compras del ciclo</span><span class="v num">$ 744.600</span></div>
+              <div><span class="k">Disponible</span><span class="v num">$ 10.689.580</span></div>
+              <div><span class="k">Diferidas activas</span><span class="v num">3</span></div>
+              <div><span class="k">Próximo corte</span><span class="v">25 nov</span></div>
+            </div>
+          </a>
+          <a class="panel tcard" href="#" data-demo="abre la tarjeta Nova">
+            <div class="tcard-head"><span class="glyph" style="background: linear-gradient(135deg, #7b61d9, color-mix(in srgb, #7b61d9 55%, #000))"></span>
+              <div>
+                <div class="tcard-name">Nova</div>
+                <div class="tcard-bank">Nova Digital · Mastercard</div>
+              </div><span class="chev"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></span>
+            </div>
+            <div class="tcard-debt">
+              <div class="k">Deuda total</div>
+              <div class="v num">$ 1.262.200</div>
+            </div>
+            <div class="meter">
+              <div class="meter-track" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="18.0" aria-label="Uso del cupo" style="background: color-mix(in srgb, var(--s-compras) 16%, transparent)">
+                <div class="meter-fill" style="width: 18.0%; background: var(--s-compras)"></div>
+              </div>
+              <div class="meter-lbl"><span><b>18,0 %</b> del cupo</span><span class="num">Cupo $ 7.000.000</span></div>
+            </div>
+            <div class="tstats">
+              <div><span class="k">Compras del ciclo</span><span class="v num">$ 200.000</span></div>
+              <div><span class="k">Disponible</span><span class="v num">$ 5.737.800</span></div>
+              <div><span class="k">Diferidas activas</span><span class="v num">2</span></div>
+              <div><span class="k">Próximo corte</span><span class="v">15 nov</span></div>
+            </div>
+          </a>
+        </div>
       </section>
-
       <p class="page-foot">Control TC v7 — prototipo de diseño del Dashboard. Datos ficticios; no se conecta a la base de datos.</p>
     </main>
   </div>
 </div>
-
-<div class="tt" id="tt" role="tooltip" aria-hidden="true"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
-'use strict';
-/* ═══════════════════════════════════════════════════════════════════
-   DATOS FICTICIOS — misma forma que /api/dashboard y /api/tarjetas.
-   Los totales globales se DERIVAN de las tarjetas, asi todo cuadra.
-   ═══════════════════════════════════════════════════════════════════ */
-const DATA = {
-  hoy: '2026-11-08',
-  ciclo: '2026-11',
-  tarjetas: [
-    { id: 1, nombre: 'Visa Platinum',    banco: 'Banco Andino',     franquicia: 'Visa',       color: '#2f6fd0',
-      cupo: 20000000, deuda: 9812300, comprasCiclo: 1402180, avancesActivos: 1, diferidasActivas: 6, proximoCorte: '2026-12-03' },
-    { id: 2, nombre: 'Mastercard Black', banco: 'Banco Cordillera', franquicia: 'Mastercard', color: '#3a3a3a',
-      cupo: 15000000, deuda: 4310420, comprasCiclo: 744600,  avancesActivos: 0, diferidasActivas: 3, proximoCorte: '2026-11-25' },
-    { id: 3, nombre: 'Nova',             banco: 'Nova Digital',     franquicia: 'Mastercard', color: '#7b61d9',
-      cupo: 7000000,  deuda: 1262200, comprasCiclo: 200000,  avancesActivos: 0, diferidasActivas: 2, proximoCorte: '2026-11-15' }
-  ],
-  // Composicion de la deuda (suma = deuda total).
-  deudaPorTipo: { compras: 6120400, diferidas: 7854320, avances: 1410200 },
-  intereses: { diferidas: 151204.10, avances: 28913.46, intl: 7315 },
-  meDeben: [
-    { nombre: 'Laura Méndez',  cop: 642000, usd: 0 },
-    { nombre: 'Andrés Pardo',  cop: 498500, usd: 42.90 },
-    { nombre: 'Sofía Ríos',    cop: 144000, usd: 0 }
-  ],
-  // Extractos ya cortados y sin pagar (lo que hoy muestra "Proximos Pagos").
-  extractosPendientes: [
-    { tarjetaId: 3, ciclo: '2026-10', falta: 86400,   pagado: 0,      fechaPago: '2026-11-02' },
-    { tarjetaId: 2, ciclo: '2026-10', falta: 1920300, pagado: 0,      fechaPago: '2026-11-12' },
-    { tarjetaId: 1, ciclo: '2026-10', falta: 2684750, pagado: 500000, fechaPago: '2026-11-20' }
-  ],
-  // Compras por ciclo (todas las tarjetas), el ultimo es el ciclo en curso.
-  comprasPorCiclo: [
-    ['2026-06', 1980400], ['2026-07', 2512900], ['2026-08', 1744300],
-    ['2026-09', 2890150], ['2026-10', 2205600], ['2026-11', 2346780]
-  ]
-};
-
-/* ═══════════════════════════════════════════════════════════════════
-   FORMATO
-   ═══════════════════════════════════════════════════════════════════ */
-const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-const MES3 = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
-const DIAS = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
-function miles(n) { return String(Math.round(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
-function cop(n) { return (n < 0 ? '−$ ' : '$ ') + miles(n); }
-function copCentavos(n) {
-  const c = Math.round(Math.abs(n) * 100) % 100;
-  return { ent: cop(Math.trunc(n)), cents: ',' + String(c).padStart(2, '0') };
-}
-function copDec(n) { const x = copCentavos(n); return x.ent + x.cents; }
-function compacto(n) {
-  if (Math.abs(n) >= 1e6) return '$ ' + (n / 1e6).toFixed(1).replace('.', ',') + ' M';
-  return '$ ' + Math.round(n / 1e3) + ' mil';
-}
-function pct(x) { return x.toFixed(1).replace('.', ',') + ' %'; }
-function parseISO(s) { const [y, m, d] = s.split('-').map(Number); return { y, m, d, t: Date.UTC(y, m - 1, d) }; }
-function fechaCorta(s) { const f = parseISO(s); return f.d + ' ' + MES3[f.m - 1]; }
-function diasEntre(a, b) { return Math.round((parseISO(b).t - parseISO(a).t) / 86400000); }
-function mesDeCiclo(c) { return MESES[Number(c.slice(5, 7)) - 1]; }
-function iniciales(nombre) { return nombre.split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase(); }
-
-/* ═══════════════════════════════════════════════════════════════════
-   MINI "createElement" — la misma forma que e(...) en public/js, para que
-   portar estos componentes a la app sea casi copiar y pegar.
-   Todo texto entra como nodo de texto (nunca innerHTML).
-   ═══════════════════════════════════════════════════════════════════ */
-function h(tag, props, ...kids) {
-  const el = document.createElement(tag);
-  if (props) for (const [k, v] of Object.entries(props)) {
-    if (v == null || v === false) continue;
-    if (k === 'class') el.className = v;
-    else if (k === 'style') Object.assign(el.style, v);
-    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  kids.flat(Infinity).forEach(c => { if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c))); });
-  return el;
-}
-
-/* Iconos de trazo fino (24x24). Solo datos de trazado; se construyen con createElementNS. */
-const ICONOS = {
-  home: ['M3.5 10.5 12 3.5l8.5 7', 'M5.5 9v11h13V9', 'M10 20v-5.5h4V20'],
-  sparkles: ['M11 3.5l1.7 4.6 4.6 1.7-4.6 1.7L11 16.1l-1.7-4.6-4.6-1.7 4.6-1.7z', 'M18.5 14.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z'],
-  calc: ['M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M8.5 7.5h7', 'M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01'],
-  history: ['M3.5 12a8.5 8.5 0 1 0 2.5-6', 'M3.5 4.5V8H7', 'M12 7.5V12l3 2'],
-  sliders: ['M3 6h10', 'M19 6h2', 'M3 12h4', 'M11 12h10', 'M3 18h12', 'M19 18h2', 'M16 4a2 2 0 1 1 0 4a2 2 0 0 1 0-4z', 'M9 10a2 2 0 1 1 0 4a2 2 0 0 1 0-4z', 'M17 16a2 2 0 1 1 0 4a2 2 0 0 1 0-4z'],
-  plus: ['M12 5v14', 'M5 12h14'],
-  sun: ['M12 8a4 4 0 1 1 0 8a4 4 0 0 1 0-8z', 'M12 2.5v2', 'M12 19.5v2', 'M4.9 4.9l1.4 1.4', 'M17.7 17.7l1.4 1.4', 'M2.5 12h2', 'M19.5 12h2', 'M4.9 19.1l1.4-1.4', 'M17.7 6.3l1.4-1.4'],
-  moon: ['M20 14.2A8 8 0 0 1 9.8 4a8 8 0 1 0 10.2 10.2z'],
-  menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
-  chevron: ['M9.5 6l6 6-6 6'],
-  alert: ['M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18z', 'M12 7.5v5', 'M12 16.2h.01'],
-  clock: ['M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18z', 'M12 7.5V12l3 2'],
-  calendar: ['M6 4.5h12a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2z', 'M4 9.5h16', 'M8.5 2.5v4', 'M15.5 2.5v4'],
-  check: ['M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18z', 'M8.5 12.3l2.4 2.4 4.6-4.9']
-};
-function icono(nombre, size) {
-  const NS = 'http://www.w3.org/2000/svg', s = size || 18;
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', s); svg.setAttribute('height', s);
-  svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '1.7');
-  svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'ico');
-  (ICONOS[nombre] || []).forEach(d => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); svg.append(p); });
-  return svg;
-}
-
-/* Umbrales del cupo: los mismos de la app actual (50 % / 80 %). */
-function nivelUso(p, sobrecupo) {
-  if (sobrecupo) return { k: 'crit', icon: 'alert', label: 'Sobrecupo' };
-  if (p >= 80) return { k: 'crit', icon: 'alert', label: 'Uso alto' };
-  if (p >= 50) return { k: 'warn', icon: 'clock', label: 'Uso moderado' };
-  return { k: 'good', icon: 'check', label: 'Uso saludable' };
-}
-const COLOR_NIVEL = { good: 'var(--s-compras)', warn: 'var(--warn)', crit: 'var(--crit)' };
-
-/* ═══════════════════════════════════════════════════════════════════
-   TOOLTIP (hover y foco de teclado) y TOAST
-   ═══════════════════════════════════════════════════════════════════ */
-const tt = document.getElementById('tt');
-function conTooltip(el, { valor, nombre, color, extra }) {
-  el.setAttribute('tabindex', '0');
-  el.setAttribute('aria-label', nombre + ': ' + valor + (extra ? ' (' + extra + ')' : ''));
-  const mostrar = (x, y) => {
-    tt.replaceChildren(
-      h('div', { class: 'tv' }, valor),
-      h('div', { class: 'tl' }, h('i', { style: { background: color } }), nombre),
-      extra ? h('div', { class: 'ts' }, extra) : null
-    );
-    tt.classList.add('on');
-    const r = tt.getBoundingClientRect();
-    let left = x - r.width / 2, top = y - r.height - 14;
-    left = Math.max(8, Math.min(left, window.innerWidth - r.width - 8));
-    if (top < 8) top = y + 18;
-    tt.style.left = left + 'px'; tt.style.top = top + 'px';
-  };
-  el.addEventListener('pointermove', ev => mostrar(ev.clientX, ev.clientY));
-  el.addEventListener('pointerleave', () => tt.classList.remove('on'));
-  el.addEventListener('focus', () => { const r = el.getBoundingClientRect(); mostrar(r.left + r.width / 2, r.top); });
-  el.addEventListener('blur', () => tt.classList.remove('on'));
-  return el;
-}
-let toastTimer;
-function toast(msg) {
-  const t = document.getElementById('toast');
-  t.textContent = msg; t.classList.add('on');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200);
-}
-
-/* ═══════════════════════════════════════════════════════════════════
-   COMPONENTES
-   ═══════════════════════════════════════════════════════════════════ */
-const tarjetaPorId = id => DATA.tarjetas.find(t => t.id === id);
-const sum = (xs, f) => xs.reduce((s, x) => s + f(x), 0);
-
-function Hero() {
-  const cupo = sum(DATA.tarjetas, t => t.cupo);
-  const deuda = sum(DATA.tarjetas, t => t.deuda);
-  const disponible = cupo - deuda;
-  const usado = cupo > 0 ? deuda / cupo * 100 : 0;
-  const nivel = nivelUso(usado, disponible < 0);
-  const partes = [
-    { nombre: 'Compras',   valor: DATA.deudaPorTipo.compras,   color: 'var(--s-compras)' },
-    { nombre: 'Diferidas', valor: DATA.deudaPorTipo.diferidas, color: 'var(--s-diferidas)' },
-    { nombre: 'Avances',   valor: DATA.deudaPorTipo.avances,   color: 'var(--s-avances)' }
-  ];
-  const base = Math.max(cupo, deuda);
-  const resumen = partes.map(p => p.nombre + ' ' + cop(p.valor)).join(', ') + ', disponible ' + cop(Math.max(0, disponible));
-
-  return [
-    h('div', { class: 'panel-head' },
-      h('h2', { class: 'panel-title', id: 'hero-t' }, 'Deuda total'),
-      h('span', { class: 'chip chip-' + nivel.k }, icono(nivel.icon, 14), pct(usado) + ' del cupo · ' + nivel.label)
-    ),
-    h('div', { class: 'hero-figure' }, h('span', { class: 'cur' }, '$'), miles(deuda)),
-    h('div', { class: 'hero-meta' },
-      h('div', { class: 'kv' }, h('span', { class: 'k' }, disponible < 0 ? 'Sobrecupo' : 'Disponible'), h('span', { class: 'v num' }, cop(disponible))),
-      h('div', { class: 'kv' }, h('span', { class: 'k' }, 'Cupo total'), h('span', { class: 'v num' }, cop(cupo)))
-    ),
-    h('div', { class: 'segbar', role: 'group', 'aria-label': 'Uso del cupo: ' + resumen },
-      partes.map(p => conTooltip(
-        h('div', { class: 'seg', style: { flex: p.valor + ' 1 0px', background: p.color } }),
-        { valor: cop(p.valor), nombre: p.nombre, color: p.color, extra: pct(p.valor / cupo * 100) + ' del cupo' })),
-      disponible > 0 && conTooltip(
-        h('div', { class: 'seg track', style: { flex: disponible + ' 1 0px' } }),
-        { valor: cop(disponible), nombre: 'Disponible', color: 'var(--line-strong)', extra: pct(disponible / cupo * 100) + ' del cupo' })
-    ),
-    h('div', { class: 'legend' },
-      partes.map(p => h('div', { class: 'legend-item' },
-        h('span', { class: 'name' }, h('span', { class: 'dot', style: { background: p.color } }), p.nombre),
-        h('span', { class: 'val num' }, cop(p.valor)),
-        h('span', { class: 'share' }, pct(p.valor / base * 100)))),
-      h('div', { class: 'legend-item' },
-        h('span', { class: 'name' }, h('span', { class: 'dot track' }), 'Disponible'),
-        h('span', { class: 'val num' }, cop(Math.max(0, disponible))),
-        h('span', { class: 'share' }, pct(Math.max(0, disponible) / base * 100)))
-    ),
-    h('p', { class: 'footnote' }, 'El disponible puede diferir del banco por intereses devengados sin facturar y la cuota de manejo del mes.')
-  ];
-}
-
-function estadoPago(ext) {
-  const dias = diasEntre(DATA.hoy, ext.fechaPago);
-  // `nota` es la regla de la app actual: un extracto vencido se paga antes de abonar al siguiente.
-  if (dias < 0) return { k: 'crit', icon: 'alert', titulo: 'Vencido · ' + fechaCorta(ext.fechaPago), nota: 'págalo antes de abonar', dias };
-  const cuando = dias === 0 ? 'Vence hoy' : 'Vence en ' + dias + (dias === 1 ? ' día' : ' días');
-  if (dias <= 5) return { k: 'warn', icon: 'clock', titulo: cuando + ' · ' + fechaCorta(ext.fechaPago), dias };
-  return { k: 'neutral', icon: 'calendar', titulo: cuando + ' · ' + fechaCorta(ext.fechaPago), dias };
-}
-
-function Pagos() {
-  const items = DATA.extractosPendientes
-    .map(ext => ({ ext, t: tarjetaPorId(ext.tarjetaId), st: estadoPago(ext) }))
-    .sort((a, b) => a.st.dias - b.st.dias);
-  const total = sum(items, i => i.ext.falta);
-  return [
-    h('div', { class: 'panel-head' },
-      h('h2', { class: 'panel-title', id: 'pagos-t' }, 'Próximos pagos'),
-      h('span', { class: 'panel-aside' }, items.length + (items.length === 1 ? ' extracto' : ' extractos'))
-    ),
-    h('div', { class: 'pagos-total' },
-      h('span', { class: 'v num' }, cop(total)),
-      h('span', { class: 'k' }, 'Total por pagar de extractos ya cortados')
-    ),
-    items.length
-      ? h('ul', { class: 'pagos-list' }, items.map(({ ext, t, st }) => h('li', null,
-          h('button', { class: 'pago', type: 'button', onClick: () => toast('En la app: abre Pagos de ' + t.nombre) },
-            h('span', { class: 'pago-ico ' + st.k }, icono(st.icon, 17)),
-            h('span', { style: { minWidth: 0 } },
-              h('div', { class: 't' }, t.nombre),
-              h('div', { class: 'd' }, 'Extracto de ' + mesDeCiclo(ext.ciclo) + (ext.pagado > 0 ? ' · abonado ' + cop(ext.pagado) : '') + (st.nota ? ' · ' + st.nota : ''))
-            ),
-            h('span', { class: 'amt' },
-              h('div', { class: 'v num' }, cop(ext.falta)),
-              h('div', { class: 's s-' + st.k }, st.titulo)
-            )
-          ))))
-      : h('p', { class: 'tile-sub' }, 'No hay pagos pendientes. Cada extracto aparece aquí al día siguiente de su corte.'),
-    h('p', { class: 'footnote' }, 'Cada extracto aparece al día siguiente de su corte y sale de la lista al pagarlo.')
-  ];
-}
-
-function TileCompras() {
-  const serie = DATA.comprasPorCiclo;
-  const max = Math.max(...serie.map(s => s[1]));
-  const actual = serie[serie.length - 1];
-  const [y, m] = DATA.ciclo.split('-');
-  return h('article', { class: 'panel tile', 'aria-labelledby': 'k1' },
-    h('div', { class: 'panel-head' },
-      h('h3', { class: 'panel-title', id: 'k1' }, 'Compras del ciclo'),
-      h('span', { class: 'panel-aside' }, mesDeCiclo(DATA.ciclo).replace(/^./, c => c.toUpperCase()))
-    ),
-    h('div', { class: 'tile-value' }, cop(actual[1])),
-    h('p', { class: 'tile-sub' }, DATA.tarjetas.length + ' tarjetas · ciclo en curso'),
-    h('div', { class: 'spark' },
-      h('div', { class: 'spark-bars', role: 'group', 'aria-label': 'Compras de los últimos ' + serie.length + ' ciclos' },
-        serie.map(([c, v], i) => conTooltip(
-          h('div', { class: 'b' + (i === serie.length - 1 ? ' now' : ''), style: { height: Math.max(4, v / max * 100) + '%' } }),
-          { valor: cop(v), nombre: mesDeCiclo(c).replace(/^./, x => x.toUpperCase()), color: i === serie.length - 1 ? 'var(--s-compras)' : 'var(--bar-muted)', extra: i === serie.length - 1 ? 'Ciclo en curso' : null }))
-      ),
-      h('div', { class: 'spark-lbl', 'aria-hidden': 'true' },
-        serie.map(([c], i) => h('span', { class: i === serie.length - 1 ? 'now' : null }, MES3[Number(c.slice(5, 7)) - 1])))
-    )
-  );
-}
-
-function TileIntereses() {
-  const I = DATA.intereses;
-  const total = I.diferidas + I.avances + I.intl;
-  const x = copCentavos(total);
-  const partes = [
-    { nombre: 'Diferidas', valor: I.diferidas, color: 'var(--s-diferidas)' },
-    { nombre: 'Avances',   valor: I.avances,   color: 'var(--s-avances)' },
-    { nombre: 'Compras internacionales', valor: I.intl, color: 'var(--s-compras)' }
-  ].filter(p => p.valor > 0);
-  return h('article', { class: 'panel tile', 'aria-labelledby': 'k2' },
-    h('div', { class: 'panel-head' },
-      h('h3', { class: 'panel-title', id: 'k2' }, 'Intereses del mes'),
-      h('span', { class: 'panel-aside' }, 'Estimado')
-    ),
-    h('div', { class: 'tile-value' }, x.ent, h('span', { class: 'cents' }, x.cents)),
-    h('p', { class: 'tile-sub' }, 'Lo que suman los intereses de este ciclo'),
-    h('div', { class: 'segbar thin', role: 'group', 'aria-label': 'Reparto de intereses' },
-      partes.map(p => conTooltip(h('div', { class: 'seg', style: { flex: p.valor + ' 1 0px', background: p.color } }),
-        { valor: copDec(p.valor), nombre: p.nombre, color: p.color, extra: pct(p.valor / total * 100) + ' del total' }))
-    ),
-    h('div', { class: 'rows' },
-      partes.map(p => h('div', { class: 'row' },
-        h('span', { class: 'k' }, h('span', { class: 'dot', style: { background: p.color } }), p.nombre),
-        h('span', { class: 'v num' }, copDec(p.valor))))
-    )
-  );
-}
-
-function TileMeDeben() {
-  const P = DATA.meDeben;
-  const total = sum(P, p => p.cop), totalUsd = sum(P, p => p.usd);
-  return h('article', { class: 'panel tile', 'aria-labelledby': 'k3' },
-    h('div', { class: 'panel-head' },
-      h('h3', { class: 'panel-title', id: 'k3' }, 'Me deben'),
-      h('span', { class: 'panel-aside' }, P.length + (P.length === 1 ? ' persona' : ' personas'))
-    ),
-    h('div', { class: 'tile-value' }, cop(total),
-      totalUsd > 0 && h('span', { class: 'usd-pill num' }, '+ USD ' + totalUsd.toFixed(2).replace('.', ','))),
-    h('p', { class: 'tile-sub' }, 'Compras de terceros en tus tarjetas'),
-    h('div', { class: 'rows' },
-      P.length
-        ? P.slice().sort((a, b) => b.cop - a.cop).map(p => h('div', { class: 'row' },
-            h('span', { class: 'k' }, h('span', { class: 'avatar', 'aria-hidden': 'true' }, iniciales(p.nombre)), p.nombre),
-            h('span', { class: 'v num' }, cop(p.cop), p.usd > 0 && h('span', { class: 'usd' }, '+ USD ' + p.usd.toFixed(2).replace('.', ',')))))
-        : h('p', { class: 'tile-sub' }, 'Sin deudas pendientes')
-    )
-  );
-}
-
-function TarjetaCard(t) {
-  const usado = t.cupo > 0 ? t.deuda / t.cupo * 100 : 0;
-  const nivel = nivelUso(usado, t.deuda > t.cupo);
-  const fill = COLOR_NIVEL[nivel.k];
-  return h('article', {
-      class: 'panel tcard', tabindex: '0', role: 'link', 'aria-label': 'Abrir ' + t.nombre,
-      onClick: () => toast('En la app: abre la tarjeta ' + t.nombre),
-      onKeydown: ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toast('En la app: abre la tarjeta ' + t.nombre); } }
-    },
-    h('div', { class: 'tcard-head' },
-      h('span', { class: 'glyph', style: { background: 'linear-gradient(135deg, ' + t.color + ', color-mix(in srgb, ' + t.color + ' 55%, #000))' } }),
-      h('div', null, h('div', { class: 'tcard-name' }, t.nombre), h('div', { class: 'tcard-bank' }, t.banco + ' · ' + t.franquicia)),
-      h('span', { class: 'chev' }, icono('chevron', 18))
-    ),
-    h('div', { class: 'tcard-debt' },
-      h('div', { class: 'k' }, 'Deuda total'),
-      h('div', { class: 'v' }, cop(t.deuda))
-    ),
-    h('div', { class: 'meter' },
-      h('div', { class: 'meter-track', style: { background: 'color-mix(in srgb, ' + fill + ' 16%, transparent)' },
-          role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': usado.toFixed(1), 'aria-label': 'Uso del cupo' },
-        h('div', { class: 'meter-fill', style: { width: Math.min(100, usado) + '%', background: fill } })),
-      h('div', { class: 'meter-lbl' },
-        h('span', null, h('b', null, pct(usado)), ' del cupo'),
-        h('span', { class: 'num' }, 'Cupo ' + cop(t.cupo)))
-    ),
-    h('div', { class: 'tstats' },
-      h('div', null, h('span', { class: 'k' }, 'Compras del ciclo'), h('span', { class: 'v num' }, cop(t.comprasCiclo))),
-      h('div', null, h('span', { class: 'k' }, 'Disponible'), h('span', { class: 'v num' }, cop(t.cupo - t.deuda))),
-      h('div', null, h('span', { class: 'k' }, 'Diferidas activas'), h('span', { class: 'v num' }, t.diferidasActivas)),
-      h('div', null, h('span', { class: 'k' }, 'Próximo corte'), h('span', { class: 'v' }, fechaCorta(t.proximoCorte)))
-    )
-  );
-}
-
-/* ═══════════════════════════════════════════════════════════════════
-   MONTAJE
-   ═══════════════════════════════════════════════════════════════════ */
-function montar() {
-  const f = parseISO(DATA.hoy);
-  document.getElementById('fecha-hoy').textContent =
-    DIAS[new Date(f.t).getUTCDay()] + ', ' + f.d + ' de ' + MESES[f.m - 1] + ' de ' + f.y + ' · ciclo de ' + mesDeCiclo(DATA.ciclo);
-
-  document.getElementById('hero').replaceChildren(...Hero());
-  document.getElementById('pagos').replaceChildren(...Pagos());
-  document.getElementById('kpis').replaceChildren(TileCompras(), TileIntereses(), TileMeDeben());
-  document.getElementById('cards').replaceChildren(...DATA.tarjetas.map(TarjetaCard));
-  document.getElementById('cards-aside').textContent = DATA.tarjetas.length + ' activas';
-
-  document.getElementById('nav-cards').replaceChildren(...DATA.tarjetas.map(t =>
-    h('button', { class: 'nav-item', onClick: () => toast('En la app: abre la tarjeta ' + t.nombre) },
-      h('span', { class: 'glyph sm', style: { background: t.color } }),
-      h('span', { class: 'grow' }, t.nombre),
-      h('span', { class: 'meta num' }, compacto(t.deuda)))));
-
-  document.querySelectorAll('[data-icon]').forEach(el => el.replaceWith(icono(el.dataset.icon, Number(el.dataset.size) || 18)));
-  document.querySelectorAll('[data-demo]').forEach(el => el.addEventListener('click', () => toast('En la app: ' + el.dataset.demo)));
-}
-
-/* Tema */
-function aplicarTema(t, animar) {
-  const root = document.documentElement;
-  if (animar) { root.classList.add('theme-anim'); setTimeout(() => root.classList.remove('theme-anim'), 320); }
-  root.setAttribute('data-theme', t);
-  document.querySelectorAll('[data-theme-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeSet === t)));
-  try { localStorage.setItem('ctc_v7_theme', t); } catch (e) {}
-}
-
-/* Menu lateral en movil */
-function abrirMenu(abierto) {
-  document.getElementById('app').classList.toggle('nav-open', abierto);
-  document.getElementById('menu-btn').setAttribute('aria-expanded', String(abierto));
-}
-
-montar();
-aplicarTema(document.documentElement.getAttribute('data-theme'), false);
-document.querySelectorAll('[data-theme-set]').forEach(b => b.addEventListener('click', () => aplicarTema(b.dataset.themeSet, true)));
-document.getElementById('menu-btn').addEventListener('click', () => abrirMenu(!document.getElementById('app').classList.contains('nav-open')));
-document.getElementById('scrim').addEventListener('click', () => abrirMenu(false));
-document.addEventListener('keydown', ev => { if (ev.key === 'Escape') abrirMenu(false); });
-const topbar = document.getElementById('topbar');
-window.addEventListener('scroll', () => topbar.classList.toggle('scrolled', window.scrollY > 4), { passive: true });
+/* Comodidades opcionales: la pagina se ve y funciona completa sin este script. */
+(function () {
+  var claro = document.getElementById('tema-claro'), oscuro = document.getElementById('tema-oscuro');
+  try { if (localStorage.getItem('ctc_v7_theme') === 'light') claro.checked = true; } catch (e) {}
+  [claro, oscuro].forEach(function (r) {
+    r.addEventListener('change', function () { try { localStorage.setItem('ctc_v7_theme', r.value); } catch (e) {} });
+  });
+  var menu = document.getElementById('menu-toggle');
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') menu.checked = false; });
+  var topbar = document.getElementById('topbar');
+  window.addEventListener('scroll', function () { topbar.classList.toggle('scrolled', window.scrollY > 4); }, { passive: true });
+  var toast = document.getElementById('toast'), timer;
+  document.querySelectorAll('[data-demo]').forEach(function (el) {
+    el.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      toast.textContent = 'En la app: ' + el.getAttribute('data-demo');
+      toast.classList.add('on'); clearTimeout(timer);
+      timer = setTimeout(function () { toast.classList.remove('on'); }, 2200);
+    });
+  });
+})();
 </script>
 </body>
 </html>
