@@ -13,6 +13,9 @@
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
   '7.0.0': [
+    'LA PESTAÑA PAGOS, RENOVADA. Arriba ves cuánto hay por pagar y de qué se compone, y tu historial: último pago, puntualidad y lo pagado en el año.',
+    'Una sola línea de tiempo (Pagados, Por pagar y Próximos) con cada pago debajo del mes al que corresponde. Ya no hay una lista aparte de pagos.',
+    'Desaparece el contador de extractos pendientes, que contaba los meses futuros como si se debieran.',
     'LAS TABLAS DE LA TARJETA, RENOVADAS. Una barra arriba (Movimientos, Compras, Diferidas y Avances) te dice cuánto suma cada grupo en el corte y te deja ver uno solo.',
     'Editar, eliminar, reversar y ordenar aparecen solo al pasar el ratón por la fila, y una línea muy tenue separa cada movimiento.',
     'La amortización se abre justo debajo de su compra o avance, con el avance del plan, y resalta la cuota del mes que estás viendo.',

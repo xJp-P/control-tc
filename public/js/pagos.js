@@ -1,4 +1,4 @@
-// public/js/pagos.js — Pestana Pagos: extractos por ciclo, desglose y registro del pago.
+// public/js/pagos.js — Pestana Pagos: linea de tiempo de extractos, cada pago bajo su mes, y registro del pago.
 
 
 // ═══════════════════════════════════════════════════════════════════
@@ -14,7 +14,7 @@ function Pagos({ tarjeta, onDataChange }) {
   const [pagoTipo, setPagoTipo] = useState('pago_minimo');
   const [pagoMoneda, setPagoMoneda] = useState('COP'); // 'COP' | 'USD'
 
-  const loadExtractos = useCallback(() => { api('/extractos?tarjeta_id=' + tarjeta.id).then(setExtractos); }, [tarjeta.id]);
+  const loadExtractos = useCallback(() => { api('/extractos?tarjeta_id=' + tarjeta.id).then(l => { setExtractos(l); setListo(true); }); }, [tarjeta.id]);
   const loadPagos = useCallback(() => { api('/pagos?tarjeta_id=' + tarjeta.id).then(setPagos); }, [tarjeta.id]);
   useEffect(() => { loadExtractos(); loadPagos(); }, [loadExtractos, loadPagos]);
 
@@ -80,483 +80,313 @@ function Pagos({ tarjeta, onDataChange }) {
   function fmtCiclo(c) { const [y, m] = c.split('-'); const meses = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic']; return meses[parseInt(m)-1] + ' ' + y; }
 
   const hoy = todayISO();
-  const totalPagado = pagos.reduce((s, p) => s + p.monto, 0);
-  // Ciclo "actual" para agrupar la tabla = ciclo vigente consciente del corte adelantado (viene del
-  // backend); si el banco ya cortó junio, el actual es julio y junio baja a "Por pagar". Fallback al
-  // cálculo local (sin corte) solo si el backend no lo envió. cicloAct alimenta el DISPLAY de la
-  // vista Pagos (Ciclo Actual / Por pagar); los candados de edición viven en CompraForm (isCicloCerrado).
+  // Ciclo "actual" = ciclo vigente consciente del corte adelantado (viene del backend); si el banco ya
+  // cortó junio, el actual es julio y junio pasa a "Por pagar". Fallback al cálculo local (sin corte) solo
+  // si el backend no lo envió.
   const cicloAct = tarjeta.ciclo_vigente || cicloVigente(tarjeta.dia_corte);
-  const extCicloActual = extractos.find(x => x.ciclo === cicloAct);
-  const extFaltaPagar = extractos.filter(x => x.ciclo !== cicloAct && x.estado === 'pendiente' && x.fecha_corte <= hoy).sort((a, b) => a.ciclo.localeCompare(b.ciclo));
-  const extProximosCiclos = extractos.filter(x => x.ciclo !== cicloAct && x.estado === 'pendiente' && x.fecha_corte > hoy).sort((a, b) => a.ciclo.localeCompare(b.ciclo));
-  const extHistoricosPagados = extractos.filter(x => x.estado === 'pagado').sort((a, b) => b.ciclo.localeCompare(a.ciclo));
-
   const [expandedExt, setExpandedExt] = useState(null);
+  // Barra de la línea de tiempo: 'pagados', 'porpagar' o 'proximos'.
+  const [vistaPagos, setVistaPagos] = useState('pagados');
+  // Sin esto, mientras llega la respuesta la pantalla afirmaría "Al día, $0".
+  const [listo, setListo] = useState(false);
 
-  function renderExtractoRows(ext) {
-    const vencido = ext.estado === 'pendiente' && ext.fecha_pago < hoy;
-    const isExpanded = expandedExt === ext.id;
-    const hasDetail = (ext.compras > 0 || (ext.detalle_avances && ext.detalle_avances.length > 0) || (ext.detalle_diferidas && ext.detalle_diferidas.length > 0));
-    const rows = [];
-    // Soporte dual COP/USD: solo cuando la tarjeta es dual y el extracto tiene saldo USD.
-    const tieneUsd = !!(ext.dual_extracto && (ext.pago_minimo_usd || 0) > 0);
-    const usdPagado = ext.estado_usd === 'pagado';
-    const copPagado = ext.estado === 'pagado';
-    const cerradoCompleto = copPagado && (usdPagado || ext.estado_usd === 'no_aplica' || !tieneUsd);
-    const hayPendiente = !copPagado || (tieneUsd && !usdPagado);
-    const fmtUsd = (n) => 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
+  // ─── Línea de tiempo (v7) ─── Diseño aprobado en docs/prototipos/pagos_tarjeta_prototype.html.
+  const { fechaCorta: fc, mesLargo: mes, capital: cap, pct } = DS;
+  const mesAnio = c => cap(mes(c)) + ' ' + String(c).slice(0, 4);
+  const entreDias = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
+  const plural = (n, s, p) => n + ' ' + (n === 1 ? s : p);
+  const TIPO_PAGO = { pago_minimo: 'Pago mínimo', pago_total: 'Pago total', abono_capital: 'Abono a capital', abono_extracto: 'Abono al extracto' };
+  const fmtPago = p => (p.moneda === 'USD' ? fmtUsd(p.monto) : fmtCOP(p.monto));
 
-    rows.push(e('tr', {
-      key: ext.id,
-      style: Object.assign({}, cerradoCompleto ? { background: 'rgba(52,211,153,0.08)' } : vencido ? { background: 'rgba(239,68,68,0.08)' } : {}, hasDetail ? { cursor: 'pointer' } : {}),
-      onClick: hasDetail ? () => setExpandedExt(isExpanded ? null : ext.id) : undefined
-    },
-      e('td', { style: { fontWeight: 600 } }, hasDetail ? (isExpanded ? '\u25BC ' : '\u25B6 ') : '  ', fmtCiclo(ext.ciclo)),
-      e('td', null, fmtDate(ext.fecha_corte),
-        ext.es_corte_adelantado && e('span', { style: { fontSize: 9, marginLeft: 6, color: 'var(--accent)', fontWeight: 700, letterSpacing: 0.3 }, title: ext.fecha_corte_auto ? 'Corte te\u00F3rico: ' + fmtDate(ext.fecha_corte_auto) : undefined }, '(ADELANTADO)')),
-      e('td', { style: { color: vencido ? 'var(--danger)' : '' } },
-        fmtDate(ext.fecha_pago),
-        ext.es_fecha_pago_manual && e('span', { style: { fontSize: 9, marginLeft: 6, color: 'var(--accent)', fontWeight: 700, letterSpacing: 0.3 } }, '(MANUAL)'),
-        vencido && e('span', { style: { color: 'var(--danger)', fontSize: 11, marginLeft: 6 } }, 'VENCIDO')
-      ),
-      e('td', { className: 'text-right text-mono' },
-        fmtCOP(ext.pago_minimo),
-        // Marca que esta cifra es la OFICIAL leida del extracto del banco, no el estimado de la app
-        // (v5.7.0). Es la que hay que pagar; el estimado queda en pago_minimo_calculado.
-        ext.tiene_oficial && e('div', {
-          style: { fontSize: 9, color: ext.oficial_es_ajuste ? 'var(--warning)' : 'var(--success)', fontWeight: 700, letterSpacing: 0.3, cursor: 'help' },
-          title: (ext.oficial_es_ajuste
-            ? 'Cifra adoptada de lo que pagaste, no leida de un extracto. Estimado de la app: '
-            : 'Cifra tomada del extracto del banco. Estimado de la app: ') + fmtCOP(ext.pago_minimo_calculado)
-        }, ext.oficial_es_ajuste ? 'AJUSTADO AL PAGO' : 'DEL EXTRACTO'),
-        tieneUsd && e('div', { style: { fontSize: 11, color: '#4FC3F7', fontWeight: 700 } }, fmtUsd(ext.pago_minimo_usd))
-      ),
-      e('td', { className: 'text-right text-mono' },
-        fmtCOP(ext.pago_total),
-        tieneUsd && e('div', { style: { fontSize: 11, color: '#4FC3F7', fontWeight: 700 } }, fmtUsd(ext.pago_total_usd || ext.pago_minimo_usd))
-      ),
-      e('td', { className: 'text-right text-mono', style: { fontSize: 12, color: ext.intereses_intl > 0 ? '#14b8a6' : 'var(--text-muted)', fontWeight: ext.intereses_intl > 0 ? 600 : 400 } },
-        ext.intereses_intl > 0 ? fmtCOP(ext.intereses_intl) : '\u2014'
-      ),
-      e('td', { className: 'text-right text-mono', style: { fontWeight: 700, color: ext.monto_pagado > 0 ? 'var(--success)' : '' } },
-        ext.monto_pagado > 0 ? e('span', null, fmtCOP(ext.monto_pagado),
-          ext.estado === 'pendiente' && ext.monto_pagado < ext.pago_minimo
-            ? e('div', { style: { fontSize: 10, color: 'var(--text-muted)', fontWeight: 400 } }, 'Falta: ' + fmtCOP(ext.pago_minimo - ext.monto_pagado))
-            : null
-        ) : '-',
-        tieneUsd && (ext.monto_pagado_usd || 0) > 0 && e('div', { style: { fontSize: 11, color: '#4FC3F7', fontWeight: 700 } }, fmtUsd(ext.monto_pagado_usd))
-      ),
-      e('td', null,
-        // Para tarjetas duales con USD: dos badges apilados (COP + USD).
-        tieneUsd
-          ? e('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' } },
-              copPagado
-                ? e('span', { className: 'badge badge-pagado', style: { fontSize: 10 } }, 'COP PAGADO')
-                : ext.monto_pagado > 0 && ext.monto_pagado < ext.pago_minimo
-                  ? e('span', { className: 'badge', style: { background: 'rgba(251,191,36,0.15)', color: 'var(--warning)', fontSize: 10 } }, 'COP ABONADO')
-                  : vencido
-                    ? e('span', { className: 'badge badge-vencido', style: { fontSize: 10 } }, 'COP VENCIDO')
-                    : e('span', { className: 'badge badge-pendiente', style: { fontSize: 10 } }, 'COP PENDIENTE'),
-              usdPagado
-                ? e('span', { className: 'badge badge-pagado', style: { fontSize: 10, background: 'rgba(79,195,247,0.15)', color: '#4FC3F7' } }, 'USD PAGADO')
-                : (ext.monto_pagado_usd || 0) > 0 && (ext.monto_pagado_usd || 0) < (ext.pago_minimo_usd || 0)
-                  ? e('span', { className: 'badge', style: { background: 'rgba(251,191,36,0.15)', color: 'var(--warning)', fontSize: 10 } }, 'USD ABONADO')
-                  : e('span', { className: 'badge badge-pendiente', style: { fontSize: 10 } }, 'USD PENDIENTE')
-            )
-          // Tarjetas no-duales o ciclos sin USD: badge \u00FAnico como antes.
-          : copPagado
-            ? e('span', { className: 'badge badge-pagado' }, 'PAGADO')
-            : ext.monto_pagado > 0 && ext.monto_pagado < ext.pago_minimo
-              ? e('span', { className: 'badge', style: { background: 'rgba(251,191,36,0.15)', color: 'var(--warning)' } }, 'ABONADO')
-              : vencido
-                ? e('span', { className: 'badge badge-vencido' }, 'VENCIDO')
-                : e('span', { className: 'badge badge-pendiente' }, 'PENDIENTE')
-      ),
-      e('td', { onClick: ev => ev.stopPropagation() },
-        hayPendiente
-          ? e('button', { className: 'btn btn-sm btn-success', onClick: () => openPagar(ext) }, e(Ico, { name: 'dollar', size: 14 }),
-              ext.monto_pagado > 0 || (ext.monto_pagado_usd || 0) > 0 ? ' Abonar' : ' Pagar')
-          : null
-      )
-    ));
+  // Soporte dual COP/USD: solo cuando la tarjeta es dual y el extracto tiene saldo USD.
+  const tieneUsd = x => !!(x.dual_extracto && (x.pago_minimo_usd || 0) > 0);
+  const usdPendiente = x => tieneUsd(x) && x.estado_usd !== 'pagado';
+  const cerrado = x => x.estado === 'pagado' && (x.estado_usd === 'pagado' || x.estado_usd === 'no_aplica' || !tieneUsd(x));
+  const faltaCop = x => (x.estado === 'pagado' ? 0 : Math.max(0, (x.pago_minimo || 0) - (x.monto_pagado || 0)));
+  const faltaUsd = x => (usdPendiente(x) ? Math.max(0, (x.pago_minimo_usd || 0) - (x.monto_pagado_usd || 0)) : 0);
 
-    if (isExpanded) {
-      var cellStyle = { padding: '6px 8px', borderBottom: '1px solid rgba(255,255,255,0.06)' };
-      var cellR = Object.assign({}, cellStyle, { textAlign: 'right' });
-      var headerStyle = { padding: '8px', fontWeight: 700, fontSize: 12, borderBottom: '1px solid var(--border)', color: 'var(--text-secondary)' };
-      var subRowStyle = { padding: '4px 8px 4px 24px', borderBottom: '1px solid rgba(255,255,255,0.04)', fontSize: 12, color: 'var(--text-secondary)' };
-      var subRowR = Object.assign({}, subRowStyle, { textAlign: 'right' });
+  // Una sola línea de tiempo. "Por pagar" es lo ya cortado sin saldar: los meses futuros van en "Próximos"
+  // y no cuentan como deuda exigible.
+  const porPagar = extractos.filter(x => (x.estado === 'pendiente' && x.ciclo !== cicloAct && x.fecha_corte <= hoy) || (x.estado === 'pagado' && !cerrado(x))).sort((a, b) => a.ciclo.localeCompare(b.ciclo));
+  const pagados = extractos.filter(cerrado).sort((a, b) => b.ciclo.localeCompare(a.ciclo));
+  const proximos = extractos.filter(x => x.estado === 'pendiente' && porPagar.indexOf(x) === -1).sort((a, b) => a.ciclo.localeCompare(b.ciclo));
+  const pagosDe = c => pagos.filter(p => p.ciclo === c).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id);
+  // Un pago cuyo mes ya no tiene extracto no puede quedarse sin forma de verlo ni de revertirlo.
+  const sinExtracto = extractos.length > 0 ? pagos.filter(p => !extractos.some(x => x.ciclo === p.ciclo)) : [];
 
-      var desgloseRows = [];
+  async function revertirPago(p) {
+    const etiqueta = TIPO_PAGO[p.tipo] || p.tipo;
+    const ok = await confirmDialog(etiqueta + ': ' + fmtCOP(p.monto) + '\nFecha: ' + fmtDate(p.fecha) + (p.notas ? '\nNotas: ' + p.notas : ''), { title: '¿Revertir este pago?', confirmText: 'Revertir' });
+    if (!ok) return;
+    api('/pagos/' + p.id, { method: 'DELETE' }).then(() => {
+      toast('Pago revertido exitosamente');
+      loadExtractos(); loadPagos();
+    // Mismo criterio: api() ya avisa de la escritura fallida y marca el error.
+    }).catch(err => { if (!err || !err.__avisado) toast('Error al revertir: ' + err.message); });
+  }
 
-      // Merge all items into one chronological list. Compras divididas (con grupo_id) se agrupan en un item padre.
-      var allItems = [];
-      if (ext.detalle_compras) {
-        var gruposCompras = {};
-        var singlesCompras = [];
-        ext.detalle_compras.forEach(function(c) {
-          if (c.grupo_id) {
-            if (!gruposCompras[c.grupo_id]) gruposCompras[c.grupo_id] = [];
-            gruposCompras[c.grupo_id].push(c);
-          } else {
-            singlesCompras.push(c);
-          }
-        });
-        singlesCompras.forEach(function(c) {
-          var intl = c.interes_intl || 0;
-          allItems.push({ tipo: 'compra', fecha: c.fecha || '', _ordenId: c.id, nombre: c.descripcion, capital: c.total, interes: intl, total: c.total + intl, valor_usd: c.valor_usd, tasa_usd: c.tasa_usd, es_internacional: c.es_internacional });
-        });
-        Object.keys(gruposCompras).forEach(function(gid) {
-          var partes = gruposCompras[gid];
-          if (partes.length > 1) {
-            var first = partes[0];
-            var capitalGrupo = partes.reduce(function(s, p) { return s + p.total; }, 0);
-            var interesGrupo = partes.reduce(function(s, p) { return s + (p.interes_intl || 0); }, 0);
-            allItems.push({
-              tipo: 'compra_grupo', fecha: first.fecha || '', nombre: first.descripcion,
-              // _ordenId = menor id de las partes (nacimiento de la compra dividida), igual que
-              // purchaseRows en la tabla principal — desempate cronológico por fecha igual.
-              _ordenId: Math.min.apply(null, partes.map(function(p) { return p.id; })),
-              capital: capitalGrupo, interes: interesGrupo, total: capitalGrupo + interesGrupo,
-              valor_usd: first.valor_usd, tasa_usd: first.tasa_usd, partes: partes
-            });
-          } else {
-            var c = partes[0];
-            var intlSingle = c.interes_intl || 0;
-            allItems.push({ tipo: 'compra', fecha: c.fecha || '', _ordenId: c.id, nombre: c.descripcion, capital: c.total, interes: intlSingle, total: c.total + intlSingle, valor_usd: c.valor_usd, tasa_usd: c.tasa_usd, es_internacional: c.es_internacional });
-          }
-        });
-      }
-      if (ext.detalle_avances) ext.detalle_avances.forEach(function(a) {
-        allItems.push({ tipo: 'avance', fecha: a.fecha || '', nombre: a.etiqueta, capital: a.capital, interes: a.interes, total: a.total, valor_usd: null });
+  // ── Piezas ──
+  const chip = (k, icono, t) => e('span', { className: 'ds-chip ds-chip-' + k }, e(Ico, { name: icono, size: 14, color: k === 'neutral' ? 'currentColor' : 'var(--' + k + ')' }), t);
+  const kv = (k, v) => e('div', { key: k, className: 'ds-kv' }, e('span', { className: 'k' }, k), e('span', { className: 'v ds-num' }, v));
+  const sub = (key, texto, clase, titulo) => e('span', { key, className: 'sub' + (clase ? ' ' + clase : ''), title: titulo }, texto);
+  const m2 = (key, texto) => e('span', { key, className: 'm2 ds-num' }, texto);
+  const m3 = (key, texto) => e('span', { key, className: 'm3 ds-num' }, texto);
+  const conCentavos = n => { const s = fmtCOPDec(n), i = s.lastIndexOf(','); return i < 0 ? s : [s.slice(0, i), e('span', { key: 'c', className: 'c' }, s.slice(i))]; };
+  const SERIES = [['compras', 'Compras', 'var(--s-compras)'], ['diferidas_total', 'Diferidas', 'var(--s-diferidas)'], ['avances_total', 'Avances', 'var(--s-avances)'], ['intereses_intl', 'Intereses int.', 'var(--text-3)']];
+  // De qué se compone: lo que no cuadra con la cifra oficial (o un crédito) se dice, no se esconde.
+  const componentes = lista => {
+    const partes = SERIES.map(([k, nombre, color]) => ({ nombre, color, valor: lista.reduce((s, x) => s + (x[k] || 0), 0) })).filter(c => c.valor > 0);
+    const minimo = lista.reduce((s, x) => s + (x.pago_minimo || 0), 0);
+    const resto = minimo - partes.reduce((s, c) => s + c.valor, 0);
+    if (Math.abs(resto) > 1) partes.push({ nombre: resto < 0 ? 'Créditos y ajustes' : lista.some(x => x.tiene_oficial) ? 'Ajuste del banco' : 'Otros cargos', color: 'var(--text-3)', valor: resto });
+    return { partes, minimo };
+  };
+  const segmentos = (partes, grueso) => {
+    const pos = partes.filter(c => c.valor > 0), tot = pos.reduce((s, c) => s + c.valor, 0) || 1;
+    return e('div', { key: 'seg', className: 'ds-segbar' + (grueso ? '' : ' thin'), role: 'group', 'aria-label': 'De qué se compone' },
+      pos.map((c, i) => DS.segmento({ valor: Math.round(c.valor), color: c.color, texto: fmtCOP(c.valor), nombre: c.nombre }, i, pos.length, pct(c.valor / tot * 100) + ' del pago mínimo')));
+  };
+  const leyenda = partes => e('div', { key: 'ley', className: 'dash-legend' }, partes.map(c => e('div', { key: c.nombre },
+    e('span', { className: 'name' }, e('span', { className: 'ds-dot', style: { background: c.color } }), c.nombre),
+    e('span', { className: 'val ds-num' }, fmtCOP(c.valor)))));
+  const botonRevertir = p => e('button', { key: 'rev', type: 'button', className: 'tb-ib b pel', title: 'Revertir este pago', 'aria-label': 'Revertir este pago', onClick: ev => { ev.stopPropagation(); revertirPago(p); } }, e(Ico, { name: 'undo', size: 15 }));
+  const botonPagar = (x, soloRaton) => e('button', { key: 'pagar', type: 'button', className: 'pg-pagar' + (soloRaton ? ' b' : ''), onClick: ev => { ev.stopPropagation(); openPagar(x); } }, ((x.monto_pagado || 0) > 0 || (x.monto_pagado_usd || 0) > 0) ? 'Abonar' : 'Pagar');
+  const estadoCelda = (icono, color, texto) => e('span', { key: 'e', className: 'tb-est' }, icono === 'parcial' ? DS.parcial('i') : e(Ico, { key: 'i', name: icono, size: 15, color }), texto);
+  const estadoDe = (x, tipo) => {
+    let cop;
+    if (tipo === 'proximo' && !(x.monto_pagado > 0)) cop = x.ciclo === cicloAct ? estadoCelda('clock', 'var(--text-2)', 'En curso') : estadoCelda('circle', 'var(--text-3)', 'Por facturar');
+    else if (x.estado === 'pagado') cop = estadoCelda('check-circle', 'var(--good)', 'Pagado');
+    else if (x.monto_pagado > 0) cop = estadoCelda('parcial', null, 'Abonado');
+    else if (x.fecha_pago < hoy) cop = estadoCelda('alert', 'var(--crit)', 'Vencido');
+    else cop = estadoCelda('circle', 'var(--text-3)', 'Pendiente');
+    if (!tieneUsd(x)) return cop;
+    const textoUsd = x.estado_usd === 'pagado' ? 'USD pagado' : (x.monto_pagado_usd || 0) > 0 ? 'USD abonado' : 'USD pendiente';
+    return [cop, sub('u', textoUsd)];
+  };
+
+  // ── De qué se compuso el mes: compras divididas y diferidas divididas van como madre + partes ──
+  const itemsDe = x => {
+    const items = [];
+    const agrupar = (lista, deFila) => {
+      const grupos = {};
+      (lista || []).forEach(c => { if (c.grupo_id) (grupos[c.grupo_id] = grupos[c.grupo_id] || []).push(c); else items.push(deFila(c)); });
+      Object.keys(grupos).forEach(gid => {
+        const ps = grupos[gid].map(deFila);
+        if (ps.length < 2) { items.push(ps[0]); return; }
+        items.push(Object.assign({}, ps[0], { capital: ps.reduce((s, p) => s + p.capital, 0), interes: ps.reduce((s, p) => s + p.interes, 0), partes: ps }));
       });
-      if (ext.detalle_diferidas) {
-        // Agrupar diferidas divididas por grupo_id (proveniente de la compra vinculada).
-        var gruposDif = {};
-        var singlesDif = [];
-        ext.detalle_diferidas.forEach(function(d) {
-          if (d.grupo_id) {
-            if (!gruposDif[d.grupo_id]) gruposDif[d.grupo_id] = [];
-            gruposDif[d.grupo_id].push(d);
-          } else {
-            singlesDif.push(d);
-          }
-        });
-        singlesDif.forEach(function(d) {
-          allItems.push({ tipo: 'diferida', fecha: d.fecha || '', nombre: d.etiqueta, capital: d.capital, interes: d.interes, total: d.total, valor_usd: null });
-        });
-        Object.keys(gruposDif).forEach(function(gid) {
-          var partes = gruposDif[gid];
-          if (partes.length > 1) {
-            var first = partes[0];
-            var capitalGrupo = partes.reduce(function(s, p) { return s + p.capital; }, 0);
-            var interesGrupo = partes.reduce(function(s, p) { return s + p.interes; }, 0);
-            var totalGrupo = partes.reduce(function(s, p) { return s + p.total; }, 0);
-            allItems.push({
-              tipo: 'diferida_grupo', fecha: first.fecha || '', nombre: first.etiqueta,
-              capital: capitalGrupo, interes: interesGrupo, total: totalGrupo, partes: partes
-            });
-          } else {
-            var d = partes[0];
-            allItems.push({ tipo: 'diferida', fecha: d.fecha || '', nombre: d.etiqueta, capital: d.capital, interes: d.interes, total: d.total, valor_usd: null });
-          }
-        });
+    };
+    agrupar(x.detalle_compras, c => ({ tipo: 'Compra', fecha: c.fecha || '', orden: c.id, nombre: c.descripcion, capital: c.total, interes: c.interes_intl || 0, usd: c.valor_usd, quien: c.persona_id ? c.persona_nombre : 'Personal' }));
+    (x.detalle_avances || []).forEach(a => items.push({ tipo: 'Avance', fecha: a.fecha || '', orden: 0, nombre: a.etiqueta, capital: a.capital, interes: a.interes }));
+    agrupar(x.detalle_diferidas, d => ({ tipo: 'Diferida', fecha: d.fecha || '', orden: 0, nombre: d.etiqueta, capital: d.capital, interes: d.interes, quien: d.persona_id ? d.persona_nombre : 'Personal' }));
+    return items.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden);
+  };
+  const panelDesglose = x => {
+    const { partes } = componentes([x]);
+    const pagado = x.estado === 'pagado';
+    const anioExt = String(x.fecha_corte).slice(0, 4);
+    // Una cuota de otro año lleva el año: sin él, "22 oct" parece ir después de "23 ago".
+    const fechaItem = f => (f ? fc(f) + (f.slice(0, 4) !== anioExt ? ' ' + f.slice(0, 4) : '') : '');
+    const filas = itemsDe(x).flatMap((it, i) => [
+      e('tr', { key: 'i' + i },
+        e('td', { className: 'l' }, fechaItem(it.fecha)),
+        e('td', { className: 'concepto' }, e('span', { className: 'pg-cro-tipo' }, it.tipo), it.nombre, it.usd ? e('span', { className: 'pg-cro-tipo pg-usd' }, fmtUsd(it.usd)) : null),
+        e('td', null, it.capital ? fmtCOP(it.capital) : null), e('td', { className: 'x-conc-int' }, it.interes ? conCentavos(it.interes) : null), e('td', { className: 'tot' }, fmtCOP(it.capital + it.interes))),
+    ].concat((it.partes || []).map((p, j) => e('tr', { key: 'i' + i + 'p' + j, className: 'parte' },
+      e('td', { className: 'l' }), e('td', { className: 'concepto' }, p.quien),
+      e('td', null, p.capital ? fmtCOP(p.capital) : null), e('td', { className: 'x-conc-int' }, p.interes ? conCentavos(p.interes) : null), e('td', { className: 'tot' }, fmtCOP(p.capital + p.interes))))));
+    const creditos = (x.creditos_reverso || []).map(c => e('tr', { key: 'cr' + c.id, className: 'credito' },
+      e('td', { className: 'l' }, fechaItem(c.fecha)), e('td', { className: 'concepto' }, e('span', { className: 'pg-cro-tipo' }, 'Crédito'), 'Reverso del banco'),
+      e('td'), e('td', { className: 'x-conc-int' }), e('td', { className: 'tot' }, '-' + fmtCOP(c.monto))));
+    const enUsd = x.dual_extracto ? (x.detalle_compras_usd || []).map((c, i) => e('tr', { key: 'u' + i },
+      e('td', { className: 'l' }, fechaItem(c.fecha)), e('td', { className: 'concepto' }, e('span', { className: 'pg-cro-tipo' }, 'Compra USD'), c.descripcion),
+      e('td'), e('td', { className: 'x-conc-int' }), e('td', { className: 'tot' }, fmtUsd(c.total_usd)))) : [];
+    const pie = (k, etiqueta, valor) => e('tr', { key: k }, e('td', { className: 'l' }), e('td', { className: 'concepto' }, etiqueta), e('td'), e('td', { className: 'x-conc-int' }), e('td', { className: 'tot' }, valor));
+    const notas = [
+      x.oficial_es_ajuste ? 'La cifra se adoptó de lo que pagaste, no se leyó de un extracto.' : x.tiene_oficial ? 'El pago mínimo es la cifra del extracto del banco; el detalle es el que calcula la app.' : null,
+      x.dual_extracto && (x.cuotas_interes || 0) > 0 ? 'Incluye intereses corrientes por ' + fmtCOP(x.cuotas_interes) + '.' : null,
+      x.dual_extracto && x.intereses_compras_usd > 0 ? 'Intereses de compras en dólares: ' + fmtUsd(x.intereses_compras_usd) + '.' : null,
+    ].filter(Boolean);
+    return e('tr', { key: x.id + '-det', className: 'tb-det' }, e('td', { colSpan: 8 }, e('div', { className: 'ds-panel tb-plan pg-plan' },
+      e('div', { className: 'ds-panel-head' }, e('div', null,
+        e('h4', { className: 'ds-panel-title' }, 'De qué se ' + (pagado ? 'compuso ' : 'compone ') + mes(x.ciclo)),
+        e('p', { className: 'tb-plan-sub' }, (x.fecha_corte <= hoy ? 'Cortó' : 'Corta') + ' el ' + fc(x.fecha_corte) + (x.es_corte_adelantado ? ' (adelantado)' : '') + ' · se ' + (pagado ? 'pagaba' : 'paga') + ' hasta el ' + fc(x.fecha_pago)))),
+      segmentos(partes), leyenda(partes),
+      e('div', { className: 'tb-cro-wrap' }, e('table', { className: 'tb-cro ds-num' },
+        e('thead', null, e('tr', null, e('th', { className: 'l', scope: 'col' }, 'Fecha'), e('th', { className: 'concepto', scope: 'col' }, 'Concepto'), e('th', { scope: 'col' }, 'Capital'), e('th', { scope: 'col', className: 'x-conc-int' }, 'Intereses'), e('th', { scope: 'col' }, 'Total'))),
+        e('tbody', null, filas, creditos, enUsd),
+        e('tfoot', null, pie('m', x.dual_extracto ? 'Pago mínimo COP' : 'Pago mínimo', fmtCOP(x.pago_minimo)), x.dual_extracto && x.pago_minimo_usd > 0 ? pie('mu', 'Pago mínimo USD', fmtUsd(x.pago_minimo_usd)) : null))),
+      notas.length > 0 && e('p', { className: 'pg-nota-plan' }, notas.join(' ')))));
+  };
+
+  // ── Un mes y, debajo, sus pagos ──
+  function filaExtracto(x, tipo) {
+    const ps = pagosDe(x.ciclo);
+    // En un mes sin saldar la fila lleva el boton de pagar: sus abonos van debajo, cada uno con su reversa.
+    const conHijas = ps.length > 1 || ps.some(p => p.tipo === 'abono_capital') || (tipo !== 'pagado' && ps.length > 0);
+    const ultimo = ps.filter(p => p.tipo !== 'abono_capital').slice(-1)[0];
+    const abierta = expandedExt === x.id;
+    const hayDetalle = !!(x.compras > 0 || (x.detalle_avances && x.detalle_avances.length > 0) || (x.detalle_diferidas && x.detalle_diferidas.length > 0));
+    const alternar = () => setExpandedExt(abierta ? null : x.id);
+    const usd = tieneUsd(x);
+
+    const limite = () => {
+      const lineas = [m3('f', fc(x.fecha_pago))];
+      if (tipo === 'porpagar') {
+        const d = entreDias(hoy, x.fecha_pago);
+        lineas.push(sub('d', d < 0 ? 'Venció hace ' + plural(-d, 'día', 'días') : d === 0 ? 'Vence hoy' : 'En ' + plural(d, 'día', 'días'), d < 0 ? 'pg-mal' : d <= 5 ? 'pg-tarde' : ''));
       }
-      // Orden ASCENDENTE (cronológico, viejo→nuevo) con desempate por id: ante misma fecha, la
-      // compra registrada antes va primero — mismo criterio que la tabla principal pero en sentido
-      // inverso. Solo las compras exponen _ordenId; avances/diferidas (sin id comparable entre
-      // tablas) caen a 0 y conservan su orden estable.
-      allItems.sort(function(a, b) {
-        var byFecha = a.fecha.localeCompare(b.fecha);
-        if (byFecha !== 0) return byFecha;
-        return (a._ordenId || 0) - (b._ordenId || 0);
-      });
-
-      var tipoLabel = { compra: 'Compra', avance: 'Avance', diferida: 'Diferida' };
-      var tipoColor = { compra: 'var(--text-secondary)', avance: 'var(--danger)', diferida: 'var(--purple)' };
-
-      allItems.forEach(function(item, i) {
-        if (item.tipo === 'compra_grupo') {
-          // Fila padre del grupo
-          desgloseRows.push(e('tr', { key: 'item-grp-' + i, style: { background: 'rgba(99,102,241,0.06)' } },
-            e('td', { style: subRowStyle }, item.fecha ? fmtDate(item.fecha) : '-'),
-            e('td', { style: Object.assign({}, subRowStyle, { fontWeight: 700 }) },
-              e('span', { style: { color: tipoColor.compra, fontSize: 10, fontWeight: 700, marginRight: 6, textTransform: 'uppercase' } }, tipoLabel.compra),
-              item.nombre,
-              e('span', { style: { fontSize: 10, color: 'var(--accent)', marginLeft: 8, fontWeight: 600 } }, 'Dividida ' + item.partes.length + ' partes')
-            ),
-            e('td', { style: subRowR, className: 'text-mono' }, item.capital ? fmtCOP(item.capital) : '-'),
-            e('td', { style: Object.assign({}, subRowR, item.interes ? { color: '#14b8a6', fontWeight: 600 } : null), className: 'text-mono' }, item.interes ? fmtCOP(item.interes) : '-'),
-            e('td', { style: subRowR, className: 'text-mono' }, item.valor_usd ? 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(item.valor_usd) : 'COP'),
-            e('td', { style: Object.assign({}, subRowR, { fontWeight: 700 }), className: 'text-mono' }, fmtCOP(item.total))
-          ));
-          // Filas hijas (cada parte / persona)
-          item.partes.forEach(function(p, j) {
-            var pIntl = p.interes_intl || 0;
-            desgloseRows.push(e('tr', { key: 'item-grp-' + i + '-' + j, style: { background: 'rgba(99,102,241,0.03)' } },
-              e('td', { style: subRowStyle }),
-              e('td', { style: Object.assign({}, subRowStyle, { paddingLeft: 40, fontSize: 12, color: 'var(--text-secondary)' }) },
-                e('span', { style: { background: p.persona_id ? (p.persona_color || '#666') : '#666', width: 8, height: 8, display: 'inline-block', borderRadius: '50%', marginRight: 6, verticalAlign: 'middle' } }),
-                p.persona_id ? p.persona_nombre : 'Personal'
-              ),
-              e('td', { style: subRowR, className: 'text-mono' }, fmtCOP(p.total)),
-              e('td', { style: Object.assign({}, subRowR, pIntl > 0 ? { color: '#14b8a6', fontWeight: 600 } : null), className: 'text-mono' }, pIntl > 0 ? fmtCOP(pIntl) : '-'),
-              e('td', { style: subRowR, className: 'text-mono' }, '-'),
-              e('td', { style: subRowR, className: 'text-mono' }, fmtCOP(p.total + pIntl))
-            ));
-          });
-        } else if (item.tipo === 'diferida_grupo') {
-          // Fila padre del grupo de diferidas
-          desgloseRows.push(e('tr', { key: 'item-difgrp-' + i, style: { background: 'rgba(168,85,247,0.06)' } },
-            e('td', { style: subRowStyle }, item.fecha ? fmtDate(item.fecha) : '-'),
-            e('td', { style: Object.assign({}, subRowStyle, { fontWeight: 700 }) },
-              e('span', { style: { color: tipoColor.diferida, fontSize: 10, fontWeight: 700, marginRight: 6, textTransform: 'uppercase' } }, tipoLabel.diferida),
-              item.nombre,
-              e('span', { style: { fontSize: 10, color: 'var(--accent)', marginLeft: 8, fontWeight: 600 } }, 'Dividida ' + item.partes.length + ' partes')
-            ),
-            e('td', { style: subRowR, className: 'text-mono' }, item.capital ? fmtCOP(item.capital) : '-'),
-            e('td', { style: subRowR, className: 'text-mono' }, item.interes ? fmtCOP(item.interes) : '-'),
-            e('td', { style: subRowR, className: 'text-mono' }, 'COP'),
-            e('td', { style: Object.assign({}, subRowR, { fontWeight: 700 }), className: 'text-mono' }, fmtCOP(item.total))
-          ));
-          // Filas hijas (cada parte / persona)
-          item.partes.forEach(function(p, j) {
-            desgloseRows.push(e('tr', { key: 'item-difgrp-' + i + '-' + j, style: { background: 'rgba(168,85,247,0.03)' } },
-              e('td', { style: subRowStyle }),
-              e('td', { style: Object.assign({}, subRowStyle, { paddingLeft: 40, fontSize: 12, color: 'var(--text-secondary)' }) },
-                e('span', { style: { background: p.persona_id ? (p.persona_color || '#666') : '#666', width: 8, height: 8, display: 'inline-block', borderRadius: '50%', marginRight: 6, verticalAlign: 'middle' } }),
-                p.persona_id ? p.persona_nombre : 'Personal'
-              ),
-              e('td', { style: subRowR, className: 'text-mono' }, p.capital ? fmtCOP(p.capital) : '-'),
-              e('td', { style: subRowR, className: 'text-mono' }, p.interes ? fmtCOP(p.interes) : '-'),
-              e('td', { style: subRowR, className: 'text-mono' }, '-'),
-              e('td', { style: subRowR, className: 'text-mono' }, fmtCOP(p.total))
-            ));
-          });
-        } else {
-          // Para compras individuales con interés intl, resaltar el rubro en teal.
-          var esIntlRow = item.tipo === 'compra' && item.interes > 0;
-          desgloseRows.push(e('tr', { key: 'item' + i },
-            e('td', { style: subRowStyle }, item.fecha ? fmtDate(item.fecha) : '-'),
-            e('td', { style: subRowStyle },
-              e('span', { style: { color: tipoColor[item.tipo], fontSize: 10, fontWeight: 700, marginRight: 6, textTransform: 'uppercase' } }, tipoLabel[item.tipo]),
-              item.nombre
-            ),
-            e('td', { style: subRowR, className: 'text-mono' }, item.capital ? fmtCOP(item.capital) : '-'),
-            e('td', { style: Object.assign({}, subRowR, esIntlRow ? { color: '#14b8a6', fontWeight: 600 } : null), className: 'text-mono' }, item.interes ? fmtCOP(item.interes) : '-'),
-            e('td', { style: subRowR, className: 'text-mono' }, item.valor_usd ? 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(item.valor_usd) : 'COP'),
-            e('td', { style: subRowR, className: 'text-mono' }, fmtCOP(item.total))
-          ));
-        }
-      });
-
-      // Summary row with totals by type
-      var totalCompras = ext.compras || 0;
-      var totalAvances = ext.detalle_avances ? ext.detalle_avances.reduce(function(s,a){return s+a.total},0) : 0;
-      var totalDiferidas = ext.detalle_diferidas ? ext.detalle_diferidas.reduce(function(s,d){return s+d.total},0) : 0;
-      if (totalCompras > 0) desgloseRows.push(e('tr', { key: 'sum-c', style: { borderTop: '1px solid var(--border)' } },
-        e('td', null), e('td', { style: { padding: '4px 8px', fontSize: 12, fontWeight: 600 } }, ext.dual_extracto ? 'Subtotal Compras COP' : 'Subtotal Compras'), e('td', null), e('td', null), e('td', null),
-        e('td', { style: { padding: '4px 8px', textAlign: 'right', fontWeight: 600 }, className: 'text-mono' }, fmtCOP(totalCompras))
-      ));
-      if (totalAvances > 0) desgloseRows.push(e('tr', { key: 'sum-a' },
-        e('td', null), e('td', { style: { padding: '4px 8px', fontSize: 12, fontWeight: 600, color: 'var(--danger)' } }, 'Subtotal Avances'), e('td', null), e('td', null), e('td', null),
-        e('td', { style: { padding: '4px 8px', textAlign: 'right', fontWeight: 600 }, className: 'text-mono' }, fmtCOP(totalAvances))
-      ));
-      if (totalDiferidas > 0) desgloseRows.push(e('tr', { key: 'sum-d' },
-        e('td', null), e('td', { style: { padding: '4px 8px', fontSize: 12, fontWeight: 600, color: 'var(--purple)' } }, 'Subtotal Diferidas'), e('td', null), e('td', null), e('td', null),
-        e('td', { style: { padding: '4px 8px', textAlign: 'right', fontWeight: 600 }, className: 'text-mono' }, fmtCOP(totalDiferidas))
-      ));
-      // Intereses agrupados:
-      //  - Mastercard/Amex (dual): el banco muestra "INTERESES CORRIENTES" único — agrupamos avances + diferidas + intl en una sola línea
-      //  - Visa (no dual): mantenemos la línea específica "Intereses Internacionales"
-      // ext.cuotas_interes ya viene del backend con avances + diferidas + intereses_intl sumados.
-      if (ext.dual_extracto) {
-        if ((ext.cuotas_interes || 0) > 0) desgloseRows.push(e('tr', { key: 'sum-intc' },
-          e('td', null),
-          e('td', { style: { padding: '4px 8px', fontSize: 12, fontWeight: 600, color: '#14b8a6' } }, 'Intereses Corrientes'),
-          e('td', null), e('td', null), e('td', null),
-          e('td', { style: { padding: '4px 8px', textAlign: 'right', fontWeight: 600, color: '#14b8a6' }, className: 'text-mono' }, fmtCOP(ext.cuotas_interes))
-        ));
-      } else if (ext.intereses_intl > 0) {
-        desgloseRows.push(e('tr', { key: 'sum-intl' },
-          e('td', null),
-          e('td', { style: { padding: '4px 8px', fontSize: 12, fontWeight: 600, color: '#14b8a6' } }, 'Intereses Internacionales'),
-          e('td', null), e('td', null), e('td', null),
-          e('td', { style: { padding: '4px 8px', textAlign: 'right', fontWeight: 600, color: '#14b8a6' }, className: 'text-mono' }, fmtCOP(ext.intereses_intl))
-        ));
+      if (x.es_fecha_pago_manual) lineas.push(sub('m', 'Fecha manual'));
+      return lineas;
+    };
+    const celdaMinimo = () => {
+      if (tipo === 'proximo') return null;
+      // La cifra OFICIAL del banco se distingue del estimado, y del monto adoptado de un pago (v5.7.1).
+      const origen = x.tiene_oficial && sub('o', x.oficial_es_ajuste ? 'Ajustado al pago' : 'Del extracto', '', (x.oficial_es_ajuste ? 'Cifra adoptada de lo que pagaste, no leida de un extracto. Estimado de la app: ' : 'Cifra tomada del extracto del banco. Estimado de la app: ') + fmtCOP(x.pago_minimo_calculado));
+      return [m2('v', fmtCOP(x.pago_minimo)), origen,
+        x.credito_reverso_total > 0 && sub('r', '−' + fmtCOP(x.credito_reverso_total) + ' por reverso'),
+        usd && sub('u', fmtUsd(x.pago_minimo_usd))];
+    };
+    let hero, cuando = null, accion = null;
+    if (tipo === 'pagado') {
+      hero = [e('span', { key: 'h', className: 'm ds-num' }, fmtCOP(x.monto_pagado)),
+        (x.monto_pagado_usd || 0) > 0 && sub('u', fmtUsd(x.monto_pagado_usd)),
+        sub('t', ps.length > 1 ? ps.length + ' pagos' : ps[0] ? (TIPO_PAGO[ps[0].tipo] || ps[0].tipo) : '')];
+      const fp = x.fecha_pagado || (ultimo && ultimo.fecha);
+      if (fp) {
+        const d = entreDias(fp, x.fecha_pago);
+        cuando = [m3('f', fc(fp)), sub('d', d > 0 ? plural(d, 'día', 'días') + ' antes' : d === 0 ? 'El día límite' : plural(-d, 'día', 'días') + ' tarde', d < 0 ? 'pg-tarde' : 'pg-bien')];
       }
-      // Sección USD (extracto dual): se ubica al final del desglose para reflejar la
-      // estructura del PDF de Bancolombia (cierra el bloque COP primero, abre USD después).
-      if (ext.dual_extracto && ext.detalle_compras_usd && ext.detalle_compras_usd.length > 0) {
-        desgloseRows.push(e('tr', { key: 'usd-header', style: { borderTop: '2px solid var(--info)' } },
-          e('td', { colSpan: 6, style: { padding: '8px', fontWeight: 700, fontSize: 12, color: '#4FC3F7', textTransform: 'uppercase' } }, 'Secci\u00F3n D\u00F3lares (USD)')
-        ));
-        ext.detalle_compras_usd.forEach(function(c, i) {
-          desgloseRows.push(e('tr', { key: 'usd' + i },
-            e('td', { style: subRowStyle }, c.fecha ? fmtDate(c.fecha) : '-'),
-            e('td', { style: subRowStyle },
-              e('span', { style: { color: '#4FC3F7', fontSize: 10, fontWeight: 700, marginRight: 6, textTransform: 'uppercase' } }, 'COMPRA USD'),
-              c.descripcion
-            ),
-            e('td', { style: subRowR, className: 'text-mono' }, '-'),
-            e('td', { style: subRowR, className: 'text-mono' }, '-'),
-            e('td', { style: subRowR, className: 'text-mono' }, 'USD'),
-            e('td', { style: subRowR, className: 'text-mono', color: '#4FC3F7' }, 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(c.total_usd))
-          ));
-        });
-        desgloseRows.push(e('tr', { key: 'sum-usd', style: { borderTop: '1px solid var(--border)' } },
-          e('td', null), e('td', { style: { padding: '4px 8px', fontSize: 12, fontWeight: 600, color: '#4FC3F7' } }, 'Subtotal Compras USD'), e('td', null), e('td', null), e('td', null),
-          e('td', { style: { padding: '4px 8px', textAlign: 'right', fontWeight: 600, color: '#4FC3F7' }, className: 'text-mono' }, 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(ext.compras_usd || 0))
-        ));
-        if (ext.intereses_compras_usd > 0) {
-          desgloseRows.push(e('tr', { key: 'int-usd' },
-            e('td', null), e('td', { style: { padding: '4px 8px', fontSize: 12, fontWeight: 600, color: '#4FC3F7' } }, 'Intereses Compras USD'), e('td', null), e('td', null), e('td', null),
-            e('td', { style: { padding: '4px 8px', textAlign: 'right', fontWeight: 600, color: '#4FC3F7' }, className: 'text-mono' }, 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(ext.intereses_compras_usd))
-          ));
-        }
-      }
-      // Nota: el "Pago M\u00EDnimo USD" se renderiza fuera de desgloseRows (ver tbody m\u00E1s abajo)
-      // para que cierre el bloque visual junto al "Pago M\u00EDnimo COP".
-
-      var thStyle = { textAlign: 'left', padding: '6px 8px', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', borderBottom: '1px solid var(--border)' };
-      var thStyleR = Object.assign({}, thStyle, { textAlign: 'right' });
-
-      rows.push(e('tr', { key: ext.id + '-detail' },
-        e('td', { colSpan: 9, style: { padding: '12px 20px', background: 'var(--bg-tertiary)', borderTop: 'none' } },
-          e('div', { style: { fontSize: 13 } },
-            e('div', { style: { fontWeight: 700, marginBottom: 10, color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' } }, 'Desglose del extracto'),
-            e('table', { style: { width: '100%', borderCollapse: 'collapse' } },
-              e('thead', null, e('tr', null,
-                e('th', { style: thStyle }, 'Fecha'),
-                e('th', { style: thStyle }, 'Concepto'),
-                e('th', { style: thStyleR }, 'Capital'),
-                e('th', { style: thStyleR }, 'Intereses'),
-                e('th', { style: thStyleR }, 'Moneda'),
-                e('th', { style: thStyleR }, 'Total')
-              )),
-              e('tbody', null,
-                ...desgloseRows,
-                e('tr', { style: { borderTop: '2px solid var(--border)' } },
-                  e('td', null),
-                  e('td', { style: { padding: '8px', fontWeight: 700 } }, ext.dual_extracto ? 'Pago M\u00EDnimo COP' : 'Pago Minimo'),
-                  e('td', null),
-                  e('td', null),
-                  e('td', null),
-                  e('td', { className: 'text-mono', style: { padding: '8px', textAlign: 'right', fontWeight: 700, color: 'var(--warning)' } }, fmtCOP(ext.pago_minimo))
-                ),
-                ext.dual_extracto && ext.pago_minimo_usd > 0 ? e('tr', null,
-                  e('td', null),
-                  e('td', { style: { padding: '8px', fontWeight: 700, color: '#4FC3F7' } }, 'Pago M\u00EDnimo USD'),
-                  e('td', null),
-                  e('td', null),
-                  e('td', null),
-                  e('td', { className: 'text-mono', style: { padding: '8px', textAlign: 'right', fontWeight: 700, color: '#4FC3F7' } }, 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(ext.pago_minimo_usd))
-                ) : null
-              )
-            )
-          )
-        )
-      ));
+      if (!conHijas && ps.length === 1) accion = botonRevertir(ps[0]);
+    } else if (tipo === 'porpagar') {
+      const cop = faltaCop(x), us = faltaUsd(x);
+      hero = [e('span', { key: 'h', className: 'm ds-num' }, cop > 0 || !(us > 0) ? fmtCOP(cop) : fmtUsd(us)),
+        cop > 0 && us > 0 && sub('u', '+ ' + fmtUsd(us)),
+        x.monto_pagado > 0 && x.estado !== 'pagado' && sub('a', 'Abonado ' + fmtCOP(x.monto_pagado))];
+      if (ultimo) cuando = [m3('f', fc(ultimo.fecha)), sub('d', plural(ps.length, 'abono', 'abonos'), 'pg-bien')];
+      accion = botonPagar(x, false);
+    } else {
+      hero = [e('span', { key: 'h', className: 'm ds-num' }, fmtCOP(x.pago_minimo)), usd && sub('u', fmtUsd(x.pago_minimo_usd)), x.monto_pagado > 0 && sub('a', 'Abonado ' + fmtCOP(x.monto_pagado))];
+      if (!ultimo) cuando = null; else cuando = [m3('f', fc(ultimo.fecha)), sub('d', plural(ps.length, 'abono', 'abonos'), 'pg-bien')];
+      accion = botonPagar(x, true);
     }
-
-    return rows;
+    const madre = e('tr', { key: x.id, className: 'f' + (hayDetalle ? ' clic' : '') + (conHijas ? ' cont' : ''), onClick: hayDetalle ? alternar : undefined },
+      e('td', null, e('span', { className: 'd-n' }, mesAnio(x.ciclo)),
+        e('span', { className: 'sub d-s', title: x.es_corte_adelantado && x.fecha_corte_auto ? 'Corte teórico: ' + fmtDate(x.fecha_corte_auto) : undefined }, 'Corte ' + fc(x.fecha_corte) + (x.es_corte_adelantado ? ' · adelantado' : ''))),
+      e('td', null, limite()),
+      e('td', { className: 'r x-min' }, celdaMinimo()),
+      e('td', { className: 'r x-tot' }, m2('v', fmtCOP(x.pago_total)), usd && sub('u', fmtUsd(x.pago_total_usd || x.pago_minimo_usd))),
+      e('td', { className: 'r' }, hero),
+      e('td', null, cuando),
+      e('td', null, estadoDe(x, tipo)),
+      e('td', { className: 'tb-acc' }, e('span', { className: 'tb-acc-in' }, accion, hayDetalle && e('button', {
+        key: 'chev', type: 'button', className: 'tb-chev' + (abierta ? ' abierta' : ''), title: 'Ver de qué se compuso', 'aria-label': 'Ver de qué se compuso ' + mes(x.ciclo), 'aria-expanded': abierta,
+        onClick: ev => { ev.stopPropagation(); alternar(); },
+      }, e(Ico, { name: 'chevron-down', size: 16 })))));
+    const hijas = conHijas ? ps.map((p, i) => e('tr', { key: x.id + '-p' + p.id, className: 'f hija' + (i < ps.length - 1 ? ' cont' : '') },
+      e('td', null, e('span', { className: 'hija-n' }, TIPO_PAGO[p.tipo] || p.tipo)), e('td'), e('td', { className: 'r x-min' }), e('td', { className: 'r x-tot' }),
+      e('td', { className: 'r' }, m3('v', fmtPago(p))),
+      e('td', null, m3('f', fc(p.fecha))),
+      e('td', null, p.tipo === 'abono_capital' ? sub('n', 'No cuenta para el mínimo') : null),
+      e('td', { className: 'tb-acc' }, e('span', { className: 'tb-acc-in' }, botonRevertir(p))))) : [];
+    return [madre].concat(hijas, abierta && hayDetalle ? [panelDesglose(x)] : []);
   }
+  const col = () => e('colgroup', null, ['c-mes', 'c-lim', 'c-min', 'c-tot', 'c-hero', 'c-cuando', 'c-est', 'c-acc'].map(k => e('col', { key: k, className: k })));
+  const cabecera = (min, tot, h, cu) => e('thead', null, e('tr', null,
+    e('th', { scope: 'col' }, 'Extracto'), e('th', { scope: 'col' }, 'Fecha límite'), e('th', { scope: 'col', className: 'r x-min' }, min), e('th', { scope: 'col', className: 'r x-tot' }, tot),
+    e('th', { scope: 'col', className: 'r' }, h), e('th', { scope: 'col' }, cu), e('th', { scope: 'col' }, 'Estado'), e('th', { scope: 'col' }, e('span', { className: 'sr-only' }, 'Acciones'))));
+  const tablaDe = (lista, tipo, etiqueta, cab, vacio) => (lista.length === 0
+    ? e('p', { className: 'tb-vacio' }, vacio)
+    : e('div', { className: 'tb-wrap' }, e('table', { className: 'tb-t pg-tabla', 'aria-label': etiqueta }, col(), cab, e('tbody', null, lista.flatMap(x => filaExtracto(x, tipo))))));
+  const seccionSinExtracto = () => sinExtracto.length > 0 && e('div', { className: 'pg-sin-extracto' },
+    e('h3', { className: 'tb-sec' }, 'Pagos sin extracto'),
+    e('div', { className: 'tb-wrap' }, e('table', { className: 'tb-t pg-tabla', 'aria-label': 'Pagos sin extracto' }, col(), cabecera('', '', 'Pagado', 'Se pagó el'),
+      e('tbody', null, sinExtracto.map(p => e('tr', { key: p.id, className: 'f' },
+        e('td', null, e('span', { className: 'd-n' }, TIPO_PAGO[p.tipo] || p.tipo), p.ciclo && e('span', { className: 'sub d-s' }, mesAnio(p.ciclo))),
+        e('td'), e('td', { className: 'r x-min' }), e('td', { className: 'r x-tot' }),
+        e('td', { className: 'r' }, e('span', { className: 'm ds-num' }, fmtPago(p))),
+        e('td', null, m3('f', fc(p.fecha)), sub('a', p.fecha.slice(0, 4), 'pg-bien')),
+        e('td'),
+        e('td', { className: 'tb-acc' }, e('span', { className: 'tb-acc-in' }, botonRevertir(p)))))))));
 
-  function renderExtractoTable(rows) {
-    return e('div', { className: 'table-wrap' },
-      e('table', null,
-        e('thead', null, e('tr', null,
-          e('th', null, 'Ciclo'),
-          e('th', null, 'Fecha Corte'),
-          e('th', null, 'Fecha Pago'),
-          e('th', { className: 'text-right' }, 'Pago Minimo'),
-          e('th', { className: 'text-right' }, 'Pago Total'),
-          e('th', { className: 'text-right', style: { color: '#14b8a6', whiteSpace: 'nowrap' } }, 'Intereses Int.'),
-          e('th', { className: 'text-right' }, 'Pagado'),
-          e('th', null, 'Estado'),
-          e('th', null, '')
-        )),
-        e('tbody', null, rows.flatMap(renderExtractoRows))
-      )
-    );
+  // ── Panel principal: lo que hay que pagar y de qué se compone ──
+  function panelPorPagar() {
+    const totCop = porPagar.reduce((s, x) => s + faltaCop(x), 0);
+    const totUsd = porPagar.reduce((s, x) => s + faltaUsd(x), 0);
+    const masViejo = porPagar[0], ultimoExt = porPagar[porPagar.length - 1];
+    const comp = componentes(porPagar);
+    const abonado = porPagar.reduce((s, x) => s + (x.monto_pagado || 0), 0);
+    let aviso, detalle;
+    if (!masViejo) {
+      aviso = chip('good', 'check-circle', 'Al día');
+      detalle = proximos[0] ? 'El extracto de ' + mes(proximos[0].ciclo) + ' corta el ' + fc(proximos[0].fecha_corte) : 'No hay extractos pendientes';
+    } else {
+      const d = entreDias(hoy, masViejo.fecha_pago);
+      aviso = d < 0 ? chip('crit', 'alert', 'Venció hace ' + plural(-d, 'día', 'días')) : d === 0 ? chip('crit', 'alert', 'Vence hoy') : d <= 5 ? chip('warn', 'clock', 'Vence en ' + plural(d, 'día', 'días')) : chip('neutral', 'calendar', 'Vence en ' + d + ' días');
+      detalle = porPagar.length === 1
+        ? 'Extracto de ' + mes(masViejo.ciclo) + ' · cortó el ' + fc(masViejo.fecha_corte) + ' · se paga hasta el ' + fc(masViejo.fecha_pago)
+        : porPagar.length + ' extractos sin saldar · el más antiguo es ' + mes(masViejo.ciclo) + ', hasta el ' + fc(masViejo.fecha_pago);
+    }
+    const objetivo = masViejo || proximos[0];
+    const porc = comp.minimo > 0 ? Math.min(100, abonado / comp.minimo * 100) : 0;
+    return e('article', { className: 'ds-panel dash-hero pg-hero' },
+      e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Por pagar'), aviso),
+      e('div', { className: 'dash-hero-figure' }, e('span', { className: 'cur' }, '$'), fmtCOP(totCop).replace('$', ''), totUsd > 0 && e('span', { className: 'ds-usd-pill ds-num' }, '+ ' + fmtUsd(totUsd))),
+      e('p', { className: 'pg-figura-sub' }, detalle),
+      masViejo && e('div', { className: 'res-meter' },
+        e('div', { className: 'dash-meter-track', role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(porc), style: { background: 'color-mix(in srgb, var(--good) 16%, transparent)' } },
+          e('div', { className: 'dash-meter-fill', style: { width: porc + '%', background: 'var(--good)' } })),
+        e('div', { className: 'dash-meter-lbl' }, e('span', null, abonado > 0 ? 'Abonado ' + fmtCOP(abonado) : 'Sin abonos todavía'), e('span', { className: 'ds-num' }, 'de ' + fmtCOP(comp.minimo)))),
+      e('div', { className: 'pg-hero-pie' },
+        e('div', { className: 'dash-hero-meta' }, kv('Pago mínimo', fmtCOP(comp.minimo)), kv('Abonado', fmtCOP(abonado)), kv('Pago total', fmtCOP(ultimoExt ? ultimoExt.pago_total : 0))),
+        objetivo && e('button', { type: 'button', className: 'btn-v7', onClick: () => openPagar(objetivo) }, e(Ico, { name: 'plus', size: 15 }), 'Registrar pago')),
+      masViejo && segmentos(comp.partes, true),
+      masViejo && leyenda(comp.partes));
   }
+  // ── Panel lateral: el último pago, la puntualidad y lo pagado en el año ──
+  function panelHistorial() {
+    const enPesos = pagos.filter(p => !p.moneda || p.moneda === 'COP').slice().sort((a, b) => b.fecha.localeCompare(a.fecha) || b.id - a.id);
+    const u = enPesos[0];
+    const conFecha = pagados.filter(x => x.fecha_pagado);
+    const aTiempo = conFecha.filter(x => x.fecha_pagado <= x.fecha_pago).length, tarde = conFecha.length - aTiempo;
+    const promedio = conFecha.length ? Math.round(conFecha.reduce((s, x) => s + entreDias(x.fecha_pagado, x.fecha_pago), 0) / conFecha.length) : 0;
+    const anio = hoy.slice(0, 4), delAnio = enPesos.filter(p => p.fecha.slice(0, 4) === anio);
+    const barras = pagados.slice(0, 6).reverse(), tope = Math.max(1, ...barras.map(x => x.monto_pagado || 0));
+    return e('article', { className: 'ds-panel res-fechas pg-lado' },
+      e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Historial')),
+      e('div', { className: 'res-bloque' }, e('span', { className: 'k' }, 'Último pago'),
+        u ? [e('div', { key: 'f', className: 'res-fecha' }, fc(u.fecha)), e('div', { key: 's', className: 'res-fecha-sub ds-num' }, fmtCOP(u.monto) + ' · ' + (u.tipo === 'abono_capital' ? 'abono a capital' : u.ciclo ? 'extracto de ' + mes(u.ciclo) : (TIPO_PAGO[u.tipo] || u.tipo)))]
+          : e('div', { className: 'res-fecha-sub' }, 'Aún no hay pagos')),
+      conFecha.length > 0 && e('div', { className: 'res-bloque' }, e('span', { className: 'k' }, 'Puntualidad'),
+        e('div', { className: 'res-fecha sm ds-num' }, aTiempo + ' de ' + conFecha.length + ' a tiempo'),
+        e('div', { className: 'res-fecha-sub' }, tarde ? plural(tarde, 'con retraso', 'con retraso') : promedio > 0 ? 'En promedio, ' + plural(promedio, 'día', 'días') + ' antes del límite' : 'Siempre dentro del plazo')),
+      e('div', { className: 'res-bloque' }, e('span', { className: 'k' }, 'Pagado en ' + anio),
+        e('div', { className: 'res-fecha sm ds-num' }, fmtCOP(delAnio.reduce((s, p) => s + p.monto, 0))),
+        e('div', { className: 'res-fecha-sub' }, plural(delAnio.length, 'pago', 'pagos')),
+        barras.length > 0 && e('div', { className: 'dash-spark' },
+          e('div', { className: 'dash-spark-bars' }, barras.map((x, i) => e('div', { key: x.ciclo, className: 'b' + (i === barras.length - 1 ? ' now' : ''), tabIndex: 0, style: { height: Math.max(4, Math.round((x.monto_pagado || 0) / tope * 100)) + '%' }, 'aria-label': mes(x.ciclo) + ': ' + fmtCOP(x.monto_pagado) },
+            DS.tip(fmtCOP(x.monto_pagado), 'Extracto de ' + mes(x.ciclo), 'var(--text-2)', null, DS.borde(i, barras.length))))),
+          e('div', { className: 'dash-spark-lbl' }, barras.map((x, i) => e('span', { key: x.ciclo, className: i === barras.length - 1 ? 'now' : '' }, DS.MES3[Number(x.ciclo.split('-')[1]) - 1]))))));
+  }
+  const pestana = (id, nombre, n, cop, usd) => e('button', { key: id, type: 'button', className: 'tb-tab' + (vistaPagos === id ? ' activa' : ''), 'aria-pressed': vistaPagos === id, onClick: () => setVistaPagos(id) },
+    e('span', { className: 'l' }, nombre, e('span', { className: 'n ds-num' }, n)),
+    e('span', { className: 'v ds-num' }, (cop > 0 || !(usd > 0)) ? fmtCOP(cop) : null, usd > 0 && e('span', { className: 'u' }, (cop > 0 ? '+ ' : '') + fmtUsd(usd))));
+  const suma = (lista, f) => lista.reduce((s, x) => s + (f(x) || 0), 0);
 
   return e('div', null,
-    // Resumen
-    e('div', { className: 'cards-row', style: { marginBottom: 20 } },
-      e('div', { className: 'card card-accent' },
-        e('div', { className: 'card-label' }, 'Total Pagado Historico'),
-        e('div', { className: 'card-value' }, fmtCOP(totalPagado))
-      ),
-      e('div', { className: 'card' },
-        e('div', { className: 'card-label' }, 'Extractos Pendientes'),
-        e('div', { className: 'card-value', style: { color: extractos.filter(x => x.estado === 'pendiente' && x.fecha_pago <= hoy).length > 0 ? 'var(--danger)' : 'var(--text-primary)' } },
-          extractos.filter(x => x.estado === 'pendiente').length)
-      )
-    ),
-
-    // Falta por Pagar (extractos cuyo corte ya pasó y no están pagados)
-    extFaltaPagar.length > 0 && e('div', null,
-      e('div', { className: 'section-title', style: { color: 'var(--danger)' } }, e(Ico, { name: 'alert', size: 18, color: 'var(--danger)' }), ' Falta por Pagar'),
-      renderExtractoTable(extFaltaPagar)
-    ),
-
-    // Ciclo Actual
-    e('div', { className: 'section-title', style: { marginTop: 24 } }, e(Ico, { name: 'calendar', size: 18, color: 'var(--accent)' }), ' Ciclo Actual - ' + fmtCiclo(cicloAct)),
-    extCicloActual
-      ? renderExtractoTable([extCicloActual])
-      : e('div', { className: 'empty-state', style: { padding: '16px 20px' } }, e('div', null, 'No hay movimientos en el ciclo actual.')),
-
-    // Próximos Ciclos
-    extProximosCiclos.length > 0 && e('div', null,
-      e('div', { className: 'section-title', style: { marginTop: 24 } }, e(Ico, { name: 'trending', size: 18, color: 'var(--accent)' }), ' Proximos Ciclos'),
-      renderExtractoTable(extProximosCiclos)
-    ),
-
-    // Historial (pagados)
-    extHistoricosPagados.length > 0 && e('div', null,
-      e('div', { className: 'section-title', style: { marginTop: 24 } }, e(Ico, { name: 'check', size: 18, color: 'var(--success)' }), ' Historial de Extractos'),
-      renderExtractoTable(extHistoricosPagados)
-    ),
-
-    // Historial de pagos
-    pagos.length > 0 && e('div', null,
-      e('div', { className: 'section-title', style: { marginTop: 24 } }, e(Ico, { name: 'credit-card', size: 18, color: 'var(--accent)' }), ' Historial de Pagos'),
-      e('div', { className: 'table-wrap' },
-        e('table', null,
-          e('thead', null, e('tr', null, e('th', null, 'Fecha'), e('th', { className: 'text-right' }, 'Monto'), e('th', null, 'Tipo'), e('th', null, 'Notas'), e('th', { style: { width: 60, textAlign: 'center' } }, ''))),
-          e('tbody', null,
-            pagos.map(p =>
-              e('tr', { key: p.id },
-                e('td', null, fmtDate(p.fecha)),
-                e('td', { className: 'text-right text-mono', style: { fontWeight: 700 } }, fmtCOP(p.monto)),
-                e('td', null, e('span', { className: 'badge badge-active' }, ({pago_minimo:'Pago Minimo', pago_total:'Pago Total', abono_capital:'Abono Capital', abono_extracto:'Abono Extracto'})[p.tipo] || p.tipo)),
-                e('td', null, p.notas || '-'),
-                e('td', { style: { textAlign: 'center' } },
-                  e('button', {
-                    className: 'btn btn-sm',
-                    style: { background: 'transparent', padding: '4px 8px', border: 'none', cursor: 'pointer', opacity: 0.5, transition: 'opacity 0.2s' },
-                    title: 'Revertir este pago',
-                    onMouseEnter: (ev) => { ev.currentTarget.style.opacity = '1'; },
-                    onMouseLeave: (ev) => { ev.currentTarget.style.opacity = '0.5'; },
-                    onClick: async () => {
-                      var tipoLabel = ({pago_minimo:'Pago Minimo', pago_total:'Pago Total', abono_capital:'Abono Capital', abono_extracto:'Abono Extracto'})[p.tipo] || p.tipo;
-                      var ok = await confirmDialog(tipoLabel + ': ' + fmtCOP(p.monto) + '\nFecha: ' + fmtDate(p.fecha) + (p.notas ? '\nNotas: ' + p.notas : ''), { title: '¿Revertir este pago?', confirmText: 'Revertir' });
-                      if (!ok) return;
-                      api('/pagos/' + p.id, { method: 'DELETE' }).then(() => {
-                        toast('Pago revertido exitosamente');
-                        loadExtractos(); loadPagos();
-                      // Mismo criterio: api() ya avisa de la escritura fallida y marca el error.
-                      }).catch(err => { if (!err || !err.__avisado) toast('Error al revertir: ' + err.message); });
-                    }
-                  }, e(Ico, { name: 'undo', size: 15, color: 'var(--danger)' }))
-                )
-              )
-            )
-          )
-        )
-      )
-    ),
+    !listo ? e('div', { className: 'loading' }, 'Cargando...') : e('div', { className: 'res' },
+      e('section', { className: 'res-top', 'aria-label': 'Estado de los pagos' }, panelPorPagar(), panelHistorial()),
+      e('section', { className: 'tb', 'aria-label': 'Extractos' },
+        e('div', { className: 'tb-bar' }, e('div', { className: 'tb-nav', role: 'group', 'aria-label': 'Filtrar extractos' },
+          pestana('pagados', 'Pagados', pagados.length, suma(pagados, x => x.monto_pagado), suma(pagados, x => x.monto_pagado_usd)),
+          pestana('porpagar', 'Por pagar', porPagar.length, suma(porPagar, faltaCop), suma(porPagar, faltaUsd)),
+          pestana('proximos', 'Próximos', proximos.length, suma(proximos, x => x.pago_minimo), suma(proximos, x => (tieneUsd(x) ? x.pago_minimo_usd : 0))))),
+        vistaPagos === 'pagados' && e('section', { className: 'tb-vista', 'aria-label': 'Pagados' },
+          tablaDe(pagados, 'pagado', 'Pagados', cabecera('Pago mínimo', 'Pago total', 'Pagado', 'Se pagó el'), 'Todavía no hay extractos pagados.'), seccionSinExtracto()),
+        vistaPagos === 'porpagar' && e('section', { className: 'tb-vista', 'aria-label': 'Por pagar' },
+          tablaDe(porPagar, 'porpagar', 'Por pagar', cabecera('Pago mínimo', 'Pago total', 'Falta por pagar', 'Último abono'), 'No tienes extractos por pagar.')),
+        vistaPagos === 'proximos' && e('section', { className: 'tb-vista', 'aria-label': 'Próximos' },
+          tablaDe(proximos, 'proximo', 'Próximos', cabecera('', 'Total estimado', 'Mínimo estimado', ''), 'No hay extractos próximos.')))),
 
     // Modal de pago
     e(Modal, { show: showPagoModal, onClose: () => setShowPagoModal(false), title: 'Registrar Pago - ' + (pagoExtracto ? fmtCiclo(pagoExtracto.ciclo) : '') },

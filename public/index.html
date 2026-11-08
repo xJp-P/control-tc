@@ -702,6 +702,51 @@ tr.f:hover .tb-chev, .tb-chev.abierta { color: var(--text); }
   .tb-cro .res-tag { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .tb-chev svg { transition: none; } }
+
+/* ═══════════════════════════════════════════════════════════════════
+   PAGOS v7: reutiliza .res-top, .dash-hero, .res-fechas y las tablas .tb-*. Solo lo propio va aqui.
+   ═══════════════════════════════════════════════════════════════════ */
+.pg-figura-sub { font-size: 13px; color: var(--text-3); margin-top: 10px; }
+.pg-hero .res-meter { margin-top: 18px; }
+.pg-hero-pie { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 18px 0 34px; }
+.pg-hero-pie .dash-hero-meta { margin-top: 0; }
+.pg-hero > .ds-segbar { margin-top: auto; }
+.pg-lado .dash-spark { margin-top: 14px; padding-top: 0; }
+.pg-lado .dash-spark-bars { height: 48px; }
+.pg-lado .dash-spark-bars .b.now { background: var(--text-2); }
+.pg-tabla .c-lim { width: 112px; } .pg-tabla .c-min { width: 138px; } .pg-tabla .c-tot { width: 128px; } .pg-tabla .c-hero { width: 138px; } .pg-tabla .c-cuando { width: 124px; } .pg-tabla .c-est { width: 132px; } .pg-tabla .c-acc { width: 112px; }
+.pg-pagar { position: relative; z-index: 1; display: inline-flex; align-items: center; height: 28px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-size: 12.5px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.pg-pagar:hover { background: var(--surface-3); }
+.tb .pg-bien { color: var(--text-3); }
+.tb .pg-tarde { color: var(--warn-text); }
+.tb .pg-mal { color: var(--crit-text); }
+.pg-plan .dash-legend { margin-top: 2px; }
+.pg-plan .ds-segbar.thin { margin: 18px 0; }
+.pg-cro-tipo { color: var(--text-3); margin-right: 8px; font-size: 12px; }
+.pg-usd { margin-left: 8px; margin-right: 0; }
+.tb-cro td.concepto, .tb-cro th.concepto { text-align: left; white-space: normal; }
+.tb-cro tr.parte td { color: var(--text-3); font-size: 12.5px; }
+.tb-cro tr.parte td.concepto { padding-left: 34px; }
+.tb-cro tfoot td { padding-top: 12px; color: var(--text); font-weight: 600; border-bottom: 0; border-top: 1px solid var(--line-strong); }
+.tb-cro tr.credito td { color: var(--good-text); }
+.pg-nota-plan { margin-top: 14px; font-size: 12px; color: var(--text-3); }
+.pg-sin-extracto { margin-top: 44px; }
+@media (max-width: 1320px) {
+  .pg-tabla col.c-tot { width: 0; }
+  .x-tot { padding-left: 0 !important; padding-right: 0 !important; font-size: 0; }
+  .tb-t .x-tot > * { display: none !important; }
+}
+@media (max-width: 1180px) {
+  .pg-tabla col.c-min { width: 0; }
+  .x-min { padding-left: 0 !important; padding-right: 0 !important; font-size: 0; }
+  .tb-t .x-min > * { display: none !important; }
+  .x-conc-int { display: none; }
+}
+@media (max-width: 1060px) {
+  .pg-tabla .c-lim { width: 92px; } .pg-tabla .c-hero { width: 118px; } .pg-tabla .c-cuando { width: 104px; } .pg-tabla .c-est { width: 118px; } .pg-tabla .c-acc { width: 92px; }
+  .pg-tabla .tb-acc-in { margin-left: 0; }
+  .pg-tabla .hija-n { padding-left: 6px; }
+}
 </style>
 </head>
 <body>
