@@ -21,6 +21,10 @@ const CHANGELOG = {
     'CADA TARJETA MUESTRA CUÁNTO DE SU CUPO USAS, su disponible y su próximo corte, y su deuda es la misma que ves al abrirla (con los saldos a favor ya descontados).',
     'LA BARRA LATERAL MUESTRA LA MISMA DEUDA QUE LA TARJETA. Antes, junto al nombre de cada tarjeta aparecía la deuda sin descontar los saldos a favor, así que podía quedar por encima de la que ves al abrirla. Ahora las dos cifras son iguales.',
     'EL TEMA SE CAMBIA CON UN INTERRUPTOR CLARO / OSCURO arriba a la derecha, y la fecha de hoy aparece bajo el título de cada pantalla.',
+    'LA PESTAÑA RESUMEN DE CADA TARJETA TAMBIÉN ESTRENA DISEÑO. Deuda y cupo van juntos en una sola cifra, y las fechas y tasas en un solo panel. Las tablas de compras y diferidas siguen igual por ahora.',
+    '"ME DEBEN" EN UNA SOLA TABLA. Una fila por persona con lo que te debe en este corte y lo que te debe en total, en vez de dos tarjetas separadas.',
+    'EL SELECTOR DE MES SUBIÓ JUNTO A "DATOS DEL CORTE". Sigue siendo uno solo: cambia esos datos y también las compras, diferidas y avances de abajo.',
+    'LA FECHA LÍMITE DICE SU ESTADO EN PALABRAS: vence en cuántos días, vence hoy, venció, o extracto pagado.',
     'LA LETRA NUEVA VIENE DENTRO DE LA APLICACIÓN: no se descarga de internet.',
   ],
   '6.8.0': [

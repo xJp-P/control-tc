@@ -10,10 +10,10 @@
 // CARD VIEW — Container with tabs
 // ═══════════════════════════════════════════════════════════════════
 const CARD_TABS = [
-  { id: 'resumen', label: 'Resumen', icoName: 'bar-chart' },
-  { id: 'pagos', label: 'Pagos', icoName: 'credit-card' },
-  { id: 'terceros', label: 'Terceros', icoName: 'users' },
-  { id: 'proyecciones', label: 'Proyecciones', icoName: 'trending' }
+  { id: 'resumen', label: 'Resumen' },
+  { id: 'pagos', label: 'Pagos' },
+  { id: 'terceros', label: 'Terceros' },
+  { id: 'proyecciones', label: 'Proyecciones' }
 ];
 
 function CardView({ tarjetaId, initialTab, onBack, onRefreshTarjetas }) {
@@ -64,28 +64,26 @@ function CardView({ tarjetaId, initialTab, onBack, onRefreshTarjetas }) {
   };
 
   return e('div', null,
-    // Card header
-    e('div', { style: { display: 'flex', alignItems: 'center', gap: 14, marginBottom: 20 } },
-      e('button', { className: 'btn btn-sm', onClick: onBack }, 'Volver'),
+    // Cabecera de la tarjeta (v7)
+    e('div', { className: 'res-head' },
+      e('button', { type: 'button', className: 'res-back', onClick: onBack, title: 'Volver', 'aria-label': 'Volver al Dashboard' }, e(Ico, { name: 'chevron-left', size: 18 })),
       tarjeta.imagen
-        ? e('img', { src: tarjeta.imagen, style: { width: 64, height: 40, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--border)' } })
-        : e('div', { className: 'tarjeta-card-dot', style: { background: tarjeta.color, width: 16, height: 16 } }),
-      e('div', { style: { flex: 1 } },
-        e('div', { style: { fontSize: 20, fontWeight: 700 } }, tarjeta.nombre),
-        e('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, tarjeta.banco || '')
+        ? e('span', { className: 'ds-glyph res-glyph img', style: { backgroundImage: 'url("' + tarjeta.imagen + '")' } })
+        : e('span', { className: 'ds-glyph res-glyph', style: { background: 'linear-gradient(135deg, ' + tarjeta.color + ', color-mix(in srgb, ' + tarjeta.color + ' 55%, #000))' } }),
+      e('div', { className: 'res-title' },
+        e('h1', null, tarjeta.nombre),
+        e('p', null, [tarjeta.banco, tarjeta.franquicia, 'corta el día ' + tarjeta.dia_corte].filter(Boolean).join(' · '))
       ),
-      tarjeta.url_tasas && e('button', { className: 'rate-fetch-btn', onClick: updateRatesFromWeb, title: 'Actualizar tasas desde la web' }, 'Actualizar Tasas'),
-      e('button', { className: 'btn btn-sm', onClick: () => setShowEditModal(true) }, e(Ico, { name: 'edit', size: 14 }), ' Editar'),
-      e('button', { className: 'btn btn-sm btn-danger', onClick: deleteTarjeta }, e(Ico, { name: 'trash', size: 14, color: 'currentColor' }))
+      e('div', { className: 'res-actions' },
+        tarjeta.url_tasas && e('button', { type: 'button', className: 'btn-ghost', onClick: updateRatesFromWeb, title: 'Actualizar tasas desde la web' }, e(Ico, { name: 'refresh', size: 15 }), 'Actualizar tasas'),
+        e('button', { type: 'button', className: 'btn-ghost', onClick: () => setShowEditModal(true) }, e(Ico, { name: 'edit', size: 15 }), 'Editar'),
+        e('button', { type: 'button', className: 'btn-ghost icono peligro', onClick: deleteTarjeta, title: 'Eliminar tarjeta', 'aria-label': 'Eliminar tarjeta' }, e(Ico, { name: 'trash', size: 15 }))
+      )
     ),
 
-    // Tabs
-    e('div', { className: 'tab-bar' },
-      CARD_TABS.map(t =>
-        e('div', { key: t.id, className: 'tab-item' + (tab === t.id ? ' active' : ''), onClick: () => setTab(t.id) },
-          e(Ico, { name: t.icoName, size: 14, color: tab === t.id ? 'var(--accent)' : 'var(--text-secondary)' }), ' ' + t.label
-        )
-      )
+    // Pestañas
+    e('div', { className: 'res-tabs' },
+      CARD_TABS.map(t => e('button', { key: t.id, type: 'button', className: 'res-tab', 'aria-current': tab === t.id ? 'page' : null, onClick: () => setTab(t.id) }, t.label))
     ),
 
     // Tab content

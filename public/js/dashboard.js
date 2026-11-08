@@ -35,30 +35,8 @@ function GlobalDashboard({ tarjetas, onSelectCard, onNewCard }) {
 
   // ─── Formato y reglas de la vista ───────────────────────────────
   const hoy = todayISO();
-  const MES3 = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-  const fechaCorta = iso => { const p = String(iso).split('-').map(Number); return p[2] + ' ' + MES3[p[1] - 1]; };
+  const { MES3, fechaCorta, mesLargo, capital, pct, iniciales, nivelUso, tip, borde, segmento } = DS;
   const diasHasta = iso => Math.round((new Date(iso + 'T00:00:00') - new Date(hoy + 'T00:00:00')) / 86400000);
-  const mesLargo = ciclo => { const p = String(ciclo).split('-'); return new Date(p[0], p[1] - 1).toLocaleDateString('es-CO', { month: 'long' }); };
-  const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
-  const pct = x => x.toFixed(1).replace('.', ',') + ' %';
-  // Umbrales del cupo: los mismos de siempre (50 % / 80 %). El estado va con icono y texto, nunca solo color.
-  const nivelUso = (p, sobrecupo) =>
-    sobrecupo ? { k: 'crit', icon: 'alert', label: 'Sobrecupo' }
-    : p >= 80 ? { k: 'crit', icon: 'alert', label: 'Uso alto' }
-    : p >= 50 ? { k: 'warn', icon: 'clock', label: 'Uso moderado' }
-    : { k: 'good', icon: 'check-circle', label: 'Uso saludable' };
-  // Tooltip CSS: valor primero, nombre despues. Los de los extremos se anclan al borde.
-  const tip = (valor, nombre, color, extra, borde) =>
-    e('span', { className: 'ds-tip' + (borde ? ' ' + borde : ''), 'aria-hidden': 'true' },
-      e('span', { className: 'tv' }, valor),
-      e('span', { className: 'tl' }, e('i', { style: { background: color } }), nombre),
-      extra && e('span', { className: 'ts' }, extra));
-  const borde = (i, n) => i === 0 ? 'start' : i === n - 1 ? 'end' : null;
-  const segmento = (p, i, n, extra) => e('div', {
-      key: p.nombre, className: 'ds-seg' + (p.track ? ' track' : ''), tabIndex: 0,
-      style: Object.assign({ flex: p.valor + ' 1 0px' }, p.track ? {} : { background: p.color }),
-      'aria-label': p.nombre + ': ' + p.texto + ' (' + extra + ')'
-    }, tip(p.texto, p.nombre, p.color, extra, borde(i, n)));
 
   // ─── Deuda total y uso del cupo ─────────────────────────────────
   function hero() {
@@ -225,7 +203,6 @@ function GlobalDashboard({ tarjetas, onSelectCard, onNewCard }) {
   function tileMeDeben() {
     const md = dashData.meDeben || { total: 0, totalUsd: 0, detalle: [] };
     const detalle = (md.detalle || []).slice().sort((a, b) => (b.total || 0) - (a.total || 0));
-    const iniciales = n => String(n || '').trim().split(/\s+/).slice(0, 2).map(p => p.charAt(0)).join('').toUpperCase();
     return e('div', { className: 'ds-panel dash-tile' },
       e('div', { className: 'ds-panel-head' },
         e('h3', { className: 'ds-panel-title' }, 'Me deben'),

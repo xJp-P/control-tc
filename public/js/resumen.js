@@ -617,7 +617,6 @@ function CardResumen({ tarjeta, onDataChange }) {
   // Para no-duales es igual a deudaTotal. Así el % de cupo refleja realmente cuánto ocupa
   // la deuda total (en moneda local equivalente) sobre el cupo de la tarjeta.
   const deudaParaCupo = data.deudaTotalEnCop != null ? data.deudaTotalEnCop : data.deudaTotal;
-  const cupoUsado = tarjeta.cupo_total > 0 ? (deudaParaCupo / tarjeta.cupo_total * 100).toFixed(1) : null;
   // Cupo disponible = cupo total - deuda (en COP equivalente). Puede ser negativo si la
   // deuda supera el cupo (sobrecupo), caso que se muestra aparte en rojo.
   const cupoDisponible = (tarjeta.cupo_total || 0) - deudaParaCupo;
@@ -714,339 +713,235 @@ function CardResumen({ tarjeta, onDataChange }) {
     return result;
   })();
 
-  return e('div', null,
-    // ──── Fila 1: Info general de la tarjeta ────
-    e('div', { className: 'cards-row' },
-      (function() {
-        // Helper para renderizar mini-cols a partir de una lista [{label, value}].
-        // Permite mostrar 3 cols (COP: Avances/Diferidas/Compras) y 2 cols (USD: Diferidas/Compras)
-        // sin código duplicado. flex: 1 distribuye proporcionalmente cuando son pocos items.
-        const miniCols = (cols) => e('div', { style: { display: 'flex', gap: 14, marginTop: 8, flexWrap: 'wrap' } },
-          cols.map(c => e('div', { key: c.label, style: { flex: '1 1 auto', minWidth: 90 } },
-            e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, c.label),
-            e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, c.value)
-          ))
-        );
-        return bimonCard({
-          variant: 'danger',
-          title: 'Deuda Total',
-          copValue: fmtCOP(data.deudaTotal),
-          usdValue: fmtUsd(data.deudaUsd || 0),
-          hasUsd: !!(data.dualExtracto && data.deudaUsd > 0),
-          copExtra: miniCols([
-            { label: 'Avances',   value: fmtCOP(data.deudaAvances) },
-            { label: 'Diferidas', value: fmtCOP(data.deudaDiferidas) },
-            { label: 'Compras',   value: fmtCOP(data.comprasTotalPendientes || data.comprasCiclo) }
-          ]),
-          // USD: sin "Avances" — en dólares no se hacen avances en MC/Amex Bancolombia.
-          // Orden: Compras primero (movimiento principal) → Diferidas después.
-          usdExtra: miniCols([
-            { label: 'Compras',   value: fmtUsd(data.comprasTotalPendientesUsd || 0) },
-            { label: 'Diferidas', value: fmtUsd(data.deudaDiferidasUsd || 0) }
-          ])
-        });
-      })(),
-      cupoUsado && e('div', { className: 'card card-accent' },
-        e('div', { className: 'card-label' }, 'Cupo Usado'),
-        e('div', { className: 'card-value' }, cupoUsado + '%'),
-        e('div', { className: 'card-sub' }, fmtCOP(deudaParaCupo) + ' de ' + fmtCOP(tarjeta.cupo_total)),
-        // Si es dual y hay deuda USD, mostramos la TRM usada para que sea transparente.
-        // Tipografía: hereda la sans-serif del sistema (Segoe UI en Windows) para
-        // armonizar con el subtexto gris inferior. Color cyan para identificar USD.
-        data.dualExtracto && data.deudaUsd > 0 && e('div', { style: { fontSize: 11, color: '#4FC3F7', marginTop: 4, lineHeight: 1.4 } },
-          'Incluye USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(data.deudaUsd) +
-          ' × $' + new Intl.NumberFormat('es-CO').format(data.trmUsdCop) + ' (TRM ref.)'
-        ),
-        // Disponible destacado, con separación visual ("salto de línea", marginTop mayor)
-        // respecto a lo de arriba — sea el subtexto gris (tarjetas COP) o la nota cyan USD
-        // (tarjetas duales). Es el dato que el usuario quiere de un vistazo: cuánto puede
-        // gastar aún. Verde si hay cupo, rojo si la deuda superó el cupo (sobrecupo).
-        e('div', { className: 'card-sub', style: { color: cupoDisponible >= 0 ? 'var(--success)' : 'var(--danger)', fontWeight: 600, marginTop: 10 } },
-          cupoDisponible >= 0 ? 'Disponible: ' + fmtCOP(cupoDisponible) : 'Sobrecupo: ' + fmtCOP(Math.abs(cupoDisponible))),
-        e('div', { style: { fontSize: 10, color: 'var(--text-muted)', marginTop: 6, fontStyle: 'italic', lineHeight: 1.3 } }, 'El disponible puede diferir del banco por intereses devengados sin facturar y cuota de manejo del mes.')
-      ),
-      e('div', { className: 'card card-warning' },
-        e('div', { className: 'card-label' }, 'Proximo Corte'),
-        e('div', { className: 'card-value' }, fmtDate(data.proximoCorte.fecha)),
-        e('div', { className: 'card-sub' }, 'Faltan ' + data.proximoCorte.diasFaltan + ' dias')
-      ),
-      data.fechaPago && e('div', { className: 'card', style: { borderColor: data.fechaPago.diasFaltan <= 5 && data.fechaPago.diasFaltan > 0 ? 'var(--danger)' : 'var(--border)', position: 'relative' } },
-        e('button', {
-          type: 'button',
-          onClick: () => { setFechaPagoInput(data.fechaPago.fecha || ''); setShowFechaPagoModal(true); },
-          title: 'Editar fecha de pago para este ciclo',
-          style: { position: 'absolute', top: 8, right: 8, background: 'transparent', border: 'none', cursor: 'pointer', padding: 4, color: 'var(--text-muted)', display: 'flex', alignItems: 'center' }
-        },
-          e(Ico, { name: 'edit', size: 14, color: 'currentColor' })
-        ),
-        e('div', { className: 'card-label' }, 'Fecha Limite de Pago',
-          data.fechaPago.esManual && e('span', { style: { marginLeft: 6, fontSize: 9, color: 'var(--accent)', fontWeight: 700, letterSpacing: 0.3 } }, '(MANUAL)')
-        ),
-        e('div', { className: 'card-value', style: { color: data.fechaPago.diasFaltan <= 5 && data.fechaPago.diasFaltan > 0 ? 'var(--danger)' : 'var(--text-primary)' } }, fmtDate(data.fechaPago.fecha)),
-        e('div', { className: 'card-sub' }, data.fechaPago.diasFaltan < 0 ? Math.abs(data.fechaPago.diasFaltan) + ' dias atras' : data.fechaPago.diasFaltan === 0 ? 'Hoy' : 'Faltan ' + data.fechaPago.diasFaltan + ' dias')
-      ),
-      e('div', { className: 'card' },
-        e('div', { className: 'card-label' }, 'Tasas MV'),
-        e('div', { style: { display: 'flex', gap: 14, marginTop: 4 } },
-          e('div', null,
-            e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Avances'),
-            e('div', { style: { fontSize: 15, color: 'var(--text-primary)', fontWeight: 700, fontFamily: 'monospace' } }, (tarjeta.tasa_mv_avances * 100).toFixed(4) + '%')
-          ),
-          e('div', null,
-            e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Diferidas'),
-            e('div', { style: { fontSize: 15, color: 'var(--text-primary)', fontWeight: 700, fontFamily: 'monospace' } }, (tarjeta.tasa_mv_diferidas * 100).toFixed(4) + '%')
-          )
-        ),
-        e('div', { className: 'card-sub' }, 'Dia de corte: ' + tarjeta.dia_corte)
-      ),
-      // Me Deben (total histórico de la tarjeta — viejas y nuevas)
-      bimonCard({
-        variant: 'success',
-        title: 'Me Deben',
-        copValue: fmtCOP(data.meDeben.total),
-        usdValue: fmtUsd(data.meDeben.totalUsd || 0),
-        hasUsd: !!(data.dualExtracto && (data.meDeben.totalUsd || 0) > 0),
-        footer: data.meDeben.detalle.length > 0
-          ? personasTableBimon(data.meDeben.detalle)
-          : e('div', { className: 'card-sub', style: { margin: 0 } }, 'Sin deudas')
-      })
-    ),
+  // ─── Panel superior (v7) ─── Diseño aprobado en docs/prototipos/resumen_tarjeta_prototype.html.
+  const { pct, capital, mesLargo, fechaCorta, iniciales, nivelUso, segmento } = DS;
+  const chip = (k, icon, texto) => e('span', { className: 'ds-chip ds-chip-' + k }, e(Ico, { name: icon, size: 14, color: k === 'neutral' ? 'currentColor' : 'var(--' + k + ')' }), texto);
+  const cabeza = (titulo, aside) => e('div', { className: 'ds-panel-head' }, e('h3', { className: 'ds-panel-title' }, titulo), aside || null);
+  const nota = t => e('span', { className: 'ds-panel-aside' }, t);
+  const filas = items => e('div', { className: 'ds-rows' }, items.map(f => e('div', { key: f.k, className: 'ds-row' + (f.total ? ' total' : '') },
+    e('span', { className: 'k' }, f.color && e('span', { className: 'ds-dot', style: { background: f.color } }), e('span', { className: 'n' }, f.k)),
+    e('span', { className: 'v ds-num' + (f.menos ? ' menos' : '') }, f.v))));
+  const medidor = (porc, izq, der) => e('div', { className: 'res-meter' },
+    e('div', { className: 'dash-meter-track', role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(porc), style: { background: 'color-mix(in srgb, var(--good) 16%, transparent)' } },
+      e('div', { className: 'dash-meter-fill', style: { width: Math.min(100, Math.max(0, porc)) + '%', background: 'var(--good)' } })),
+    e('div', { className: 'dash-meter-lbl' }, e('span', null, izq), der && e('span', { className: 'ds-num' }, der)));
+  const pillUsd = v => e('span', { className: 'ds-usd-pill ds-num' }, '+ ' + fmtUsd(v));
+  const fechaLarga = iso => {
+    const d = new Date(iso + 'T00:00:00');
+    return capital(d.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' })) + (iso.slice(0, 4) !== hoy.slice(0, 4) ? ' de ' + iso.slice(0, 4) : '');
+  };
 
-    // ──── Divisor: Datos del corte ────
-    e('div', { style: { borderTop: '1px solid var(--border)', margin: '20px 0 16px', paddingTop: 16 } },
-      e('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 } },
-        e('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1 } }, 'Datos del Corte'),
-        data.extractoCiclo && data.extractoCiclo.estado === 'pagado' && e('span', {
-          style: { display: 'inline-flex', alignItems: 'center', gap: 5, background: 'var(--success-bg)', color: 'var(--success)', fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 12, letterSpacing: 0.5 }
-        }, e(Ico, { name: 'check', size: 13, color: 'var(--success)' }), 'PAGADO' + (data.extractoCiclo.fecha_pagado ? ' el ' + fmtDate(data.extractoCiclo.fecha_pagado) : ''))
-      )
-    ),
-    e('div', { className: 'cards-row' },
-      // \u2500\u2500 Card COP \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-      // El label cambia a "Pago M\u00EDnimo COP" cuando la tarjeta es dual,
-      // para que sea sim\u00E9trico con la card USD que aparece al lado.
-      (function() {
-        // Para tarjetas duales SIEMPRE renombramos a "Pago M\u00EDnimo COP" (aunque USD est\u00E9 en 0),
-        // para que sea coherente con la card USD que tambi\u00E9n se muestra siempre.
-        const labelCop = data.dualExtracto ? 'Pago M\u00EDnimo COP' : 'Pago Minimo';
-        return data.extractoCiclo && data.extractoCiclo.estado === 'pagado'
-          ? e('div', { className: 'card card-success' },
-              e('div', { className: 'card-label' }, labelCop),
-              e('div', { className: 'card-value' }, fmtCOP(data.pagoMinimoBruto || 0)),
-              e('div', null,
-                e('div', { className: 'card-sub', style: { color: 'var(--success)' } }, 'Pagado: ' + fmtCOP(data.montoPagadoExtracto)),
-                e('div', { style: { marginTop: 4, background: 'var(--bg-secondary)', borderRadius: 4, height: 4, overflow: 'hidden' } },
-                  e('div', { style: { width: '100%', height: '100%', background: 'var(--success)', borderRadius: 4 } })
-                )
-              )
-            )
-          : e('div', { className: 'card card-warning' },
-              e('div', { className: 'card-label' }, data.montoPagadoExtracto > 0 ? labelCop + ' (Restante)' : labelCop),
-              e('div', { className: 'card-value' }, fmtCOP(data.pagoMinimo || 0)),
-              data.montoPagadoExtracto > 0
-                ? e('div', null,
-                    e('div', { className: 'card-sub', style: { color: 'var(--success)' } }, 'Abonado: ' + fmtCOP(data.montoPagadoExtracto) + ' de ' + fmtCOP(data.pagoMinimoBruto)),
-                    e('div', { style: { marginTop: 4, background: 'var(--bg-secondary)', borderRadius: 4, height: 4, overflow: 'hidden' } },
-                      e('div', { style: { width: Math.min(100, Math.round(data.montoPagadoExtracto / data.pagoMinimoBruto * 100)) + '%', height: '100%', background: 'var(--success)', borderRadius: 4 } })
-                    )
-                  )
-                : e('div', { style: { display: 'flex', gap: 14, marginTop: 6 } },
-                    e('div', null,
-                      e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Compras'),
-                      e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtCOP(data.comprasCiclo))
-                    ),
-                    e('div', null,
-                      e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Cuotas'),
-                      e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtCOP(data.cuotasCorte || 0))
-                    ),
-                    data.interesesComprasIntl > 0 && e('div', null,
-                      e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Int Intl'),
-                      e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtCOP(data.interesesComprasIntl))
-                    )
-                  )
-            );
-      })(),
-      // \u2500\u2500 Card USD \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-      // Sim\u00E9trica a la card COP: 3 variantes (pagado / abonado parcial /
-      // pendiente sin abono). Solo se renderiza para tarjetas duales con
-      // saldo USD. Para tarjetas no-duales con `data.minimoUsd > 0` se
-      // conserva la card simple legacy.
-      (function() {
-        // Para tarjetas DUALES, la card USD siempre se renderiza (aunque pagoMinimoUsd=0).
-        // El borde sigue la misma convenci\u00F3n de la COP: warning (amarillo) cuando pendiente,
-        // success (verde) cuando 100% saldado. El valor num\u00E9rico es BLANCO por defecto
-        // y pasa a CYAN solo cuando el USD est\u00E1 totalmente saldado (espejo invertido del
-        // patr\u00F3n COP que es blanco \u2192 verde via borde de card).
-        if (data.dualExtracto) {
-          const pagadoUsd = data.estadoUsdExtractoCiclo === 'pagado'
-            || (data.extractoCiclo && data.extractoCiclo.estado_usd === 'pagado');
-          const abonadoUsd = data.montoPagadoExtractoUsd || 0;
-          const restanteUsd = Math.max(0, (data.pagoMinimoUsd || 0) - abonadoUsd);
-          // Cyan solo cuando est\u00E1 al 100% saldado; sino white default.
-          const valStyle = pagadoUsd ? { color: '#4FC3F7' } : undefined;
-          if (pagadoUsd) {
-            return e('div', { className: 'card card-success' },
-              e('div', { className: 'card-label' }, 'Pago M\u00EDnimo USD'),
-              e('div', { className: 'card-value', style: valStyle }, fmtUsd(data.pagoMinimoUsd || 0)),
-              e('div', null,
-                e('div', { className: 'card-sub', style: { color: '#4FC3F7' } }, 'Pagado: ' + fmtUsd(abonadoUsd || data.pagoMinimoUsd || 0)),
-                e('div', { style: { marginTop: 4, background: 'var(--bg-secondary)', borderRadius: 4, height: 4, overflow: 'hidden' } },
-                  e('div', { style: { width: '100%', height: '100%', background: '#4FC3F7', borderRadius: 4 } })
-                )
-              )
-            );
-          }
-          return e('div', { className: 'card card-warning' },
-            e('div', { className: 'card-label' }, abonadoUsd > 0 ? 'Pago M\u00EDnimo USD (Restante)' : 'Pago M\u00EDnimo USD'),
-            e('div', { className: 'card-value', style: valStyle }, fmtUsd(restanteUsd)),
-            abonadoUsd > 0
-              ? e('div', null,
-                  e('div', { className: 'card-sub', style: { color: '#4FC3F7' } }, 'Abonado: ' + fmtUsd(abonadoUsd) + ' de ' + fmtUsd(data.pagoMinimoUsd || 0)),
-                  e('div', { style: { marginTop: 4, background: 'var(--bg-secondary)', borderRadius: 4, height: 4, overflow: 'hidden' } },
-                    e('div', { style: { width: Math.min(100, Math.round(abonadoUsd / (data.pagoMinimoUsd || 1) * 100)) + '%', height: '100%', background: '#4FC3F7', borderRadius: 4 } })
-                  )
-                )
-              : e('div', { style: { display: 'flex', gap: 14, marginTop: 6 } },
-                  e('div', null,
-                    e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Compras USD'),
-                    e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtUsd(data.minimoUsd || 0))
-                  ),
-                  data.interesesComprasUsd > 0 && e('div', null,
-                    e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Int Corr USD'),
-                    e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtUsd(data.interesesComprasUsd))
-                  ),
-                  data.deudaUsd > 0 && e('div', null,
-                    e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Deuda Total USD'),
-                    e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtUsd(data.deudaUsd))
-                  )
-                )
-          );
-        }
-        // Tarjeta no-dual con minimoUsd > 0 (caso legacy raro).
-        if (data.minimoUsd > 0) {
-          return e('div', { className: 'card card-warning' },
-            e('div', { className: 'card-label' }, 'Minimo USD'),
-            e('div', { className: 'card-value', style: { color: '#4FC3F7' } }, fmtUsd(data.minimoUsd)),
-            e('div', { className: 'card-sub' }, 'En COP: ' + fmtCOP(data.minimoUsdEnCop))
-          );
-        }
-        return null;
-      })(),
-      bimonCard({
-        variant: 'purple',
-        title: 'Intereses del Mes',
-        copValue: fmtCOPDec(data.interesesMes),
-        usdValue: fmtUsd(data.interesesMesUsd || 0),
-        hasUsd: !!(data.dualExtracto && (data.interesesMesUsd || 0) > 0),
-        copExtra: e('div', { style: { display: 'flex', gap: 14, marginTop: 8, flexWrap: 'wrap' } },
+  // Deuda total y cupo (antes dos cards). `Compras` es lo que queda de la deuda al apartar avances y
+  // diferidas, igual que en el Dashboard: la leyenda reparte exactamente la cifra grande.
+  function panelDeuda() {
+    const cupo = tarjeta.cupo_total || 0;
+    const conCupo = cupo > 0;
+    const sobrecupo = conCupo && cupoDisponible < 0;
+    const usado = conCupo ? deudaParaCupo / cupo * 100 : 0;
+    const nivel = nivelUso(usado, sobrecupo);
+    const avances = data.deudaAvances || 0, diferidas = data.deudaDiferidas || 0;
+    // Tarjeta dual: la parte en dólares ocupa cupo, convertida a la TRM de referencia.
+    const enDolares = Math.max(0, deudaParaCupo - data.deudaTotal);
+    const hayUsd = !!(data.dualExtracto && data.deudaUsd > 0);
+    const partes = [
+      { nombre: 'Compras', valor: Math.max(0, data.deudaTotal - avances - diferidas), color: 'var(--s-compras)' },
+      { nombre: 'Diferidas', valor: diferidas, color: 'var(--s-diferidas)' },
+      { nombre: 'Avances', valor: avances, color: 'var(--s-avances)' }
+    ];
+    if (enDolares > 0) partes.push({ nombre: 'En dólares', valor: enDolares, color: 'var(--text-3)' });
+    if (conCupo && cupoDisponible > 0) partes.push({ nombre: 'Disponible', valor: cupoDisponible, color: 'var(--line-strong)', track: true });
+    partes.forEach(x => { x.texto = fmtCOP(x.valor); });
+    const base = conCupo ? Math.max(cupo, deudaParaCupo) : Math.max(deudaParaCupo, 1);
+    const sobre = conCupo ? ' del cupo' : ' de la deuda';
+    const segs = partes.filter(x => x.valor > 0);
+    const fig = fmtCOP(data.deudaTotal);
+    return e('div', { className: 'ds-panel dash-hero' },
+      e('div', { className: 'ds-panel-head' },
+        e('h2', { className: 'ds-panel-title' }, 'Deuda total'),
+        conCupo && chip(nivel.k, nivel.icon, pct(usado) + ' del cupo · ' + nivel.label)),
+      e('div', { className: 'dash-hero-figure' }, fig.charAt(0) === '-' && '-', e('span', { className: 'cur' }, '$'), fig.replace(/^-?\$/, ''), hayUsd && pillUsd(data.deudaUsd)),
+      e('div', { className: 'dash-hero-meta' },
+        e('div', { className: 'ds-kv' }, e('span', { className: 'k' }, sobrecupo ? 'Sobrecupo' : 'Disponible'), e('span', { className: 'v ds-num' }, conCupo ? fmtCOP(Math.abs(cupoDisponible)) : '—')),
+        e('div', { className: 'ds-kv' }, e('span', { className: 'k' }, 'Cupo'), e('span', { className: 'v ds-num' }, conCupo ? fmtCOP(cupo) : 'Sin configurar')),
+        hayUsd && e('div', { className: 'ds-kv' }, e('span', { className: 'k' }, 'Compras en dólares'), e('span', { className: 'v ds-num' }, fmtUsd(data.comprasTotalPendientesUsd || 0))),
+        hayUsd && e('div', { className: 'ds-kv' }, e('span', { className: 'k' }, 'Diferidas en dólares'), e('span', { className: 'v ds-num' }, fmtUsd(data.deudaDiferidasUsd || 0)))
+      ),
+      segs.length > 0 && e('div', { className: 'ds-segbar', role: 'group', 'aria-label': 'Reparto de la deuda' }, segs.map((x, i) => segmento(x, i, segs.length, pct(x.valor / base * 100) + sobre))),
+      e('div', { className: 'dash-legend' }, partes.map(x => e('div', { key: x.nombre },
+        e('span', { className: 'name' }, e('span', { className: 'ds-dot' + (x.track ? ' track' : ''), style: x.track ? null : { background: x.color } }), x.nombre),
+        e('span', { className: 'val ds-num' }, x.texto),
+        e('span', { className: 'share' }, pct(x.valor / base * 100))))),
+      e('p', { className: 'ds-footnote' },
+        hayUsd && ('Para el cupo, los dólares cuentan a la TRM de referencia: ' + fmtUsd(data.deudaUsd) + ' × ' + fmtCOP(data.trmUsdCop) + '. '),
+        'El disponible puede diferir del banco por intereses devengados sin facturar y cuota de manejo del mes.')
+    );
+  }
+
+  // Fechas y tasas (antes tres cards).
+  function panelFechas() {
+    const fp = data.fechaPago;
+    const estadoPago = !fp ? null
+      : cicloEstaPagado ? { k: 'good', icon: 'check-circle', t: 'Extracto pagado' }
+      : fp.diasFaltan < 0 ? { k: 'crit', icon: 'alert', t: 'Venció hace ' + (-fp.diasFaltan) + (fp.diasFaltan === -1 ? ' día' : ' días') }
+      : fp.diasFaltan === 0 ? { k: 'warn', icon: 'clock', t: 'Vence hoy' }
+      : { k: fp.diasFaltan <= 5 ? 'warn' : 'neutral', icon: fp.diasFaltan <= 5 ? 'clock' : 'calendar', t: 'Vence en ' + fp.diasFaltan + (fp.diasFaltan === 1 ? ' día' : ' días') };
+    const dc = data.proximoCorte.diasFaltan;
+    return e('div', { className: 'ds-panel res-fechas' },
+      e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Fechas y tasas')),
+      fp && e('div', { className: 'res-bloque' },
+        e('div', { className: 'res-bloque-head' },
+          e('span', { className: 'k' }, 'Fecha límite de pago', fp.esManual && e('span', { className: 'res-tag' }, 'Manual')),
+          e('button', { type: 'button', className: 'res-icon-btn', title: 'Editar la fecha de pago de este ciclo', 'aria-label': 'Editar la fecha de pago de este ciclo',
+            onClick: () => { setFechaPagoInput(fp.fecha || ''); setShowFechaPagoModal(true); } }, e(Ico, { name: 'edit', size: 14 }))),
+        e('div', { className: 'res-fecha' }, fechaCorta(fp.fecha)),
+        e('div', { className: 'res-fecha-sub' }, fechaLarga(fp.fecha)),
+        e('div', { style: { marginTop: 10 } }, chip(estadoPago.k, estadoPago.icon, estadoPago.t))),
+      e('div', { className: 'res-bloque' },
+        e('span', { className: 'k' }, 'Próximo corte'),
+        e('div', { className: 'res-fecha sm' }, fechaCorta(data.proximoCorte.fecha)),
+        e('div', { className: 'res-fecha-sub' }, (dc === 0 ? 'hoy' : 'en ' + dc + (dc === 1 ? ' día' : ' días')) + ' · corta el día ' + tarjeta.dia_corte)),
+      e('div', { className: 'res-bloque' },
+        e('span', { className: 'k' }, 'Tasa mes vencido'),
+        e('div', { className: 'res-tasas' },
+          e('div', { className: 'ds-kv' }, e('span', { className: 'k' }, 'Avances'), e('span', { className: 'v ds-num' }, pct(tarjeta.tasa_mv_avances * 100, 4))),
+          e('div', { className: 'ds-kv' }, e('span', { className: 'k' }, 'Diferidas'), e('span', { className: 'v ds-num' }, pct(tarjeta.tasa_mv_diferidas * 100, 4)))))
+    );
+  }
+
+  // Pago mínimo en pesos: pagado, abono parcial o sin abonos.
+  function panelMinimo() {
+    const bruto = data.pagoMinimoBruto || 0, abonado = data.montoPagadoExtracto || 0;
+    const fPagado = data.extractoCiclo && data.extractoCiclo.fecha_pagado;
+    const titulo = data.dualExtracto ? 'Pago mínimo en pesos' : 'Pago mínimo';
+    const composicion = filas([
+      { k: 'Compras del ciclo', v: fmtCOP(data.comprasCiclo), color: 'var(--s-compras)' },
+      { k: 'Cuotas de diferidas y avances', v: fmtCOP(data.cuotasCorte || 0), color: 'var(--s-diferidas)' }
+    ].concat(data.interesesComprasIntl > 0 ? [{ k: 'Interés internacional', v: fmtCOP(data.interesesComprasIntl), color: 'var(--text-3)' }] : []));
+    if (cicloEstaPagado) return e('div', { className: 'ds-panel dash-tile res-minimo' },
+      cabeza(titulo, chip('good', 'check-circle', 'Pagado' + (fPagado ? ' el ' + fechaCorta(fPagado) : ''))),
+      e('div', { className: 'dash-tile-value' }, fmtCOP(bruto)),
+      e('p', { className: 'dash-tile-sub' }, 'Extracto saldado'),
+      medidor(100, 'Pagado ' + fmtCOP(abonado), 'de ' + fmtCOP(bruto)));
+    return e('div', { className: 'ds-panel dash-tile res-minimo' },
+      cabeza(titulo, abonado > 0 ? chip('neutral', 'clock', 'Abono parcial') : chip('neutral', 'calendar', 'Sin abonos')),
+      e('div', { className: 'dash-tile-value' }, fmtCOP(data.pagoMinimo || 0)),
+      e('p', { className: 'dash-tile-sub' }, abonado > 0 ? 'Lo que falta para cubrir el mínimo' : 'Mínimo del extracto, sin abonos todavía'),
+      abonado > 0 && bruto > 0 && medidor(abonado / bruto * 100, 'Abonado ' + fmtCOP(abonado), 'de ' + fmtCOP(bruto)),
+      composicion);
+  }
+
+  // Pago mínimo en dólares: siempre en tarjetas duales; caso heredado si no es dual y hay mínimo USD.
+  function panelMinimoUsd() {
+    if (!data.dualExtracto) {
+      if (!(data.minimoUsd > 0)) return null;
+      return e('div', { className: 'ds-panel dash-tile' }, cabeza('Mínimo en dólares'),
+        e('div', { className: 'dash-tile-value' }, fmtUsd(data.minimoUsd)),
+        e('p', { className: 'dash-tile-sub' }, 'En pesos: ' + fmtCOP(data.minimoUsdEnCop)));
+    }
+    const pagado = data.estadoUsdExtractoCiclo === 'pagado' || (data.extractoCiclo && data.extractoCiclo.estado_usd === 'pagado');
+    const abonado = data.montoPagadoExtractoUsd || 0, minimo = data.pagoMinimoUsd || 0;
+    if (pagado) return e('div', { className: 'ds-panel dash-tile' },
+      cabeza('Pago mínimo en dólares', chip('good', 'check-circle', 'Pagado')),
+      e('div', { className: 'dash-tile-value' }, fmtUsd(minimo)),
+      e('p', { className: 'dash-tile-sub' }, 'Se paga aparte del mínimo en pesos'),
+      medidor(100, 'Pagado ' + fmtUsd(abonado || minimo), 'de ' + fmtUsd(minimo)));
+    return e('div', { className: 'ds-panel dash-tile' },
+      cabeza('Pago mínimo en dólares', abonado > 0 ? chip('neutral', 'clock', 'Abono parcial') : chip('neutral', 'calendar', 'Sin abonos')),
+      e('div', { className: 'dash-tile-value' }, fmtUsd(Math.max(0, minimo - abonado))),
+      e('p', { className: 'dash-tile-sub' }, 'Se paga aparte del mínimo en pesos'),
+      abonado > 0 ? medidor(minimo > 0 ? abonado / minimo * 100 : 0, 'Abonado ' + fmtUsd(abonado), 'de ' + fmtUsd(minimo))
+        : filas([{ k: 'Compras en dólares', v: fmtUsd(data.minimoUsd || 0) }]
+            .concat(data.interesesComprasUsd > 0 ? [{ k: 'Interés corriente', v: fmtUsd(data.interesesComprasUsd) }] : [])
+            .concat(data.deudaUsd > 0 ? [{ k: 'Deuda total en dólares', v: fmtUsd(data.deudaUsd) }] : [])));
+  }
+
+  // Intereses: las filas suman el total (la cola de planes terminados va en la suya, cubre diferidas y avances).
+  function panelIntereses() {
+    const partes = [
+      { nombre: 'Diferidas', valor: data.interesesMesDiferidas || 0, color: 'var(--s-diferidas)' },
+      { nombre: 'Avances', valor: data.interesesMesAvances || 0, color: 'var(--s-avances)' },
+      { nombre: 'Compras internacionales', valor: data.interesesComprasIntl || 0, color: 'var(--s-compras)' },
+      { nombre: 'Última cuota de planes terminados', valor: data.interesesMesCuotasFinales || 0, color: 'var(--text-3)' }
+    ].filter(x => x.valor > 0);
+    partes.forEach(x => { x.texto = fmtCOPDec(x.valor); });
+    const total = data.interesesMes || 0, t = fmtCOPDec(total), coma = t.lastIndexOf(',');
+    const hayUsd = !!(data.dualExtracto && (data.interesesMesUsd || 0) > 0);
+    const usd = hayUsd ? [{ k: 'Diferidas en dólares', v: fmtUsd(data.interesesMesDiferidasUsd || 0) }, { k: 'Compras en dólares', v: fmtUsd(data.interesesComprasUsd || 0) }] : [];
+    return e('div', { className: 'ds-panel dash-tile' },
+      cabeza('Intereses del mes', nota('Estimado')),
+      e('div', { className: 'dash-tile-value' }, t.slice(0, coma), e('span', { className: 'cents' }, t.slice(coma)), hayUsd && pillUsd(data.interesesMesUsd)),
+      e('p', { className: 'dash-tile-sub' }, 'Lo que suman los intereses de este ciclo'),
+      partes.length > 0 && total > 0 && e('div', { className: 'ds-segbar thin', role: 'group', 'aria-label': 'Reparto de los intereses' },
+        partes.map((x, i) => segmento(x, i, partes.length, pct(x.valor / total * 100) + ' del total'))),
+      filas(partes.length ? partes.map(x => ({ k: x.nombre, v: x.texto, color: x.color })).concat(usd) : [{ k: 'Sin intereses este ciclo', v: '' }]));
+  }
+
+  function panelPersonal() {
+    const items = [
+      { k: 'Compras', v: data.deudaPersonalCompras || 0 }, { k: 'Avances', v: data.deudaPersonalAvances || 0 },
+      { k: 'Diferidas', v: data.deudaPersonalDiferidas || 0 }, { k: 'Interés internacional', v: data.deudaPersonalIntIntl || 0 }
+    ].filter(x => x.v > 0).map(x => ({ k: x.k, v: fmtCOP(x.v) }));
+    return e('div', { className: 'ds-panel dash-tile' },
+      cabeza('Deuda personal', nota('Este corte')),
+      e('div', { className: 'dash-tile-value' }, fmtCOP(data.deudaPersonal || 0), (data.deudaPersonalUsd || 0) > 0 && pillUsd(data.deudaPersonalUsd)),
+      e('p', { className: 'dash-tile-sub' }, 'Tus compras y cuotas del corte, sin terceros'),
+      items.length > 0 && filas(items));
+  }
+
+  // "Me Deben" (total) y "Me Deben Corte" en una tabla: una fila por persona, con quien aparezca en cualquiera de las dos.
+  function panelMeDeben() {
+    const total = data.meDeben || {}, corte = data.meDebenCorte || {};
+    const porNombre = {};
+    const fila = d => porNombre[d.nombre] || (porNombre[d.nombre] = { nombre: d.nombre, color: d.color, total: 0, totalUsd: 0, corte: 0, corteUsd: 0 });
+    (total.detalle || []).forEach(d => { const x = fila(d); x.total = d.total || 0; x.totalUsd = d.totalUsd || 0; });
+    (corte.detalle || []).forEach(d => { const x = fila(d); x.corte = d.total || 0; x.corteUsd = d.totalUsd || 0; });
+    const personas = Object.values(porNombre).sort((a, b) => b.total - a.total);
+    const celda = (cop, usd) => e('span', { className: 'ds-num', role: 'cell' },
+      cop > 0 ? fmtCOP(cop) : (usd > 0 ? '' : '—'), usd > 0 && e('span', { className: 'res-usd' }, fmtUsd(usd)));
+    return e('div', { className: 'ds-panel dash-tile res-medeben' },
+      cabeza('Me deben', personas.length > 0 && nota(personas.length + (personas.length === 1 ? ' persona' : ' personas'))),
+      e('div', { className: 'res-dos-cifras' },
+        e('div', null, e('div', { className: 'dash-tile-value' }, fmtCOP(corte.total || 0), (corte.totalUsd || 0) > 0 && pillUsd(corte.totalUsd)), e('p', { className: 'dash-tile-sub' }, 'En este corte')),
+        e('div', null, e('div', { className: 'dash-tile-value res-segunda' }, fmtCOP(total.total || 0), (total.totalUsd || 0) > 0 && pillUsd(total.totalUsd)), e('p', { className: 'dash-tile-sub' }, 'Total pendiente en esta tarjeta'))),
+      personas.length === 0
+        ? e('p', { className: 'dash-tile-sub', style: { marginTop: 16 } }, 'Nadie te debe en esta tarjeta')
+        : e('div', { className: 'res-tabla', role: 'table', 'aria-label': 'Lo que te debe cada persona' },
+            e('div', { className: 'res-tabla-fila cab', role: 'row' }, e('span', { role: 'columnheader' }, 'Persona'), e('span', { role: 'columnheader' }, 'Este corte'), e('span', { role: 'columnheader' }, 'Total')),
+            personas.map(p => e('div', { key: p.nombre, className: 'res-tabla-fila', role: 'row' },
+              e('span', { className: 'quien', role: 'cell' }, e('span', { className: 'ds-avatar', 'aria-hidden': 'true', style: p.color ? { boxShadow: 'inset 0 0 0 1.5px ' + p.color } : null }, iniciales(p.nombre)), p.nombre),
+              celda(p.corte, p.corteUsd), celda(p.total, p.totalUsd)))));
+  }
+
+  // El valor grande es el BRUTO apartado; lo abonado y lo que queda solo se desglosan si hay algo apartado
+  // y hubo abonos (sin abonos el neto ES el bruto, y bajo un principal de $0 no explican nada).
+  function panelBolsillo() {
+    const bruto = data.saldoBolsilloBruto || 0, abonado = data.saldoBolsilloAbonado || 0;
+    const brutoUsd = data.saldoBolsilloUsdBruto || 0, abonadoUsd = data.saldoBolsilloUsdAbonado || 0;
+    const hayUsd = !!(data.dualExtracto && (brutoUsd > 0 || abonadoUsd > 0 || (data.saldoBolsilloUsd || 0) > 0));
+    const items = (abonado > 0 && bruto > 0 ? [{ k: 'Abonado al extracto', v: '-' + fmtCOP(abonado), menos: true }, { k: 'Queda apartado', v: fmtCOP(data.saldoBolsillo || 0), total: true }] : [])
+      .concat(hayUsd && abonadoUsd > 0 && brutoUsd > 0 ? [{ k: 'Abonado en dólares', v: '-' + fmtUsd(abonadoUsd), menos: true }, { k: 'Queda apartado en dólares', v: fmtUsd(data.saldoBolsilloUsd || 0), total: true }] : []);
+    return e('div', { className: 'ds-panel dash-tile' },
+      cabeza('Bolsillo', nota('Apartado')),
+      e('div', { className: 'dash-tile-value' }, fmtCOP(bruto), hayUsd && pillUsd(brutoUsd)),
+      e('p', { className: 'dash-tile-sub' }, 'Lo que separaste para pagar este corte'),
+      items.length > 0 && filas(items));
+  }
+
+  const corteCiclo = data.extractoCiclo && data.extractoCiclo.fecha_corte;
+
+  return e('div', null,
+    e('div', { className: 'res' },
+      e('section', { className: 'res-top', 'aria-label': 'Estado de la tarjeta' }, panelDeuda(), panelFechas()),
+      e('section', { 'aria-label': 'Datos del corte' },
+        e('div', { className: 'res-section-head' },
           e('div', null,
-            e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Diferidas'),
-            e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtCOPDec(data.interesesMesDiferidas || 0))
-          ),
-          e('div', null,
-            e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Avances'),
-            e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtCOPDec(data.interesesMesAvances || 0))
-          ),
-          data.interesesComprasIntl > 0 && e('div', null,
-            e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Int Intl'),
-            e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtCOP(data.interesesComprasIntl))
-          )
-        ),
-        usdExtra: ((data.interesesMesDiferidasUsd || 0) > 0 || (data.interesesComprasUsd || 0) > 0)
-          ? e('div', { style: { display: 'flex', gap: 14, marginTop: 8, flexWrap: 'wrap' } },
-              (data.interesesMesDiferidasUsd || 0) > 0 && e('div', null,
-                e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Diferidas'),
-                e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtUsd(data.interesesMesDiferidasUsd))
-              ),
-              (data.interesesComprasUsd || 0) > 0 && e('div', null,
-                e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Compras'),
-                e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtUsd(data.interesesComprasUsd))
-              )
-            )
-          : null
-      }),
-      // Deuda Personal del corte (compras y avances "Personal" del ciclo, sin tercero)
-      bimonCard({
-        variant: 'danger',
-        title: 'Deuda Personal',
-        copValue: fmtCOP(data.deudaPersonal || 0),
-        usdValue: fmtUsd(data.deudaPersonalUsd || 0),
-        hasUsd: (data.deudaPersonalUsd || 0) > 0,
-        copExtra: e('div', { style: { display: 'flex', gap: 14, marginTop: 6, flexWrap: 'wrap' } },
-          (data.deudaPersonalCompras || 0) > 0 && e('div', null,
-            e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Compras'),
-            e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtCOP(data.deudaPersonalCompras))
-          ),
-          (data.deudaPersonalAvances || 0) > 0 && e('div', null,
-            e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Avances'),
-            e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtCOP(data.deudaPersonalAvances))
-          ),
-          (data.deudaPersonalDiferidas || 0) > 0 && e('div', null,
-            e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Diferidas'),
-            e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtCOP(data.deudaPersonalDiferidas))
-          ),
-          (data.deudaPersonalIntIntl || 0) > 0 && e('div', null,
-            e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Int Intl'),
-            e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtCOP(data.deudaPersonalIntIntl))
-          )
-        ),
-        footerSub: 'Compras y cuotas del corte (sin terceros)'
-      }),
-      // Me Deben Corte (lo que terceros me deben en este ciclo, con desglose por persona)
-      bimonCard({
-        variant: 'success',
-        title: 'Me Deben Corte',
-        copValue: fmtCOP((data.meDebenCorte && data.meDebenCorte.total) || 0),
-        usdValue: fmtUsd((data.meDebenCorte && data.meDebenCorte.totalUsd) || 0),
-        hasUsd: !!(data.dualExtracto && ((data.meDebenCorte && data.meDebenCorte.totalUsd) || 0) > 0),
-        footer: data.meDebenCorte && data.meDebenCorte.detalle.length > 0
-          ? personasTableBimon(data.meDebenCorte.detalle)
-          : e('div', { className: 'card-sub', style: { margin: 0 } }, 'Nadie debe en este ciclo')
-      }),
-      bimonCard({
-        variant: 'accent',
-        title: 'Saldo en Bolsillo',
-        // El valor grande es el BRUTO apartado. Antes era el neto (bruto - abonos, capado en 0), y
-        // con un abono parcial grande la card se quedaba clavada en $0: el usuario apartaba dinero
-        // y no veia moverse nada, aunque el dato se guardaba perfecto. El neto no se pierde, baja a
-        // la linea de detalle junto a los abonos, que es lo que lo explica.
-        copValue: fmtCOP(data.saldoBolsilloBruto || 0),
-        usdValue: fmtUsd(data.saldoBolsilloUsdBruto || 0),
-        hasUsd: !!(data.dualExtracto && ((data.saldoBolsilloUsdBruto || 0) > 0 || (data.saldoBolsilloUsdAbonado || 0) > 0 || (data.saldoBolsilloUsd || 0) > 0)),
-        // Solo cuando hay abonos Y queda algo apartado: sin abonos el neto ES el bruto y repetirlo
-        // seria ruido; y con el bruto en 0 -mes ya pagado, donde el bolsillo cumplio su fin- un
-        // desglose de abonos bajo un principal de $0 no explica nada, solo confunde.
-        copExtra: ((data.saldoBolsilloAbonado || 0) > 0 && (data.saldoBolsilloBruto || 0) > 0)
-          ? e('div', { style: { display: 'flex', gap: 14, marginTop: 8, flexWrap: 'wrap' } },
-              e('div', null,
-                e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Abonos Realizados'),
-                e('div', { style: { fontSize: 12, color: 'var(--warning)', fontWeight: 600, fontFamily: 'monospace' } }, '-' + fmtCOP(data.saldoBolsilloAbonado || 0))
-              ),
-              e('div', null,
-                e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Neto Restante'),
-                e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtCOP(data.saldoBolsillo || 0))
-              )
-            )
-          : null,
-        // Mismo criterio en el piso de dolares: el valor grande ya es el bruto, asi que aqui va lo
-        // que lo explica (abonos y neto). Si los dos pisos no siguieran la misma regla, la card
-        // diria una cosa arriba y otra abajo.
-        usdExtra: ((data.saldoBolsilloUsdAbonado || 0) > 0 && (data.saldoBolsilloUsdBruto || 0) > 0)
-          ? e('div', { style: { display: 'flex', gap: 14, marginTop: 8, flexWrap: 'wrap' } },
-              e('div', null,
-                e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Abonos Realizados'),
-                e('div', { style: { fontSize: 12, color: 'var(--warning)', fontWeight: 600, fontFamily: 'monospace' } }, '-' + fmtUsd(data.saldoBolsilloUsdAbonado || 0))
-              ),
-              e('div', null,
-                e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Neto Restante'),
-                e('div', { style: { fontSize: 12, color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'monospace' } }, fmtUsd(data.saldoBolsilloUsd || 0))
-              )
-            )
-          : null,
-        footerSub: !((data.saldoBolsilloBruto || 0) > 0 || (data.saldoBolsilloAbonado || 0) > 0 || (data.saldoBolsilloUsdBruto || 0) > 0)
-          ? 'Compras apartadas'
-          : null
-      })
+            e('h2', null, 'Datos del corte'),
+            e('p', { className: 'res-sub' }, ['Extracto de ' + mesLargo(ciclo),
+              corteCiclo && ((corteCiclo < hoy ? 'cortó' : 'corta') + ' el ' + fechaCorta(corteCiclo)),
+              !cicloEstaPagado && data.fechaPago && ('se paga hasta el ' + fechaCorta(data.fechaPago.fecha))].filter(Boolean).join(' · '))),
+          // Un solo selector de ciclo: gobierna estos datos y también las tablas de movimientos de abajo.
+          e(CicloPicker, { value: ciclo, onChange: setCiclo })),
+        e('div', { className: 'res-grid-corte' }, panelMinimo(), panelMinimoUsd(), panelIntereses(), panelPersonal(), panelMeDeben(), panelBolsillo()))
     ),
 
     // ──── Registrar Movimiento button ────
@@ -1060,10 +955,7 @@ function CardResumen({ tarjeta, onDataChange }) {
     // ──── COMPRAS SECTION ────
     e('div', { style: { marginTop: 16 } },
       e('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 } },
-        e('div', { style: { fontSize: 15, fontWeight: 700 } }, e(Ico, { name: 'cart', size: 16, color: 'var(--warning)' }), ' Compras'),
-        e('div', { className: 'toolbar-spacer' }),
-        e('label', { className: 'form-label', style: { margin: 0 } }, 'Ciclo: '),
-        e(CicloPicker, { value: ciclo, onChange: setCiclo })
+        e('div', { style: { fontSize: 15, fontWeight: 700 } }, e(Ico, { name: 'cart', size: 16, color: 'var(--warning)' }), ' Compras')
       ),
       (() => {
         if (purchaseRows.length === 0) return e('div', { className: 'empty-state' }, e('div', { className: 'icon' }, e(Ico, { name: 'cart', size: 48, color: 'var(--text-muted)' })), e('div', null, 'No hay compras en este ciclo'));

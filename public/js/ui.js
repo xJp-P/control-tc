@@ -1,8 +1,8 @@
 // public/js/ui.js — Piezas de interfaz reutilizables y sin estado propio de negocio.
 //
-// personasTableBimon y bimonCard NO son componentes: devuelven arboles de React pero se invocan
-// como funciones normales (bimonCard(...), nunca e(bimonCard, ...)). Ademas declaran su PROPIO
-// `const e` dentro del cuerpo, un sombreado local inofensivo que se conserva tal cual.
+// bimonCard NO es un componente: devuelve un arbol de React pero se invoca como funcion normal
+// (bimonCard(...), nunca e(bimonCard, ...)). Ademas declara su PROPIO `const e` dentro del cuerpo,
+// un sombreado local inofensivo que se conserva tal cual. Hoy solo la usa la pestana Terceros.
 
 // Parse formatted string back to raw number string
 // MoneyInput component - shows formatted number with thousand separators, supports decimals
@@ -38,56 +38,35 @@ function MoneyInput({ value, onChange, className, required, placeholder, disable
   return e('input', { ref, type: 'text', inputMode: 'decimal', className: className || 'form-input', value: display, onChange: handleChange, required, placeholder, disabled, style });
 }
 
-// Tabla compacta para desglose por persona en cards bimonetarias (Me Deben / Me Deben Corte).
-// Header: Persona | COP | USD. Cada fila muestra un punto de color, nombre y los dos valores.
-// Si una persona solo debe en una moneda, la otra columna muestra "—" discreto.
-// Aplica el "estilo Opción A" elegido para v3.1.1.
-//
-// Tipografía: los NOMBRES heredan la sans-serif del sistema (Segoe UI en Windows) —
-// se ven como nombres propios. Los VALORES numéricos sí usan monospace para alinear
-// los montos verticalmente.
-function personasTableBimon(detalle) {
-  const e = React.createElement;
-  const hayUsd = detalle.some(d => (d.totalUsd || 0) > 0);
-  const cellBase = { padding: '6px 4px', fontSize: 12 };
-  const cellMono = Object.assign({}, cellBase, { fontFamily: 'monospace' });
-  const headStyle = {
-    padding: '4px 4px 8px',
-    fontSize: 9, color: 'var(--text-muted)',
-    textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600,
-    borderBottom: '1px solid var(--border)'
-  };
-  return e('div', { style: { width: '100%' } },
-    e('table', { style: { width: '100%', borderCollapse: 'collapse' } },
-      e('thead', null,
-        e('tr', null,
-          e('th', { style: Object.assign({}, headStyle, { textAlign: 'left' }) }, 'Persona'),
-          e('th', { style: Object.assign({}, headStyle, { textAlign: 'right' }) }, 'COP'),
-          hayUsd && e('th', { style: Object.assign({}, headStyle, { textAlign: 'right', color: '#4FC3F7' }) }, 'USD')
-        )
-      ),
-      e('tbody', null,
-        detalle.map(d => e('tr', { key: d.nombre, style: { borderBottom: '1px solid rgba(255,255,255,0.04)' } },
-          // Columna Persona: sans-serif heredada (sin monospace) para nombres propios.
-          e('td', { style: Object.assign({}, cellBase, { textAlign: 'left', color: 'var(--text-primary)' }) },
-            e('span', { style: {
-              display: 'inline-block', width: 7, height: 7, borderRadius: '50%',
-              background: d.color || 'var(--success)', marginRight: 6, verticalAlign: 'middle'
-            } }),
-            d.nombre
-          ),
-          // Columnas COP y USD: monospace para alinear los dígitos.
-          e('td', { style: Object.assign({}, cellMono, { textAlign: 'right', color: 'var(--text-primary)', fontWeight: 600 }) },
-            (d.total || 0) > 0 ? fmtCOP(d.total) : e('span', { style: { color: 'var(--text-muted)' } }, '—')
-          ),
-          hayUsd && e('td', { style: Object.assign({}, cellMono, { textAlign: 'right', color: '#4FC3F7', fontWeight: 700 }) },
-            (d.totalUsd || 0) > 0 ? fmtUsd(d.totalUsd) : e('span', { style: { color: 'var(--text-muted)' } }, '—')
-          )
-        ))
-      )
-    )
-  );
-}
+// Piezas del sistema v7 que comparten las pantallas ya rediseñadas (Dashboard y Resumen). Son funciones
+// puras: se evalúan al dibujar, así que el orden de carga de los scripts no les afecta.
+const DS = {
+  MES3: ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'],
+  fechaCorta: iso => { const p = String(iso).split('-').map(Number); return p[2] + ' ' + DS.MES3[p[1] - 1]; },
+  mesLargo: ciclo => { const p = String(ciclo).split('-'); return new Date(p[0], p[1] - 1).toLocaleDateString('es-CO', { month: 'long' }); },
+  capital: s => s.charAt(0).toUpperCase() + s.slice(1),
+  pct: (x, dec) => x.toFixed(dec == null ? 1 : dec).replace('.', ',') + ' %',
+  iniciales: n => String(n || '').trim().split(/\s+/).slice(0, 2).map(p => p.charAt(0)).join('').toUpperCase(),
+  // Umbrales del cupo (50 % / 80 %). El estado va con icono y texto, nunca solo color.
+  nivelUso: (p, sobrecupo) =>
+    sobrecupo ? { k: 'crit', icon: 'alert', label: 'Sobrecupo' }
+    : p >= 80 ? { k: 'crit', icon: 'alert', label: 'Uso alto' }
+    : p >= 50 ? { k: 'warn', icon: 'clock', label: 'Uso moderado' }
+    : { k: 'good', icon: 'check-circle', label: 'Uso saludable' },
+  // Tooltip CSS: valor primero, nombre después. Los de los extremos se anclan al borde.
+  tip: (valor, nombre, color, extra, borde) =>
+    e('span', { className: 'ds-tip' + (borde ? ' ' + borde : ''), 'aria-hidden': 'true' },
+      e('span', { className: 'tv' }, valor),
+      e('span', { className: 'tl' }, e('i', { style: { background: color } }), nombre),
+      extra && e('span', { className: 'ts' }, extra)),
+  borde: (i, n) => i === 0 ? 'start' : i === n - 1 ? 'end' : null,
+  segmento: (p, i, n, extra) => e('div', {
+      key: p.nombre, className: 'ds-seg' + (p.track ? ' track' : ''), tabIndex: 0,
+      style: Object.assign({ flex: p.valor + ' 1 0px' }, p.track ? {} : { background: p.color }),
+      'aria-label': p.nombre + ': ' + p.texto + ' (' + extra + ')'
+    }, DS.tip(p.texto, p.nombre, p.color, extra, DS.borde(i, n))),
+};
+
 function bimonCard(opts) {
   // opts: { variant, title, copValue, usdValue, hasUsd, copExtra, usdExtra, footer, footerSub }
   // variant -> 'success' | 'danger' | 'warning' | 'accent' | 'purple'
@@ -132,11 +111,11 @@ function CicloPicker({ value, onChange }) {
     const d = new Date(y, m - 1 + delta);
     onChange(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'));
   }
-  const label = value ? new Date(value + '-15').toLocaleDateString('es-CO', { month: 'long', year: 'numeric' }) : '';
-  return e('div', { style: { display: 'flex', alignItems: 'center', gap: 2, background: 'var(--bg-tertiary)', borderRadius: 20, padding: '3px 6px', border: '1px solid var(--border)' } },
-    e('button', { type: 'button', onClick: () => shift(-1), style: { background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '2px 6px', fontSize: 16, lineHeight: 1, borderRadius: 12 } }, '\u2039'),
-    e('span', { style: { fontSize: 13, fontWeight: 600, color: 'var(--accent)', minWidth: 130, textAlign: 'center', textTransform: 'capitalize', userSelect: 'none' } }, label),
-    e('button', { type: 'button', onClick: () => shift(1), style: { background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '2px 6px', fontSize: 16, lineHeight: 1, borderRadius: 12 } }, '\u203a')
+  const label = value ? DS.capital(DS.mesLargo(value)) + ' ' + value.slice(0, 4) : '';
+  return e('div', { className: 'res-ciclo', role: 'group', 'aria-label': 'Ciclo' },
+    e('button', { type: 'button', title: 'Ciclo anterior', 'aria-label': 'Ciclo anterior', onClick: () => shift(-1) }, e(Ico, { name: 'chevron-left', size: 16 })),
+    e('span', null, label),
+    e('button', { type: 'button', title: 'Ciclo siguiente', 'aria-label': 'Ciclo siguiente', onClick: () => shift(1) }, e(Ico, { name: 'chevron-right', size: 16 }))
   );
 }
 
