@@ -19,6 +19,7 @@ const CHANGELOG = {
     'LAS COMPRAS DE TUS ÚLTIMOS SEIS CICLOS, en barras pequeñas debajo de "Compras del ciclo", para comparar el mes en curso con los anteriores. Pasa el mouse por una barra para ver su monto.',
     'LOS INTERESES DEL MES SUMAN EXACTO. La tarjeta de intereses muestra también el de la última cuota de los planes que ya terminaron: entraba en el total, pero no se veía en el detalle.',
     'CADA TARJETA MUESTRA CUÁNTO DE SU CUPO USAS, su disponible y su próximo corte, y su deuda es la misma que ves al abrirla (con los saldos a favor ya descontados).',
+    'LA BARRA LATERAL MUESTRA LA MISMA DEUDA QUE LA TARJETA. Antes, junto al nombre de cada tarjeta aparecía la deuda sin descontar los saldos a favor, así que podía quedar por encima de la que ves al abrirla. Ahora las dos cifras son iguales.',
     'EL TEMA SE CAMBIA CON UN INTERRUPTOR CLARO / OSCURO arriba a la derecha, y la fecha de hoy aparece bajo el título de cada pantalla.',
     'LA LETRA NUEVA VIENE DENTRO DE LA APLICACIÓN: no se descarga de internet.',
   ],

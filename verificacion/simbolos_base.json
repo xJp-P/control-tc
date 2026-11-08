@@ -234,7 +234,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 875,
+      "lineas": 876,
       "pieza": "js/changelog.js"
     },
     {

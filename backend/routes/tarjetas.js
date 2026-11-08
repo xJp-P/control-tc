@@ -6,6 +6,7 @@ const { hoyLocal } = require('../helpers/dates');
 const { nuOptsDif, avanceOpts, clearBancoCache } = require('../helpers/banco');
 const { scrapeTasas } = require('../helpers/scraper');
 const { getCortesCustomMap, cicloConCorte } = require('../helpers/cortes');
+const { creditosDeTarjeta } = require('../helpers/creditoReverso');
 
 module.exports = function(db, { logAction }) {
   const router = Router();
@@ -27,15 +28,25 @@ module.exports = function(db, { logAction }) {
         deudaAvances += amort.resumen.saldoActual;
       });
 
+      // La deuda de este listado es la que pinta la barra lateral, y DEBE ser la misma deuda neta
+      // que la tarjeta muestra en el Dashboard y al abrirla (GET /api/dashboard?tarjeta_id). Hasta
+      // v7.0.0 diferia en tres reglas, que aqui se igualan a las de dashboard.js:
+      //   1. el saldo de una diferida SOLO-USD (compra con valor_usd y sin valor_cop) no suma en COP:
+      //      alla va a la deuda USD;
+      //   2. el extracto impago es el de corte YA PASADO (< hoy), no el que corta hoy;
+      //   3. se restan los creditos de reverso (saldos a favor) de la tarjeta.
+      // Con la Visa real la barra lateral quedaba por encima de su tarjeta en el monto de sus creditos.
       const diferidasActivas = db.prepare("SELECT * FROM diferidas WHERE tarjeta_id=? AND estado='activo'").all(t.id);
       let deudaDiferidas = 0;
       diferidasActivas.forEach(d => {
         const abonosDif = db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id);
         const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonosDif, nuOptsDif(db, d));
-        deudaDiferidas += amort.resumen.saldoActual;
+        const compraVinc = db.prepare('SELECT valor_usd, valor_cop FROM compras WHERE diferida_id=? LIMIT 1').get(d.id);
+        const esDifUsd = !!(compraVinc && compraVinc.valor_usd > 0 && !(compraVinc.valor_cop > 0));
+        if (!esDifUsd) deudaDiferidas += amort.resumen.saldoActual;
       });
 
-      const extractosImpagos = db.prepare("SELECT ciclo FROM extractos WHERE tarjeta_id=? AND estado='pendiente' AND fecha_corte <= ?").all(t.id, hoy);
+      const extractosImpagos = db.prepare("SELECT ciclo FROM extractos WHERE tarjeta_id=? AND estado='pendiente' AND fecha_corte < ?").all(t.id, hoy);
       extractosImpagos.forEach(ext => {
         avancesActivos.forEach(av => {
           const ab = db.prepare('SELECT * FROM abonos_avance WHERE avance_id=? ORDER BY fecha').all(av.id);
@@ -53,7 +64,7 @@ module.exports = function(db, { logAction }) {
 
       const todasComprasPend = db.prepare("SELECT COALESCE(SUM(valor_cop - COALESCE(monto_abonado,0)),0) as total FROM compras WHERE tarjeta_id=? AND estado NOT IN ('pagado','diferida')").get(t.id);
       const extPagadoParcial = db.prepare("SELECT COALESCE(SUM(monto_pagado),0) as total FROM extractos WHERE tarjeta_id=? AND estado='pendiente' AND monto_pagado > 0").get(t.id);
-      const deudaTotal = todasComprasPend.total + deudaAvances + deudaDiferidas - (extPagadoParcial.total || 0);
+      const deudaTotal = todasComprasPend.total + deudaAvances + deudaDiferidas - (extPagadoParcial.total || 0) - creditosDeTarjeta(db, t.id);
 
       return {
         ...t,

@@ -2766,6 +2766,10 @@ const F14 = {
 //   C  RENDER con un fixture SINTETICO que fuerza lo que los datos reales pueden no tener hoy: los
 //      umbrales del cupo, el sobrecupo, el orden de los pagos (vencido primero), la fila de la cola
 //      de intereses, una tarjeta cuyo listado difiere de su dashboard (saldo a favor) y los clics.
+//   D  la BARRA LATERAL (deuda de /api/tarjetas) dice exactamente la deuda neta de cada tarjeta
+//      (/api/dashboard?tarjeta_id), activas e inactivas. Decision del director del 8-nov: hasta
+//      v7.0.0 el listado no restaba los saldos a favor ni apartaba las diferidas solo-USD. Se
+//      siembran las dos cosas para que el aserto no dependa de que el usuario las tenga.
 // OJO con el reloj: congelarReloj solo parchea el backend del arbol REAL. En el arbol mutado del
 // control negativo el backend corre con la fecha de hoy, asi que el ciclo vigente y el ciclo
 // sembrado se derivan del `dates` del arbol que se mide. Fijarlos a mano hacia que el negativo
@@ -2818,15 +2822,25 @@ const F15 = {
         ins.run(tjAct, f, 'F15 ANULADA', 50000, 'pagado', F15_CICLO_SEMBRADO, 1);     // no suma
         ins.run(tjAct, f, 'F15 DIFERIDA', 70000, 'diferida', F15_CICLO_SEMBRADO, 0);  // no suma
         ins.run(tjInact, f, 'F15 INACTIVA', 9999, 'pagado', F15_CICLO_SEMBRADO, 0);   // no suma
+        // Para D: un saldo a favor y una diferida SOLO-USD en la tarjeta sembrada. Son las dos reglas en
+        // que la deuda del listado (barra lateral) se separaba de la de la tarjeta; sembrarlas hace el
+        // aserto independiente de que los datos del usuario las tengan.
+        db.prepare("INSERT INTO creditos_reverso (tarjeta_id, monto, fecha, ciclo_origen, ciclo_destino, estado, descripcion) VALUES (?,?,?,?,?, 'activo', 'F15 CREDITO')")
+          .run(tjAct, 4321, f, F15_CICLO_SEMBRADO, F15_CICLO_SEMBRADO);
+        const difUsd = db.prepare("INSERT INTO diferidas (tarjeta_id, etiqueta, monto, tasa_mv, num_cuotas, fecha_compra, fecha_primer_corte, estado) VALUES (?, 'F15 USD', 50, 0.02, 6, ?, ?, 'activo')")
+          .run(tjAct, f, f15CicloAnterior(vigente) + '-30').lastInsertRowid;
+        db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, valor_usd, estado, ciclo, diferida_id) VALUES (?, ?, 'F15 USD', 0, 50, 'diferida', ?, ?)")
+          .run(tjAct, f, F15_CICLO_SEMBRADO, difUsd);
         const despues = await pedir(port, 'GET', '/api/dashboard');
         const porTarjeta = await pedir(port, 'GET', '/api/dashboard?tarjeta_id=' + tjAct);
-        // Para B: las respuestas que la app pediria al abrir el Dashboard, ya con la siembra.
+        // Para B: las respuestas que la app pediria al abrir el Dashboard, ya con la siembra. Para D,
+        // el dashboard de TODAS las tarjetas (la barra lateral tambien lista las inactivas).
         const tarjetas = await pedir(port, 'GET', '/api/tarjetas');
+        const dashTodas = {};
+        for (const t of (tarjetas.j || [])) dashTodas[t.id] = (await pedir(port, 'GET', '/api/dashboard?tarjeta_id=' + t.id)).j;
         const cardDash = {};
-        for (const t of (tarjetas.j || []).filter(t => t.estado === 'activa')) {
-          cardDash[t.id] = (await pedir(port, 'GET', '/api/dashboard?tarjeta_id=' + t.id)).j;
-        }
-        return { antes: antes.j, despues: despues.j, porTarjeta: porTarjeta.j, tarjetas: tarjetas.j, cardDash };
+        for (const t of (tarjetas.j || []).filter(t => t.estado === 'activa')) cardDash[t.id] = dashTodas[t.id];
+        return { antes: antes.j, despues: despues.j, porTarjeta: porTarjeta.j, tarjetas: tarjetas.j, cardDash, dashTodas, tjAct };
       });
     } catch (e) { return resultado(false, {}, ['FALLO montando el backend: ' + e.message]); }
 
@@ -2846,6 +2860,18 @@ const F15 = {
       if (delta !== 124457) notas.push('FALLO [A]: sembrar en ' + F15_CICLO_SEMBRADO + ' una compra pagada (123457), una pendiente (1000), una anulada (50000), una diferida (70000) y una de tarjeta inactiva (9999) movio la barra ' + delta + '; esperado 124457 (solo las dos a una cuota de tarjeta activa)');
     }
     if (real.porTarjeta && 'comprasPorCiclo' in real.porTarjeta) notas.push('FALLO [A]: la vista POR TARJETA tambien trae comprasPorCiclo -> cambia una respuesta que el rediseno no debia tocar');
+
+    // ── D: la barra lateral dice la MISMA deuda neta que la tarjeta (decision del director, 8-nov) ──
+    let distintas = 0;
+    for (const t of (real.tarjetas || [])) {
+      const d = real.dashTodas[t.id];
+      if (!d || t.deudaTotal !== d.deudaTotal) {
+        distintas++;
+        notas.push('FALLO [D]: la barra lateral de ' + (t.id === real.tjAct ? 'la tarjeta sembrada (saldo a favor 4321 + diferida solo-USD de 50)' : 'la tarjeta ' + t.id) +
+          ' dice ' + t.deudaTotal + ' y la tarjeta ' + (d && d.deudaTotal) + ' -> el listado no descuenta lo mismo que el dashboard de la tarjeta');
+      }
+    }
+    cifras.barraLateral = (real.tarjetas || []).length - distintas + '/' + (real.tarjetas || []).length;
 
     // ── B: RENDER con las respuestas reales ──
     try {
