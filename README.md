@@ -111,7 +111,8 @@ Ruta por defecto: `%APPDATA%\CreditCardManager\data.db` (Windows). La ubicación
 ├── public/
 │   ├── index.html       # Cabecera, estilos (paleta v7) y orden de carga de los scripts
 │   ├── js/              # La UI en React 18 UMD: scripts clásicos, sin build step
-│   └── fonts/           # Tipografía Inter (licencia OFL), incluida para no depender de internet
+│   ├── fonts/           # Tipografía Inter (licencia OFL), incluida para no depender de internet
+│   └── vendor/          # React 18.3.1 y ReactDOM (licencia MIT), incluidos para arrancar sin internet
 ├── build/
 │   ├── icon.ico         # Icono Windows
 │   └── icon.png         # Icono general (Mac y otros)
@@ -145,7 +146,7 @@ npm run server     # Solo el backend Express (para depurar sin Electron)
 | Escritorio     | Electron 33                                                       |
 | Backend        | Express 4 (local en `127.0.0.1:3500`)                            |
 | Base de datos  | SQLite via `better-sqlite3`                                       |
-| Frontend       | React 18 UMD (sin build step: `public/index.html` + `public/js/`) |
+| Frontend       | React 18.3.1 UMD, incluido en `public/vendor/` (sin build step: `public/index.html` + `public/js/`) |
 | Tipografía     | Inter variable (OFL 1.1), local en `public/fonts/`                |
 | Lectura de PDF | pdfjs-dist (extracción de texto, soporta contraseña; sin OCR)     |
 | Asistente IA   | OpenAI · Anthropic · Google Gemini · DeepSeek (fetch nativo, sin SDKs) + modo Demo |

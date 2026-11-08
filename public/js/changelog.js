@@ -25,7 +25,7 @@ const CHANGELOG = {
     '"ME DEBEN" EN UNA SOLA TABLA. Una fila por persona con lo que te debe en este corte y lo que te debe en total, en vez de dos tarjetas separadas.',
     'EL SELECTOR DE MES SUBIÓ JUNTO A "DATOS DEL CORTE". Sigue siendo uno solo: cambia esos datos y también las compras, diferidas y avances de abajo.',
     'LA FECHA LÍMITE DICE SU ESTADO EN PALABRAS: vence en cuántos días, vence hoy, venció, o extracto pagado.',
-    'LA LETRA NUEVA VIENE DENTRO DE LA APLICACIÓN: no se descarga de internet.',
+    'LA APLICACIÓN YA ABRE SIN INTERNET. Lo que necesitaba descargar al abrirse ahora viene incluido, y la letra nueva también. Si no hay conexión, al iniciar te preguntará si quieres continuar sin buscar actualizaciones.',
   ],
   '6.8.0': [
     'EL ASISTENTE DETECTA LAS COMPRAS QUE EL BANCO COBRA AL 0%. El extracto imprime la tasa de cada compra: 0% es una compra nacional y una tasa mayor es internacional. Si la aplicacion la tiene clasificada distinto, el asistente lo avisa con el interes que sobra o que falta y te ofrece corregirla con un clic ("Marcar como nacional" o "Marcar como internacional"), en todas sus partes si la compra esta dividida.',

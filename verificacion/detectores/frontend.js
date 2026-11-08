@@ -58,6 +58,7 @@ function piezasEnOrden(raiz) {
   const publico = path.join(raiz, 'public');
   for (const t of info.tags) {
     if (t.src && /^https?:\/\//i.test(t.src)) continue;      // CDN: no es codigo nuestro
+    if (t.src && /^vendor\//i.test(t.src)) continue;          // terceros incluidos en la app: tampoco (los vigila F17)
     if (t.src) {
       const p = path.join(publico, t.src.replace(/^\//, ''));
       // Un <script src> declarado pero inexistente es un FALLO, jamas un "no habia nada que mirar".
@@ -3138,7 +3139,70 @@ const F16 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16];
+// ─── F17: la app arranca SIN internet (nov-2026) ─────────────────────────────
+//
+// POR QUE EXISTE: React se cargaba de unpkg.com con la version sin fijar (react@18): sin red la
+// ventana quedaba en blanco, y cualquier 18.x publicada afuera cambiaba la app sin que nadie la
+// entregara. Volver a poner una URL externa es de una linea y ningun otro detector lo veria (F1 se
+// salta las URLs a proposito, y en la suite React siempre es un doble). Por eso F17 mira lo que la
+// pagina pide al abrirse y EJECUTA los archivos incluidos, para saber que son el React que dicen.
+const F17_VERSION_REACT = '18.3.1';
+const F17_ORDEN = ['vendor/react.production.min.js', 'vendor/react-dom.production.min.js', 'js/core.js'];
+const F17 = {
+  id: 'F17',
+  nombre: 'La app arranca sin internet (React y fuente incluidos)',
+  medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const html = leer(INDEX(raiz));
+    const externos = [];
+    const re = /<(?:script|link|img|iframe)\b[^>]*?\b(?:src|href)\s*=\s*["'](https?:)?\/\/[^"']+["']/gi;
+    let m;
+    while ((m = re.exec(html)) !== null) externos.push(m[0].slice(0, 110));
+    (html.match(/@import\s+[^;]*https?:|url\(\s*["']?https?:/gi) || []).forEach(x => externos.push(x.slice(0, 110)));
+    cifras.recursosExternos = externos.length;
+    if (externos.length) notas.push('FALLO: la pagina pide recursos a internet al abrirse: ' + externos.join(' | '));
+
+    const { tags } = analizarIndexHtml(INDEX(raiz));
+    const srcs = tags.filter(t => t.src).map(t => t.src);
+    const pos = F17_ORDEN.map(x => srcs.indexOf(x));
+    if (pos.some(x => x === -1)) notas.push('FALLO: index.html no carga ' + F17_ORDEN.filter((x, i) => pos[i] === -1).join(', '));
+    else if (!(pos[0] < pos[1] && pos[1] < pos[2])) notas.push('FALLO: orden de carga roto; tiene que ser ' + F17_ORDEN.join(' -> ') + ' (hallado: ' + srcs.slice(0, 3).join(', ') + ')');
+
+    // Se EJECUTAN: que el archivo exista no dice que sea React, ni cual.
+    try {
+      const sandbox = {};
+      sandbox.globalThis = sandbox; sandbox.self = sandbox;
+      const ctx = vm.createContext(sandbox);
+      vm.runInContext(leer(path.join(raiz, 'public', 'vendor', 'react.production.min.js')), ctx);
+      vm.runInContext(leer(path.join(raiz, 'public', 'vendor', 'react-dom.production.min.js')), ctx);
+      cifras.react = sandbox.React && sandbox.React.version;
+      cifras.reactDom = sandbox.ReactDOM && sandbox.ReactDOM.version;
+      if (cifras.react !== F17_VERSION_REACT) notas.push('FALLO: el React incluido es ' + cifras.react + '; se esperaba ' + F17_VERSION_REACT);
+      // ReactDOM 18.3.1 reporta "18.3.1-next-...": lo que se fija es que sea de la 18.3.1.
+      if (String(cifras.reactDom).indexOf(F17_VERSION_REACT) !== 0) notas.push('FALLO: el ReactDOM incluido es ' + cifras.reactDom + '; se esperaba ' + F17_VERSION_REACT);
+      if (!sandbox.ReactDOM || typeof sandbox.ReactDOM.createRoot !== 'function') notas.push('FALLO: el ReactDOM incluido no expone createRoot, que es lo que usa el bootstrap');
+    } catch (e) { notas.push('FALLO: los archivos de React no se pueden ejecutar: ' + e.message); }
+
+    // La fuente local que declara el CSS tiene que existir.
+    const fuentes = (html.match(/url\(fonts\/[^)]+\)/g) || []).map(x => x.slice(4, -1));
+    cifras.fuentes = fuentes.length;
+    if (!fuentes.length) notas.push('FALLO: el CSS ya no declara la fuente local');
+    fuentes.forEach(f => { if (!fs.existsSync(path.join(raiz, 'public', f))) notas.push('FALLO: falta la fuente ' + f); });
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'React vuelve a cargarse de unpkg.com (sin internet la ventana queda en blanco)',
+  mutar(raiz) {
+    const p = INDEX(raiz);
+    const src = leer(p);
+    const aguja = '<script src="vendor/react.production.min.js"></script>';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro la etiqueta local de React en index.html');
+    fs.writeFileSync(p, src.replace(aguja, '<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>'), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;
