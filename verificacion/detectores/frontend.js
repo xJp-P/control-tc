@@ -845,13 +845,14 @@ function dibujarCardResumen(raiz, over) {
   semilla[0] = fixtureDataF8(over && over.data);
   semilla[1] = COMPRAS_F8;
   semilla[6] = DIFERIDAS_F8;
-  const c = montarConEstado(raiz, semilla);
-  const arbol = c.CardResumen({ tarjeta: TARJETA_F8, onDataChange: () => {} });
+  if (over && over.ciclo) semilla[4] = over.ciclo;
+  const c = montarConEstado(raiz, semilla, over && over.fetch ? { fetch: over.fetch } : undefined);
+  const arbol = c.CardResumen({ tarjeta: Object.assign({}, TARJETA_F8, over && over.tarjeta), onDataChange: () => {} });
   // Las ranuras se siembran por posicion, asi que hay que COMPROBAR que se sembro donde se cree:
   // los tipos iniciales de las tres (null, [], []) y, sobre todo, que el contenido llego al dibujo.
   const orden = c.__hooks || [];
   const ranuras = { data: orden[0] === null, compras: Array.isArray(orden[1]), diferidas: Array.isArray(orden[6]) };
-  return { arbol, ranuras };
+  return { arbol, ranuras, ctx: c };
 }
 
 // ─── F8: RENDER real de la vista principal (tabla de Compras/Diferidas + cards) ──
@@ -894,15 +895,16 @@ const F8 = {
     if (t1.indexOf('COMPRA TERCERO F8') === -1) notas.push('FALLO: la compra de tercero no aparece en la tabla');
 
     // Cards de arriba: deuda, cupo y bolsillo con cifras puestas a proposito.
-    if (t1.indexOf('$10.000.000') === -1) notas.push('FALLO: la card de deuda no muestra la deuda total sembrada ($10.000.000)');
-    if (t1.indexOf('25.0') === -1) notas.push('FALLO: el cupo usado no sale al 25.0% (10M sobre un cupo de 40M)');
+    const figuraF8 = nodosConClase(r1.arbol, 'dash-hero-figure')[0];
+    if (!figuraF8 || (figuraF8.hijos || []).indexOf('10.000.000') === -1) notas.push('FALLO: el panel de deuda no muestra la deuda total sembrada ($10.000.000)');
+    if (t1.indexOf('25,0 % del cupo') === -1) notas.push('FALLO: el cupo usado no sale al 25,0 % (10M sobre un cupo de 40M)');
     if (t1.indexOf('$30.000.000') === -1) notas.push('FALLO: no aparece el cupo disponible ($30.000.000 = 40M - 10M)');
     // La card muestra el BRUTO apartado en grande; el neto saturado baja al detalle, junto a los
     // abonos que lo explican. Si se vuelve a poner el neto arriba, con este escenario la card
     // marcaria $0 -que es el defecto que el usuario reporto- y estos tres asertos lo dicen.
     if (t1.indexOf('$534.078') === -1) notas.push('FALLO: la card "Saldo en Bolsillo" no muestra el BRUTO apartado ($534.078) como valor principal');
-    if (t1.indexOf('Neto Restante') === -1) notas.push('FALLO: la card no desglosa el "Neto Restante" (el saturado) -> se pierde la lectura de cuanto queda tras los abonos');
-    if (t1.indexOf('Abonos Realizados') === -1) notas.push('FALLO: la card no muestra los abonos, que son los que explican por que el neto es menor que lo apartado');
+    if (t1.indexOf('Queda apartado') === -1) notas.push('FALLO: el panel no desglosa "Queda apartado" (el neto saturado) -> se pierde la lectura de cuanto queda tras los abonos');
+    if (t1.indexOf('Abonado al extracto') === -1) notas.push('FALLO: el panel no muestra los abonos, que son los que explican por que el neto es menor que lo apartado');
 
     // Badges de bolsillo: los personales se pueden pulsar, el de un tercero NO (se gestiona en Terceros).
     const badges = [];
@@ -974,7 +976,7 @@ const F8 = {
     try {
       const r2b = dibujarCardResumen(raiz, { data: { saldoBolsilloBruto: 0, saldoBolsillo: 0, saldoBolsilloAbonado: 1400000 } });
       const t2b = textoDe(r2b.arbol);
-      if (t2b.indexOf('Neto Restante') !== -1 || t2b.indexOf('Abonos Realizados') !== -1) {
+      if (t2b.indexOf('Queda apartado') !== -1 || t2b.indexOf('Abonado al extracto') !== -1) {
         notas.push('FALLO: con el bolsillo en 0 la card sigue desglosando abonos/neto -> desglose vacio sobre un principal de $0');
       }
     } catch (e) {
@@ -3008,7 +3010,135 @@ const F15 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15];
+// ─── F16: el panel superior de Resumen v7 (nov-2026) ────────────────────────
+//
+// POR QUE EXISTE: el rediseno FUNDIO cards (deuda + cupo; corte + fecha + tasas; los dos "Me deben") y
+// movio el selector de ciclo. Fundir es donde se pierden cosas sin que nada falle: una persona que
+// solo debe en este corte y no aparece, un extracto ya PAGADO anunciado como "Vencio hace N dias",
+// una fila que deja de sumar. F8 sigue vigilando que el panel se dibuje con sus cifras basicas; F16
+// mide lo que la fusion pudo romper, con escenarios sembrados (no dependen de los datos del usuario).
+const F16_PANEL_DEUDA = 'dash-hero';
+function textoPanel(arbol, titulo) {
+  const n = nodosConClase(arbol, 'ds-panel').find(p => { const t = nodosConClase(p, 'ds-panel-title')[0]; return t && textoPlano(t) === titulo; });
+  return n ? textoPlano(n) : null;
+}
+function panelPorTitulo(arbol, titulo) {
+  return nodosConClase(arbol, 'ds-panel').find(p => { const t = nodosConClase(p, 'ds-panel-title')[0]; return t && textoPlano(t) === titulo; }) || null;
+}
+const F16 = {
+  id: 'F16',
+  nombre: 'Resumen v7: lo que la fusion de cards pudo perder',
+  medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const dib = (data, tarjeta) => dibujarCardResumen(raiz, { data, tarjeta });
+
+    try {
+      // A. "Me deben": una fila por persona de CUALQUIERA de las dos listas.
+      const r = dib({
+        meDeben: { total: 450000, totalUsd: 0, detalle: [{ nombre: 'F16 Ana', color: '#111111', total: 300000 }, { nombre: 'F16 Beto', color: '#222222', total: 100000 }, { nombre: 'F16 Cami', color: '#333333', total: 50000 }] },
+        meDebenCorte: { total: 127000, totalUsd: 0, detalle: [{ nombre: 'F16 Ana', color: '#111111', total: 120000 }, { nombre: 'F16 Dora', color: '#444444', total: 7000 }] },
+      });
+      const filas = nodosConClase(r.arbol, 'res-tabla-fila').filter(n => (n.props.className || '').indexOf('cab') === -1).map(textoPlano);
+      cifras.filasMeDeben = filas.length;
+      if (filas.length !== 4) F('[A]: la tabla "Me deben" tiene ' + filas.length + ' filas; esperadas 4 (3 del total + 1 que solo debe en este corte): ' + filas.join(' | '));
+      const fila = (n) => filas.find(f => f.indexOf(n) !== -1) || '';
+      if (fila('F16 Ana').indexOf('$120.000') === -1 || fila('F16 Ana').indexOf('$300.000') === -1) F('[A]: la fila de quien debe en las dos listas no trae sus dos montos: ' + fila('F16 Ana'));
+      if (fila('F16 Beto').indexOf('—') === -1 || fila('F16 Beto').indexOf('$100.000') === -1) F('[A]: quien no debe en este corte debe mostrar "—" y su total: ' + fila('F16 Beto'));
+      if (fila('F16 Dora').indexOf('$7.000') === -1 || fila('F16 Dora').indexOf('—') === -1) F('[A]: quien SOLO debe en este corte desaparecio o perdio su monto: ' + fila('F16 Dora'));
+      // Cada monto en SU columna: que existan no basta, cruzar "Este corte" y "Total" los deja todos presentes.
+      const celdas = (n) => { const f = nodosConClase(r.arbol, 'res-tabla-fila').find(x => textoPlano(x).indexOf(n) !== -1); const out = []; recorrerArbol(f, x => { if (x.props && x.props.role === 'cell') out.push(textoPlano(x)); }); return out; };
+      const cA = celdas('F16 Ana'), cD = celdas('F16 Dora');
+      if (cA[1] !== '$120.000' || cA[2] !== '$300.000') F('[A]: las columnas Este corte / Total estan cruzadas: ' + cA.join(' | '));
+      if (cD[1] !== '$7.000' || cD[2] !== '—') F('[A]: quien solo debe en este corte debe tener su monto en "Este corte" y "—" en "Total": ' + cD.join(' | '));
+      const tMD = textoPanel(r.arbol, 'Me deben') || '';
+      if (tMD.indexOf('$127.000') === -1 || tMD.indexOf('$450.000') === -1) F('[A]: faltan las dos cifras grandes de "Me deben": ' + tMD.slice(0, 120));
+
+      // B. Pago minimo: sus tres estados.
+      const pend = textoPanel(dib({ pagoMinimo: 3000000, pagoMinimoBruto: 3000000, montoPagadoExtracto: 0, comprasCiclo: 1000000, cuotasCorte: 2000000 }).arbol, 'Pago mínimo') || '';
+      if (pend.indexOf('Sin abonos') === -1 || pend.indexOf('Compras del ciclo') === -1 || pend.indexOf('$2.000.000') === -1) F('[B/pendiente]: ' + pend.slice(0, 140));
+      const parc = dib({ pagoMinimo: 2500000, pagoMinimoBruto: 3000000, montoPagadoExtracto: 500000 });
+      const tParc = textoPanel(parc.arbol, 'Pago mínimo') || '';
+      if (tParc.indexOf('$2.500.000') === -1 || tParc.indexOf('Abonado $500.000') === -1 || tParc.indexOf('de $3.000.000') === -1) F('[B/parcial]: debe mostrar lo que falta y "Abonado X de Y": ' + tParc.slice(0, 140));
+      const pag = dib({ pagoMinimoBruto: 3000000, montoPagadoExtracto: 3000000, extractoCiclo: { estado: 'pagado', pago_minimo: 3000000, monto_pagado: 3000000, fecha_pagado: '2026-09-15' }, fechaPago: { fecha: '2026-09-02', diasFaltan: -6, esManual: false } });
+      const tPag = textoPanel(pag.arbol, 'Pago mínimo') || '';
+      if (tPag.indexOf('Pagado el 15 sep') === -1 || tPag.indexOf('$3.000.000') === -1) F('[B/pagado]: ' + tPag.slice(0, 140));
+
+      // C. Fecha limite: un extracto PAGADO no "vencio", aunque su fecha ya haya pasado.
+      const tFPag = textoPanel(pag.arbol, 'Fechas y tasas') || '';
+      if (tFPag.indexOf('Venció') !== -1 || tFPag.indexOf('Extracto pagado') === -1) F('[C]: un ciclo ya pagado se anuncia como vencido: ' + tFPag.slice(0, 120));
+      const est = (diasFaltan, esManual) => textoPanel(dib({ fechaPago: { fecha: '2026-09-15', diasFaltan, esManual: !!esManual } }).arbol, 'Fechas y tasas') || '';
+      if (est(-6).indexOf('Venció hace 6 días') === -1) F('[C]: sin pagar y con la fecha pasada debe decir "Venció hace 6 días"');
+      if (est(3).indexOf('Vence en 3 días') === -1) F('[C]: a 3 dias debe decir "Vence en 3 días"');
+      if (est(0).indexOf('Vence hoy') === -1) F('[C]: el dia limite debe decir "Vence hoy"');
+      if (est(20, true).indexOf('Manual') === -1) F('[C]: una fecha manual perdio su etiqueta');
+      const lapiz = buscarNodo(panelPorTitulo(r.arbol, 'Fechas y tasas'), n => n.type === 'button' && n.props && /Editar la fecha/.test(String(n.props.title || '')));
+      if (!lapiz || typeof lapiz.props.onClick !== 'function') F('[C]: desaparecio el boton para editar la fecha de pago');
+
+      // D. Intereses: las filas suman el total, con la cola.
+      const ri = dib({ interesesMes: 1234.56, interesesMesDiferidas: 1000, interesesMesAvances: 200, interesesComprasIntl: 0, interesesMesCuotasFinales: 34.56 });
+      const pInt = panelPorTitulo(ri.arbol, 'Intereses del mes');
+      const vals = nodosConClase(pInt, 'ds-row').map(n => decimalDe(textoPlano(nodosConClase(n, 'v')[0])));
+      const sumaI = Math.round(vals.reduce((s, x) => s + (x || 0), 0) * 100) / 100;
+      if (sumaI !== 1234.56) F('[D]: las filas de intereses suman ' + sumaI + ' y el total es 1234.56');
+
+      // E. La leyenda reparte la deuda; sobrecupo y tarjeta sin cupo.
+      const re = dib({ deudaTotal: 10000000, deudaTotalEnCop: 10000000, deudaAvances: 1000000, deudaDiferidas: 4000000 });
+      const leg = nodosConClase(nodosConClase(re.arbol, 'dash-legend')[0], 'val').map(n => numeroDe(textoPlano(n)));
+      if (leg.slice(0, 3).reduce((s, x) => s + x, 0) !== 10000000) F('[E]: compras + diferidas + avances no reparten la deuda: ' + leg.join(','));
+      const sc = textoPlano(nodosConClase(dib({ deudaTotal: 45000000, deudaTotalEnCop: 45000000 }).arbol, F16_PANEL_DEUDA)[0]);
+      if (sc.indexOf('$5.000.000') === -1 || sc.indexOf('112,5 % del cupo · Sobrecupo') === -1) F('[E]: el sobrecupo debe decir el exceso en positivo y el porcentaje real: ' + sc.slice(0, 140));
+      const sinCupo = textoPlano(nodosConClase(dibujarCardResumen(raiz, { tarjeta: { cupo_total: 0 } }).arbol, F16_PANEL_DEUDA)[0]);
+      if (sinCupo.indexOf('Sin configurar') === -1 || sinCupo.indexOf('% del cupo') !== -1) F('[E]: una tarjeta sin cupo no puede anunciar un % del cupo: ' + sinCupo.slice(0, 140));
+
+      // F. Tarjeta dual: los dolares no se pierden al fundir.
+      const rd = dib({ dualExtracto: true, deudaTotal: 4000000, deudaTotalEnCop: 4400000, deudaUsd: 100, trmUsdCop: 4000, comprasTotalPendientesUsd: 60, deudaDiferidasUsd: 40, pagoMinimoUsd: 30, minimoUsd: 30, interesesMesUsd: 2, interesesComprasUsd: 2 });
+      const tHero = textoPlano(nodosConClase(rd.arbol, F16_PANEL_DEUDA)[0]);
+      ['USD $100.00', 'USD $60.00', 'USD $40.00', 'En dólares', '$400.000', 'TRM de referencia'].forEach(x => { if (tHero.indexOf(x) === -1) F('[F]: en una tarjeta dual el panel de deuda perdio "' + x + '"'); });
+      const tUsd = textoPanel(rd.arbol, 'Pago mínimo en dólares') || '';
+      if (tUsd.indexOf('USD $30.00') === -1) F('[F]: falta el pago minimo en dolares: ' + tUsd.slice(0, 120));
+      if (!panelPorTitulo(rd.arbol, 'Pago mínimo en pesos')) F('[F]: en una tarjeta dual el minimo debe decir que es en pesos');
+
+      // G. Un solo selector de ciclo, junto a "Datos del corte", y sigue gobernando las tablas.
+      const c = r.ctx;
+      const picks = [];
+      recorrerArbol(r.arbol, n => { if (n.type === c.CicloPicker) picks.push(n); });
+      cifras.selectores = picks.length;
+      if (picks.length !== 1) F('[G]: hay ' + picks.length + ' selectores de ciclo; debe haber exactamente uno');
+      else {
+        const cab = nodosConClase(r.arbol, 'res-section-head')[0];
+        if (!cab || !buscarNodo(cab, n => n === picks[0])) F('[G]: el selector de ciclo no esta junto a "Datos del corte"');
+        const ranura = c.__hooks.indexOf(TARJETA_F8.ciclo_sugerido);
+        if (picks[0].props.value !== TARJETA_F8.ciclo_sugerido) F('[G]: el selector no muestra el ciclo vigente de la vista');
+        c.__setState.length = 0;
+        picks[0].props.onChange('2026-05');
+        if (!c.__setState.some(x => x.ranura === ranura && x.valor === '2026-05')) F('[G]: cambiar el selector no actualiza el estado `ciclo` de la vista');
+        // El ciclo elegido tiene que llegar a las cuatro cargas: datos del corte y las tres tablas.
+        const urls = [];
+        const espia = (url) => { urls.push(String(url)); return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]), text: () => Promise.resolve('[]') }); };
+        const conCiclo = dibujarCardResumen(raiz, { ciclo: '2026-05', fetch: espia });
+        if (conCiclo.ctx.__hooks[4] !== TARJETA_F8.ciclo_sugerido) F('[G]: la ranura 4 ya no es `ciclo` -> el fixture sembraria otra variable');
+        conCiclo.ctx.__efectos.forEach(x => { try { x.fn(); } catch (e) { /* los efectos ajenos a la carga no importan aqui */ } });
+        cifras.cargasConCiclo = urls.filter(u => u.indexOf('ciclo=2026-05') !== -1).length;
+        ['/dashboard', '/compras', '/avances', '/diferidas'].forEach(ruta => {
+          if (!urls.some(u => u.indexOf(ruta) !== -1 && u.indexOf('ciclo=2026-05') !== -1)) F('[G]: la carga de ' + ruta + ' no usa el ciclo elegido en el selector');
+        });
+      }
+    } catch (e) { F('renderizando el panel superior: ' + e.message); }
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'la tabla "Me deben" deja fuera a quien solo debe en este corte (la fusion de las dos tarjetas pierde personas)',
+  mutar(raiz) {
+    const aguja = "(corte.detalle || []).forEach(d => { const x = fila(d); x.corte = d.total || 0; x.corteUsd = d.totalUsd || 0; });";
+    if (!mutarEnAlgunaPieza(raiz, aguja, "(corte.detalle || []).forEach(d => { const x = porNombre[d.nombre]; if (!x) return; x.corte = d.total || 0; x.corteUsd = d.totalUsd || 0; });")) {
+      throw new Error('no se encontro la fusion de "Me deben" en el panel de Resumen');
+    }
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;
