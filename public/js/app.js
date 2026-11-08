@@ -289,24 +289,27 @@ function App() {
     });
   }
 
-  const headerTitle = view === 'dashboard' ? e(Fragment, null, e(Ico, { name: 'bar-chart', size: 18, color: 'var(--accent)' }), ' Dashboard') :
-                      view === 'ia' ? e(Fragment, null, e(Ico, { name: 'sparkles', size: 18, color: 'var(--accent)', className: 'ai-glow' }), ' IA Asistente') :
-                      view === 'config' ? e(Fragment, null, e(Ico, { name: 'settings', size: 18, color: 'var(--accent)' }), ' Configuracion') :
-                      view === 'historial' ? e(Fragment, null, e(Ico, { name: 'activity', size: 18, color: 'var(--accent)' }), ' Historial') :
-                      view === 'calculadora' ? e(Fragment, null, e(Ico, { name: 'calculator', size: 18, color: 'var(--accent)' }), ' Calculadora') :
-                      view === 'card' ? '' : '';
+  // v7: titulo en texto plano (los iconos ya estan en la barra lateral) y, debajo, la fecha de hoy.
+  const headerTitle = view === 'dashboard' ? 'Dashboard' :
+                      view === 'ia' ? 'IA Asistente' :
+                      view === 'config' ? 'Configuracion' :
+                      view === 'historial' ? 'Historial' :
+                      view === 'calculadora' ? 'Calculadora' : '';
+  const hoyHeader = new Date(todayISO() + 'T00:00:00');
+  const fechaHeader = (s => s.charAt(0).toUpperCase() + s.slice(1))(hoyHeader.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))
+    + (view === 'dashboard' ? ' · ciclo de ' + hoyHeader.toLocaleDateString('es-CO', { month: 'long' }) : '');
 
   return e('div', { className: 'app-layout' },
     // Sidebar
     e('div', { className: 'sidebar' + (sidebarOpen ? '' : ' collapsed') },
       e('div', { className: 'sidebar-header' },
-        e(Ico, { name: 'credit-card', size: 20, color: 'var(--accent)' }),
-        e('div', { className: 'sidebar-logo' }, 'Gestor TC')
+        e('div', { className: 'brand-mark', 'aria-hidden': 'true' }, 'TC'),
+        e('div', { className: 'sidebar-logo' }, 'Control TC')
       ),
       e('div', { className: 'sidebar-nav' },
         // Dashboard
         e('div', { className: 'nav-item' + (view === 'dashboard' ? ' active' : ''), onClick: goToDashboard },
-          e(Ico, { name: 'home', size: 18, color: view === 'dashboard' ? 'var(--accent)' : 'var(--text-secondary)' }), 'Dashboard'
+          e(Ico, { name: 'home', size: 18 }), 'Dashboard'
         ),
 
         // Tarjetas section — solo activas
@@ -318,14 +321,14 @@ function App() {
             tjActivas.map(t =>
               e('div', { key: t.id, className: 'nav-item nav-card-item' + (view === 'card' && selectedCardId === t.id ? ' active' : ''), onClick: () => selectCard(t.id) },
                 t.imagen
-                  ? e('img', { src: t.imagen, style: { width: 28, height: 18, objectFit: 'cover', borderRadius: 3, flexShrink: 0 } })
-                  : e('span', { className: 'nav-card-dot', style: { background: t.color } }),
+                  ? e('span', { className: 'ds-glyph sm img', style: { backgroundImage: 'url("' + t.imagen + '")' } })
+                  : e('span', { className: 'ds-glyph sm', style: { background: t.color } }),
                 e('span', { className: 'nav-card-name' }, t.nombre),
                 t.deudaTotal > 0 && e('span', { className: 'nav-card-badge' }, fmtCOP(t.deudaTotal))
               )
             ),
             e('div', { className: 'nav-item nav-add-btn', onClick: () => setShowNewCardModal(true) },
-              e(Ico, { name: 'plus', size: 16, color: 'var(--accent)' }), 'Nueva Tarjeta'
+              e(Ico, { name: 'plus', size: 18 }), 'Nueva tarjeta'
             ),
             // Sección colapsable de tarjetas inactivas — solo se renderiza si hay alguna.
             tjInactivas.length > 0 && e(Fragment, null,
@@ -342,8 +345,8 @@ function App() {
               showInactivasNav && tjInactivas.map(t =>
                 e('div', { key: t.id, className: 'nav-item nav-card-item' + (view === 'card' && selectedCardId === t.id ? ' active' : ''), style: { opacity: 0.7 }, onClick: () => selectCard(t.id) },
                   t.imagen
-                    ? e('img', { src: t.imagen, style: { width: 28, height: 18, objectFit: 'cover', borderRadius: 3, flexShrink: 0, filter: 'grayscale(0.4)' } })
-                    : e('span', { className: 'nav-card-dot', style: { background: t.color, opacity: 0.6 } }),
+                    ? e('span', { className: 'ds-glyph sm img', style: { backgroundImage: 'url("' + t.imagen + '")', filter: 'grayscale(0.4)' } })
+                    : e('span', { className: 'ds-glyph sm', style: { background: t.color, opacity: 0.6 } }),
                   e('span', { className: 'nav-card-name' }, t.nombre)
                 )
               )
@@ -354,16 +357,16 @@ function App() {
         // Calculadora, Historial & Config
         e('div', { className: 'nav-section-title', style: { marginTop: 12 } }, ''),
         e('div', { className: 'nav-item' + (view === 'calculadora' ? ' active' : ''), onClick: () => { setView('calculadora'); setSelectedCardId(null); } },
-          e(Ico, { name: 'calculator', size: 18, color: view === 'calculadora' ? 'var(--accent)' : 'var(--text-secondary)' }), 'Calculadora'
+          e(Ico, { name: 'calculator', size: 18 }), 'Calculadora'
         ),
         e('div', { className: 'nav-item' + (view === 'historial' ? ' active' : ''), onClick: () => { setView('historial'); setSelectedCardId(null); } },
-          e(Ico, { name: 'activity', size: 18, color: view === 'historial' ? 'var(--accent)' : 'var(--text-secondary)' }), 'Historial'
+          e(Ico, { name: 'activity', size: 18 }), 'Historial'
         ),
         e('div', { className: 'nav-item' + (view === 'ia' ? ' active' : ''), onClick: () => { setView('ia'); setSelectedCardId(null); } },
           e(Ico, { name: 'sparkles', size: 18, color: 'var(--accent)', className: 'ai-glow' }), 'IA Asistente'
         ),
         e('div', { className: 'nav-item' + (view === 'config' ? ' active' : ''), onClick: () => { setView('config'); setSelectedCardId(null); } },
-          e(Ico, { name: 'settings', size: 18, color: view === 'config' ? 'var(--accent)' : 'var(--text-secondary)' }), 'Configuracion'
+          e(Ico, { name: 'settings', size: 18 }), 'Configuracion'
         )
       ),
       e('div', { className: 'sidebar-footer' }, appVersion ? 'v' + appVersion : 'v1.0.1')
@@ -372,12 +375,22 @@ function App() {
     // Main
     e('div', { className: 'main-area' },
       e('div', { className: 'header' },
-        e('button', { className: 'hamburger', onClick: () => setSidebarOpen(s => !s) }, e(Ico, { name: 'menu', size: 20, color: 'var(--text-primary)' })),
-        e('div', { className: 'header-title' }, headerTitle),
+        e('button', { className: 'hamburger', onClick: () => setSidebarOpen(s => !s), title: sidebarOpen ? 'Ocultar menú' : 'Mostrar menú', 'aria-label': 'Menú' }, e(Ico, { name: 'menu', size: 18 })),
+        e('div', { className: 'header-title' },
+          headerTitle && e('div', { className: 'header-title-main' }, headerTitle),
+          e('div', { className: 'header-sub' }, fechaHeader)
+        ),
         e('div', { className: 'header-actions' },
-          e('button', { className: 'theme-toggle', onClick: () => setTheme(t => t === 'dark' ? 'light' : 'dark'), title: 'Cambiar tema', style: { display: 'flex', alignItems: 'center', justifyContent: 'center' } },
-            e(Ico, { name: theme === 'dark' ? 'sun' : 'moon', size: 16, color: 'var(--text-primary)' })
-          )
+          // Switch de tema v7: dos opciones visibles en vez de un icono que alterna.
+          e('div', { className: 'theme-switch', role: 'group', 'aria-label': 'Tema' },
+            e('span', { className: 'theme-switch-thumb', 'aria-hidden': 'true' }),
+            e('button', { type: 'button', className: theme === 'light' ? 'on' : '', 'aria-pressed': theme === 'light', title: 'Tema claro', onClick: () => setTheme('light') },
+              e(Ico, { name: 'sun', size: 15 }), e('span', { className: 'lbl' }, 'Claro')),
+            e('button', { type: 'button', className: theme === 'dark' ? 'on' : '', 'aria-pressed': theme === 'dark', title: 'Tema oscuro', onClick: () => setTheme('dark') },
+              e(Ico, { name: 'moon', size: 15 }), e('span', { className: 'lbl' }, 'Oscuro'))
+          ),
+          view === 'dashboard' && e('button', { type: 'button', className: 'btn-v7', onClick: () => setShowNewCardModal(true), 'aria-label': 'Nueva tarjeta' },
+            e(Ico, { name: 'plus', size: 16 }), e('span', { className: 'lbl' }, 'Nueva tarjeta'))
         )
       ),
       // Update banner
