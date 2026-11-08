@@ -1043,9 +1043,7 @@ function CardResumen({ tarjeta, onDataChange }) {
     };
     const icoEstado = k => {
       const [icono, color] = ESTADOS_TB[k];
-      if (icono) return e(Ico, { key: 'i', name: icono, size: 15, color });
-      return e('svg', { key: 'i', width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'var(--warn)', strokeWidth: 1.8, 'aria-hidden': 'true' },
-        e('path', { d: 'M12 21a9 9 0 100-18 9 9 0 000 18z' }), e('path', { d: 'M12 6.5a5.5 5.5 0 010 11z', fill: 'var(--warn)', stroke: 'none' }));
+      return icono ? e(Ico, { key: 'i', name: icono, size: 15, color }) : DS.parcial('i');
     };
     // Estado: icono de color y texto neutro. Es botón solo si abre el bolsillo; el de un tercero no
     // se edita aquí (su bolsillo es lo que te reembolsó), pero sigue explicándolo al pulsarlo.
