@@ -28,7 +28,8 @@ module.exports = function(db) {
 
     for (let m = 0; m < meses; m++) {
       // Misma razon que en dashboard.js: el mes base sale de hoyLocal() para que sea congelable.
-      const d = new Date(hoyLocal() + 'T00:00:00');
+      // Se parte del dia 1: desde un 29, 30 o 31, setMonth se salta los meses cortos y repite el siguiente.
+      const d = new Date(hoyLocal().slice(0, 7) + '-01T00:00:00');
       d.setMonth(d.getMonth() + m);
       const mesStr = d.toISOString().slice(0, 7);
       const fechaCorte = `${mesStr}-${String(diaCorte).padStart(2, '0')}`;
