@@ -1,8 +1,4 @@
 // public/js/ui.js — Piezas de interfaz reutilizables y sin estado propio de negocio.
-//
-// bimonCard NO es un componente: devuelve un arbol de React pero se invoca como funcion normal
-// (bimonCard(...), nunca e(bimonCard, ...)). Ademas declara su PROPIO `const e` dentro del cuerpo,
-// un sombreado local inofensivo que se conserva tal cual. Hoy solo la usa la pestana Terceros.
 
 // Parse formatted string back to raw number string
 // MoneyInput component - shows formatted number with thousand separators, supports decimals
@@ -69,44 +65,6 @@ const DS = {
       'aria-label': p.nombre + ': ' + p.texto + ' (' + extra + ')'
     }, DS.tip(p.texto, p.nombre, p.color, extra, DS.borde(i, n))),
 };
-
-function bimonCard(opts) {
-  // opts: { variant, title, copValue, usdValue, hasUsd, copExtra, usdExtra, footer, footerSub }
-  // variant -> 'success' | 'danger' | 'warning' | 'accent' | 'purple'
-  // Diseño "dos pisos": title arriba, valor COP con prefix inline, divisor horizontal,
-  // valor USD con prefix inline en cyan. Footer y footerSub opcionales separados.
-  const e = React.createElement;
-  const className = 'card' + (opts.variant ? ' card-' + opts.variant : '');
-  const tierStyle = { padding: '12px 16px' };
-  const dividerTier = Object.assign({}, tierStyle, { borderTop: '1px solid var(--border)' });
-  // Valor principal: misma tipografía/jerarquía que la clase .card-value (sans-serif del
-  // sistema, 28px, weight 700) usada por la card "Pago Mínimo", para que todas las cards del
-  // dashboard se vean consistentes. Los mini-bloques de detalle (copExtra/usdExtra) conservan
-  // su fuente monospace pequeña.
-  const valueStyleCop = { fontSize: 25, fontWeight: 700, lineHeight: 1.1, color: 'var(--text-primary)' };
-  const valueStyleUsd = Object.assign({}, valueStyleCop, { color: '#4FC3F7' });
-  // Prefijo "COP" SOLO cuando la card maneja doble moneda (hasUsd): ahí hay un valor USD abajo
-  // del que hay que distinguir el de pesos. En tarjetas de una sola moneda el prefijo es
-  // redundante, así que mostramos el valor a secas ("$XXX").
-  const copDisplay = (opts.hasUsd && typeof opts.copValue === 'string' && !opts.copValue.startsWith('COP '))
-    ? 'COP ' + opts.copValue : opts.copValue;
-  // USD ya viene como "USD $X.XX" desde fmtUsd, lo dejamos tal cual.
-  return e('div', { className, style: { padding: 0, overflow: 'hidden' } },
-    e('div', { style: { padding: '12px 16px 10px' } },
-      e('div', { className: 'card-label', style: { margin: 0 } }, opts.title)
-    ),
-    e('div', { style: Object.assign({}, tierStyle, { borderTop: '1px solid var(--border)' }) },
-      e('div', { style: valueStyleCop }, copDisplay),
-      opts.copExtra || null
-    ),
-    opts.hasUsd ? e('div', { style: dividerTier },
-      e('div', { style: valueStyleUsd }, opts.usdValue),
-      opts.usdExtra || null
-    ) : null,
-    opts.footer ? e('div', { style: { borderTop: '1px solid var(--border)', padding: '10px 16px' } }, opts.footer) : null,
-    opts.footerSub ? e('div', { style: { borderTop: '1px solid var(--border)', padding: '8px 16px 12px', fontSize: 11, color: 'var(--text-muted)' } }, opts.footerSub) : null
-  );
-}
 
 function CicloPicker({ value, onChange }) {
   function shift(delta) {
