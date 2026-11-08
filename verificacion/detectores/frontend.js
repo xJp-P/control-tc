@@ -2746,7 +2746,243 @@ const F14 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14];
+// ─── F15: el Dashboard v7 (nov-2026) ─────────────────────────────────────────
+//
+// POR QUE EXISTE: el Dashboard es la primera pantalla que ve el usuario y, hasta el rediseno v7,
+// NINGUN detector lo dibujaba: un identificador mal escrito en su render dejaba la app en blanco al
+// abrirla con la suite en verde. El rediseno ademas le dio un dato nuevo al backend (la serie de
+// compras de los ultimos seis ciclos) y reparte la deuda en mas sitios que antes (cifra grande,
+// leyenda, cada tarjeta, proximos pagos, intereses), asi que hay mas sitios donde dos cifras que
+// deben cuadrar pueden dejar de hacerlo. Tres partes, cada una con su propio oraculo:
+//   A  BACKEND real sobre una copia: la serie son 6 ciclos consecutivos que terminan en el vigente,
+//      la ultima barra vale EXACTAMENTE la card "Compras del ciclo", solo viaja en la vista global, y
+//      su universo es el de esa card: una compra a una cuota suma (pagada o no) y una diferida, una
+//      anulada o una de tarjeta inactiva NO. Se siembran en un ciclo pasado y se mide el DELTA, asi
+//      que los datos del usuario no pueden hacer pasar ni caer el aserto.
+//   B  RENDER con las respuestas REALES de ese mismo backend: no revienta, la cifra grande es la
+//      deuda, la leyenda la reparte entera, cada tarjeta dice la deuda de SU dashboard, el total de
+//      proximos pagos es la suma de lo que falta, la ultima barra es la cifra del ciclo y las filas
+//      de intereses suman el total.
+//   C  RENDER con un fixture SINTETICO que fuerza lo que los datos reales pueden no tener hoy: los
+//      umbrales del cupo, el sobrecupo, el orden de los pagos (vencido primero), la fila de la cola
+//      de intereses, una tarjeta cuyo listado difiere de su dashboard (saldo a favor) y los clics.
+// OJO con el reloj: congelarReloj solo parchea el backend del arbol REAL. En el arbol mutado del
+// control negativo el backend corre con la fecha de hoy, asi que el ciclo vigente y el ciclo
+// sembrado se derivan del `dates` del arbol que se mide. Fijarlos a mano hacia que el negativo
+// "detectara" por la fecha y no por su defecto (paso en la primera corrida de estos controles).
+const f15CicloAnterior = (c) => { const [y, m] = c.split('-').map(Number); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); };
+// Huella de las ranuras de useState de GlobalDashboard, comprobada por FORMA tras un render de
+// descubrimiento: dashData (null), cardDash ({}), cardDashListo (false).
+const F15_RANURAS = ['null', 'objeto', 'false'];
+
+function formaDe(v) { return v === null ? 'null' : v === false ? 'false' : Array.isArray(v) ? 'array' : typeof v === 'object' ? 'objeto' : typeof v; }
+function nodosConClase(arbol, clase) {
+  const out = [];
+  recorrerArbol(arbol, n => { if (n.props && typeof n.props.className === 'string' && n.props.className.split(' ').indexOf(clase) !== -1) out.push(n); });
+  return out;
+}
+function decimalDe(s) { const m = /([\d.]+),(\d{2})/.exec(String(s)); return m ? parseFloat(m[1].replace(/\./g, '') + '.' + m[2]) : null; }
+function textoPlano(nodo) { return textoDe(nodo).replace(/\s+/g, ' ').trim(); }
+
+// Monta GlobalDashboard con su estado sembrado y devuelve el arbol, los espias y la huella de ranuras.
+function dibujarDashboard(raiz, estado, props) {
+  const desc = montarConEstado(raiz, []);
+  desc.GlobalDashboard(Object.assign({ tarjetas: [], onSelectCard: () => {}, onNewCard: () => {} }, props));
+  const ranuras = desc.__hooks.slice(0, 3).map(formaDe);
+  const ctx = montarConEstado(raiz, [estado.dashData, estado.cardDash, estado.listo]);
+  const clics = [];
+  const arbol = ctx.GlobalDashboard({ tarjetas: props.tarjetas, onSelectCard: (id, tab) => clics.push([id, tab || null]), onNewCard: () => clics.push(['nueva']) });
+  return { arbol, clics, ranuras, ctx };
+}
+
+const F15 = {
+  id: 'F15',
+  nombre: 'Dashboard v7: la serie del backend y lo que dibuja cuadran',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+
+    // ── A + recogida para B: backend REAL ──
+    const vigente = require(path.join(raiz, 'backend', 'helpers', 'dates.js')).hoyLocal().slice(0, 7);
+    const F15_CICLO_SEMBRADO = f15CicloAnterior(f15CicloAnterior(vigente));   // dentro de la ventana de 6
+    let real;
+    try {
+      real = await conApp(raiz, 'F15', async (port, db) => {
+        const antes = await pedir(port, 'GET', '/api/dashboard');
+        const tjAct = db.prepare("INSERT INTO tarjetas (nombre, banco, franquicia, dia_corte, cupo_total, estado) VALUES ('F15 TARJETA', 'Bancolombia', 'Visa', 30, 1000000, 'activa')").run().lastInsertRowid;
+        const tjInact = db.prepare("INSERT INTO tarjetas (nombre, banco, franquicia, dia_corte, cupo_total, estado) VALUES ('F15 INACTIVA', 'Bancolombia', 'Visa', 30, 1000000, 'inactiva')").run().lastInsertRowid;
+        const ins = db.prepare('INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, estado, ciclo, anulada) VALUES (?,?,?,?,?,?,?)');
+        const f = F15_CICLO_SEMBRADO + '-10';
+        ins.run(tjAct, f, 'F15 PAGADA', 123457, 'pagado', F15_CICLO_SEMBRADO, 0);     // suma
+        ins.run(tjAct, f, 'F15 PENDIENTE', 1000, 'pendiente', F15_CICLO_SEMBRADO, 0); // suma
+        ins.run(tjAct, f, 'F15 ANULADA', 50000, 'pagado', F15_CICLO_SEMBRADO, 1);     // no suma
+        ins.run(tjAct, f, 'F15 DIFERIDA', 70000, 'diferida', F15_CICLO_SEMBRADO, 0);  // no suma
+        ins.run(tjInact, f, 'F15 INACTIVA', 9999, 'pagado', F15_CICLO_SEMBRADO, 0);   // no suma
+        const despues = await pedir(port, 'GET', '/api/dashboard');
+        const porTarjeta = await pedir(port, 'GET', '/api/dashboard?tarjeta_id=' + tjAct);
+        // Para B: las respuestas que la app pediria al abrir el Dashboard, ya con la siembra.
+        const tarjetas = await pedir(port, 'GET', '/api/tarjetas');
+        const cardDash = {};
+        for (const t of (tarjetas.j || []).filter(t => t.estado === 'activa')) {
+          cardDash[t.id] = (await pedir(port, 'GET', '/api/dashboard?tarjeta_id=' + t.id)).j;
+        }
+        return { antes: antes.j, despues: despues.j, porTarjeta: porTarjeta.j, tarjetas: tarjetas.j, cardDash };
+      });
+    } catch (e) { return resultado(false, {}, ['FALLO montando el backend: ' + e.message]); }
+
+    const serieDe = (r) => (r && Array.isArray(r.comprasPorCiclo)) ? r.comprasPorCiclo : null;
+    const s0 = serieDe(real.antes), s1 = serieDe(real.despues);
+    if (!s1) notas.push('FALLO [A]: /api/dashboard (vista global) no trae comprasPorCiclo -> las mini-barras quedan vacias');
+    else {
+      const ciclos = s1.map(x => x.ciclo);
+      const esperado = [];
+      let c = vigente;
+      for (let i = 0; i < 6; i++) { esperado.unshift(c); c = f15CicloAnterior(c); }
+      if (ciclos.join() !== esperado.join()) notas.push('FALLO [A]: los ciclos de la serie son ' + ciclos.join(',') + '; se esperaban los 6 consecutivos que terminan en el vigente: ' + esperado.join(','));
+      const ultima = s1[s1.length - 1];
+      if (!ultima || ultima.total !== real.despues.comprasCiclo) notas.push('FALLO [A]: la ultima barra vale ' + (ultima && ultima.total) + ' y la card "Compras del ciclo" ' + real.despues.comprasCiclo + ' -> la barra y el numero grande que tiene encima se contradicen');
+      const delta = (s1.find(x => x.ciclo === F15_CICLO_SEMBRADO) || {}).total - ((s0 || []).find(x => x.ciclo === F15_CICLO_SEMBRADO) || {}).total;
+      cifras.deltaSembrado = delta;
+      if (delta !== 124457) notas.push('FALLO [A]: sembrar en ' + F15_CICLO_SEMBRADO + ' una compra pagada (123457), una pendiente (1000), una anulada (50000), una diferida (70000) y una de tarjeta inactiva (9999) movio la barra ' + delta + '; esperado 124457 (solo las dos a una cuota de tarjeta activa)');
+    }
+    if (real.porTarjeta && 'comprasPorCiclo' in real.porTarjeta) notas.push('FALLO [A]: la vista POR TARJETA tambien trae comprasPorCiclo -> cambia una respuesta que el rediseno no debia tocar');
+
+    // ── B: RENDER con las respuestas reales ──
+    try {
+      const d = real.despues;
+      const activas = (real.tarjetas || []).filter(t => t.estado === 'activa');
+      const r = dibujarDashboard(raiz, { dashData: d, cardDash: real.cardDash, listo: true }, { tarjetas: real.tarjetas });
+      if (r.ranuras.join() !== F15_RANURAS.join()) notas.push('FALLO [B]: las ranuras de useState de GlobalDashboard tienen forma ' + r.ranuras.join(',') + ' (esperada ' + F15_RANURAS.join(',') + ') -> se sembraria la ranura equivocada');
+      const fmt = r.ctx.fmtCOP;
+      const deuda = d.deudaTotalEnCop != null ? d.deudaTotalEnCop : d.deudaTotal;
+      const fig = nodosConClase(r.arbol, 'dash-hero-figure')[0];
+      const digitos = fmt(deuda).replace(/^-?\$/, '');
+      if (!fig || (fig.hijos || []).indexOf(digitos) === -1) notas.push('FALLO [B]: la cifra grande no dice la deuda total (' + fmt(deuda) + ')');
+      const leyenda = nodosConClase(nodosConClase(r.arbol, 'dash-legend')[0], 'val').map(n => numeroDe(textoPlano(n)));
+      cifras.leyenda = leyenda.length;
+      if ((d.deudaAvances || 0) + (d.deudaDiferidas || 0) <= deuda) {
+        const suma = leyenda.slice(0, 3).reduce((s, x) => s + (x || 0), 0);
+        if (suma !== Math.round(deuda)) notas.push('FALLO [B]: compras + diferidas + avances de la leyenda suman ' + suma + ' y la deuda es ' + Math.round(deuda));
+      }
+      const cards = nodosConClase(r.arbol, 'dash-tcard');
+      cifras.tarjetas = cards.length;
+      if (cards.length !== activas.length) notas.push('FALLO [B]: se dibujan ' + cards.length + ' tarjetas y hay ' + activas.length + ' activas');
+      for (const card of cards) {
+        const t = activas.find(x => 'Abrir ' + x.nombre === card.props['aria-label']);
+        if (!t) { notas.push('FALLO [B]: una tarjeta dibujada no corresponde a ninguna activa (' + card.props['aria-label'] + ')'); continue; }
+        const v = numeroDe(textoPlano(nodosConClase(nodosConClase(card, 'dash-tcard-debt')[0], 'v')[0]));
+        const esperado = Math.abs(Math.round(real.cardDash[t.id].deudaTotal));
+        if (v !== esperado) notas.push('FALLO [B]: la tarjeta ' + t.nombre + ' dice deuda ' + v + ' y su dashboard ' + esperado);
+      }
+      const nPagos = activas.reduce((s, t) => s + ((real.cardDash[t.id] || {}).extractosVencidos || []).length, 0);
+      const botones = nodosConClase(r.arbol, 'dash-pago');
+      cifras.pagos = botones.length;
+      if (botones.length !== nPagos) notas.push('FALLO [B]: proximos pagos dibuja ' + botones.length + ' extractos y los dashboards de las tarjetas traen ' + nPagos);
+      if (nPagos > 0) {
+        const total = numeroDe(textoPlano(nodosConClase(nodosConClase(r.arbol, 'dash-pagos-total')[0], 'v')[0]));
+        const suma = activas.reduce((s, t) => s + ((real.cardDash[t.id] || {}).extractosVencidos || []).reduce((a, x) => a + x.falta, 0), 0);
+        if (total !== suma) notas.push('FALLO [B]: "Total por pagar" dice ' + total + ' y lo que falta de los extractos suma ' + suma);
+      }
+      const barras = nodosConClase(nodosConClase(r.arbol, 'dash-spark-bars')[0], 'b');
+      cifras.barras = barras.length;
+      if (barras.length !== 6) notas.push('FALLO [B]: se dibujan ' + barras.length + ' mini-barras; esperadas 6');
+      else if (String(barras[5].props['aria-label']).indexOf(fmt(d.comprasCiclo)) === -1) notas.push('FALLO [B]: la ultima barra no dice la cifra del ciclo (' + fmt(d.comprasCiclo) + '): ' + barras[5].props['aria-label']);
+      const tileInt = nodosConClase(r.arbol, 'dash-tile').find(n => textoPlano(n).indexOf('Intereses del mes') !== -1);
+      if (!tileInt) notas.push('FALLO [B]: no se dibujo el indicador "Intereses del mes"');
+      else {
+        const filas = nodosConClase(tileInt, 'ds-row').map(n => decimalDe(textoPlano(nodosConClase(n, 'v')[0] || n))).filter(x => x != null);
+        const suma = Math.round(filas.reduce((s, x) => s + x, 0) * 100) / 100;
+        if ((d.interesesMes || 0) > 0 && Math.abs(suma - d.interesesMes) > 0.011) notas.push('FALLO [B]: las filas de intereses suman ' + suma + ' y el total es ' + d.interesesMes + ' -> falta una parte (la cola?)');
+      }
+    } catch (e) { notas.push('FALLO [B]: el render del Dashboard con datos reales lanzo ' + e.message); }
+
+    // ── C: RENDER con fixture sintetico ──
+    try {
+      const ctx0 = montarConEstado(raiz, []);
+      const hoy = ctx0.todayISO();
+      const mas = (n) => { const x = new Date(hoy + 'T00:00:00'); x.setDate(x.getDate() + n); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+      const tarjetas = [
+        { id: 901, nombre: 'F15 A', banco: 'Banco F15', franquicia: 'Visa', color: '#2f6fd0', estado: 'activa', cupo_total: 1000000, deudaTotal: 900000, comprasCiclo: 10000, numDiferidasActivas: 2, numAvancesActivos: 1 },
+        { id: 902, nombre: 'F15 B', banco: 'Banco F15', franquicia: 'Mastercard', color: '#7b61d9', estado: 'activa', cupo_total: 0, deudaTotal: 50000, comprasCiclo: 0, numDiferidasActivas: 0, numAvancesActivos: 0 },
+        { id: 903, nombre: 'F15 C', banco: 'Banco F15', franquicia: 'Visa', color: '#3a3a3a', estado: 'inactiva', cupo_total: 500000, deudaTotal: 0, comprasCiclo: 0 }
+      ];
+      // La A tiene 50.000 de saldo a favor: su dashboard (850.000) difiere del listado (900.000).
+      const cardDash = {
+        901: { deudaTotal: 850000, deudaTotalEnCop: 850000, deudaUsd: 0, proximoCorte: { fecha: '2026-12-03' }, extractosVencidos: [
+          { ciclo: '2026-10', falta: 300000, pagado: 0, fechaPago: mas(12), tipo: 'proximo' },
+          { ciclo: '2026-09', falta: 20000, pagado: 5000, fechaPago: mas(-6), tipo: 'vencido' }] },
+        902: { deudaTotal: 50000, deudaTotalEnCop: 50000, deudaUsd: 0, proximoCorte: { fecha: '2026-11-25' }, extractosVencidos: [
+          { ciclo: '2026-10', falta: 40000, pagado: 0, fechaPago: mas(3), tipo: 'proximo' }] }
+      };
+      const base = { cupoTotal: 1000000, deudaTotal: 900000, deudaTotalEnCop: 900000, deudaAvances: 100000, deudaDiferidas: 300000, comprasCiclo: 10000,
+        comprasPorCiclo: ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'].map((c, i) => ({ ciclo: c, total: i === 5 ? 10000 : 20000 + i })),
+        interesesMes: 1234.56, interesesMesDiferidas: 1000, interesesMesAvances: 200, interesesComprasIntl: 0, interesesMesCuotasFinales: 34.56,
+        meDeben: { total: 70000, totalUsd: 0, detalle: [{ nombre: 'F15 Tercero', color: '#888888', total: 70000, totalUsd: 0 }] } };
+
+      const r = dibujarDashboard(raiz, { dashData: base, cardDash, listo: true }, { tarjetas });
+      const chip = nodosConClase(r.arbol, 'ds-chip')[0];
+      if (!chip || textoPlano(chip).indexOf('90,0 % del cupo · Uso alto') === -1) notas.push('FALLO [C1]: con 900.000 de 1.000.000 el cupo debe decir "90,0 % del cupo · Uso alto"; dice "' + (chip ? textoPlano(chip) : 'nada') + '"');
+      const cards = nodosConClase(r.arbol, 'dash-tcard');
+      if (cards.length !== 2) notas.push('FALLO [C2]: se dibujan ' + cards.length + ' tarjetas; esperadas las 2 activas (la inactiva no)');
+      const cardA = cards.find(n => n.props['aria-label'] === 'Abrir F15 A');
+      if (cardA) {
+        const v = numeroDe(textoPlano(nodosConClase(nodosConClase(cardA, 'dash-tcard-debt')[0], 'v')[0]));
+        if (v !== 850000) notas.push('FALLO [C2]: la tarjeta A dice deuda ' + v + '; su dashboard dice 850000 (el listado, 900000, no descuenta el saldo a favor)');
+        if (textoPlano(cardA).indexOf('85,0 %') === -1) notas.push('FALLO [C2]: el medidor de la tarjeta A no dice 85,0 % del cupo');
+        cardA.props.onClick();
+      } else notas.push('FALLO [C2]: no se dibujo la tarjeta A');
+      const cardB = cards.find(n => n.props['aria-label'] === 'Abrir F15 B');
+      if (cardB && textoPlano(cardB).indexOf('Cupo sin configurar') === -1) notas.push('FALLO [C2]: una tarjeta sin cupo debe decir "Cupo sin configurar"');
+      const pagos = nodosConClase(r.arbol, 'dash-pago');
+      const orden = pagos.map(p => textoPlano(nodosConClase(p, 's')[0]));
+      cifras.ordenPagos = orden.map(s => s.split(' · ')[0]).join(' > ');
+      if (pagos.length !== 3 || orden[0].indexOf('Vencido') !== 0 || orden[1].indexOf('Vence en 3 días') !== 0 || orden[2].indexOf('Vence en 12 días') !== 0) {
+        notas.push('FALLO [C3]: los pagos deben ir del mas urgente al menos (Vencido > Vence en 3 dias > Vence en 12 dias); van: ' + orden.join(' | '));
+      } else {
+        if (nodosConClase(pagos[1], 'dash-s-warn').length !== 1) notas.push('FALLO [C3]: a 3 dias del limite el pago debe ir en estado de aviso');
+        if (nodosConClase(pagos[2], 'dash-s-neutral').length !== 1) notas.push('FALLO [C3]: a 12 dias del limite el pago va en estado neutro');
+        pagos[0].props.onClick();
+      }
+      const total = numeroDe(textoPlano(nodosConClase(nodosConClase(r.arbol, 'dash-pagos-total')[0], 'v')[0]));
+      if (total !== 360000) notas.push('FALLO [C3]: "Total por pagar" dice ' + total + '; esperado 360000');
+      if (JSON.stringify(r.clics) !== JSON.stringify([[901, null], [901, 'pagos']])) notas.push('FALLO [C6]: los clics llegaron como ' + JSON.stringify(r.clics) + '; esperado abrir la tarjeta A y luego su pestaña Pagos');
+      const tileInt = nodosConClase(r.arbol, 'dash-tile').find(n => textoPlano(n).indexOf('Intereses del mes') !== -1);
+      const filas = tileInt ? nodosConClase(tileInt, 'ds-row').map(textoPlano) : [];
+      if (filas.length !== 3 || !filas.some(f => f.indexOf('Última cuota de planes terminados') !== -1) || filas.some(f => f.indexOf('internacionales') !== -1)) {
+        notas.push('FALLO [C4]: los intereses deben mostrar Diferidas, Avances y la cola (y NO internacionales, que vale 0); filas: ' + filas.join(' | '));
+      }
+
+      const rs = dibujarDashboard(raiz, { dashData: Object.assign({}, base, { deudaTotal: 1050000, deudaTotalEnCop: 1050000 }), cardDash, listo: true }, { tarjetas });
+      const chipS = nodosConClase(rs.arbol, 'ds-chip')[0];
+      const textoS = textoPlano(nodosConClase(rs.arbol, 'dash-hero')[0]);
+      if (!chipS || textoPlano(chipS).indexOf('105,0 % del cupo · Sobrecupo') === -1 || textoS.indexOf('Sobrecupo') === -1 || nodosConClase(nodosConClase(rs.arbol, 'dash-legend')[0], 'track').length !== 0) {
+        notas.push('FALLO [C5]: con la deuda por encima del cupo deben decirse "105,0 % del cupo · Sobrecupo" y "Sobrecupo", sin segmento de disponible; chip: ' + (chipS ? textoPlano(chipS) : 'nada'));
+      }
+
+      // C7: el render que llega con las tarjetas recien cargadas corre ANTES que el efecto que pide
+      // sus dashboards (la bandera de carga sigue en true desde el render con la lista vacia). Ahi
+      // NO se puede decir "No tienes pagos proximos": todavia no se sabe. Defecto real del primer
+      // montaje de v7, visto en una captura de la app.
+      const rc = dibujarDashboard(raiz, { dashData: base, cardDash: {}, listo: true }, { tarjetas });
+      const textoP = textoPlano(nodosConClase(rc.arbol, 'dash-pagos')[0]);
+      if (textoP.indexOf('No tienes pagos') !== -1 || textoP.indexOf('Cargando pagos') === -1) {
+        notas.push('FALLO [C7]: con las tarjetas cargadas y sus dashboards aun en camino, "Proximos pagos" debe decir "Cargando pagos…"; dice: ' + textoP.slice(0, 120));
+      }
+    } catch (e) { notas.push('FALLO [C]: el render del Dashboard con el fixture sintetico lanzo ' + e.message); }
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'la serie de compras vuelve a contar las compras DIFERIDAS (la barra de un ciclo pasado deja de ser comparable con la card "Compras del ciclo")',
+  mutar(raiz) {
+    const p = path.join(raiz, 'backend', 'routes', 'dashboard.js');
+    const src = leer(p);
+    const aguja = "FROM compras WHERE ciclo=? AND estado != 'diferida' AND COALESCE(anulada,0) = 0\" + tjFilter);";
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro la consulta de la serie de compras en dashboard.js');
+    fs.writeFileSync(p, src.replace(aguja, "FROM compras WHERE ciclo=? AND COALESCE(anulada,0) = 0\" + tjFilter);"), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;

@@ -144,7 +144,7 @@
     {
       "nombre": "ICONS",
       "tipo": "const",
-      "lineas": 34,
+      "lineas": 36,
       "pieza": "js/iconos.js"
     },
     {
@@ -234,13 +234,13 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 865,
+      "lineas": 875,
       "pieza": "js/changelog.js"
     },
     {
       "nombre": "GlobalDashboard",
       "tipo": "function",
-      "lineas": 201,
+      "lineas": 309,
       "pieza": "js/dashboard.js"
     },
     {
@@ -426,7 +426,7 @@
     {
       "nombre": "App",
       "tipo": "function",
-      "lineas": 407,
+      "lineas": 420,
       "pieza": "js/app.js"
     },
     {
