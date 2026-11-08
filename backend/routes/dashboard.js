@@ -5,7 +5,7 @@ const { calcularAmortizacionAvance } = require('../engine/amortizacion');
 const { calcularAmortizacionDiferida } = require('../engine/amortizacion');
 const { calcExtracto } = require('../engine/extracto');
 const { minimoEfectivo } = require('../helpers/extractoOficial');
-const { creditosDeTarjeta } = require('../helpers/creditoReverso');
+const { creditosDeTarjeta, cicloAnterior } = require('../helpers/creditoReverso');
 const { nuOptsDif, avanceOpts, isDualExtracto, aplicaIntInternacional } = require('../helpers/banco');
 const { fechaPagoProyectada, esBancolombiaVisa } = require('../helpers/fechaPago');
 const { interesColaCuotasFinales } = require('../engine/colaCuotaFacturada');
@@ -655,12 +655,28 @@ module.exports = function(db) {
     const totalMeDebenCorte = meDebenCorteList.reduce((s, r) => s + r.total, 0);
     const totalMeDebenCorteUsd = Math.round(meDebenCorteList.reduce((s, r) => s + (r.totalUsd || 0), 0) * 100) / 100;
 
+    // Compras de los ultimos 6 ciclos: las mini-barras del Dashboard v7. SOLO en la vista global
+    // (sin tarjeta_id), la unica que las pinta; las respuestas por tarjeta no cambian.
+    // Los ciclos ANTERIORES suman el valor de las compras a una cuota registradas en ese ciclo,
+    // pagadas o no (sin diferidas ni anuladas: el mismo universo que la card "Compras del ciclo",
+    // que tambien excluye las diferidas). El ciclo EN CURSO usa exactamente la cifra de esa card,
+    // para que la ultima barra y el numero grande que tiene encima no se contradigan.
+    const comprasCicloCard = Math.round(comprasCicloHistorico !== null ? comprasCicloHistorico : comprasPendientesCiclo.total);
+    let comprasPorCiclo;
+    if (!tarjeta_id) {
+      const ciclosSerie = [cicloActual];
+      while (ciclosSerie.length < 6) ciclosSerie.unshift(cicloAnterior(ciclosSerie[0]));
+      const qCiclo = db.prepare("SELECT COALESCE(SUM(valor_cop),0) as total FROM compras WHERE ciclo=? AND estado != 'diferida' AND COALESCE(anulada,0) = 0" + tjFilter);
+      comprasPorCiclo = ciclosSerie.map(c => ({ ciclo: c, total: c === cicloActual ? comprasCicloCard : Math.round(qCiclo.get(c, ...tjParams).total) }));
+    }
+
     res.json({
       cupoTotal: Math.round(cupoTotal),
       deudaTotal: Math.round(deudaTotal),
       deudaAvances: Math.round(deudaAvances),
       deudaDiferidas: Math.round(deudaDiferidas),
-      comprasCiclo: Math.round(comprasCicloHistorico !== null ? comprasCicloHistorico : comprasPendientesCiclo.total),
+      comprasCiclo: comprasCicloCard,
+      comprasPorCiclo,
       comprasTotalPendientes: Math.round(todasComprasPendientes.total),
       deudaDelCorte: Math.round(deudaDelCorte),
       cuotasCorte: Math.round(cuotasCorte),
