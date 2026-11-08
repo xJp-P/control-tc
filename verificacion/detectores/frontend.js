@@ -3299,6 +3299,8 @@ const F18 = {
     if (css.indexOf('.tb-t tr.f:hover .b { visibility: visible; }') === -1) F('[C]: el CSS ya no enciende los botones solo con el raton sobre su fila');
     if (/\.tb-t[^{}]*:focus-within/.test(css)) F('[C]: volvio :focus-within en las tablas (un clic deja los botones encendidos sin el raton)');
     if (css.indexOf('.tb-t tr.f > td { border-bottom: 1px solid var(--line); }') === -1) F('[C]: se perdio la linea tenue entre filas');
+    // El renglon "Int." solo existe cuando la columna Interes se oculta: sin esta especificidad, .tb .sub lo enciende siempre.
+    if (css.indexOf('.tb .int-inline { display: none; }') === -1 && !/\.tb \.int-inline \{ display: none; \}/.test(css)) F('[C]: el renglon "Int." se ve tambien con la columna Interes presente');
 
     // [D] Amortizacion: bajo SU fila, con la cuota del ciclo mirado y el interes diferido por resta.
     const det = nodosConClase(tDif, 'tb-det');
