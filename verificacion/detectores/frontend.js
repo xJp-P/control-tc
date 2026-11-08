@@ -1426,7 +1426,8 @@ function botonesConEstilo(nodo) {
 function filaConTexto(arbol, texto) {
   let hallada = null;
   recorrerArbol(arbol, n => {
-    if (!hallada && n.type === 'tr' && textoDe(n).indexOf(texto) !== -1) hallada = n;
+    // Una fila desplegada contiene el libro entero: se busca la fila propia, no el contenedor.
+    if (!hallada && n.type === 'tr' && String((n.props && n.props.className) || '').indexOf('tb-det') === -1 && textoDe(n).indexOf(texto) !== -1) hallada = n;
   });
   return hallada;
 }
@@ -1550,32 +1551,31 @@ const F11 = {
     // ══ E1: la diferida, SOLA, para que el agregado de la persona sea exactamente el suyo ══
     try {
       const arbol = dibujar([dif]);
-      const f1 = filaConTexto(arbol, 'Cuota 1/2');
-      const f2 = filaConTexto(arbol, 'Cuota 2/2');
+      const f1 = filaConTexto(arbol, 'Cuota 1 de 2');
+      const f2 = filaConTexto(arbol, 'Cuota 2 de 2');
       if (!f1 || !f2) {
-        notas.push('FALLO de sanidad: lo sembrado no aparece en el dibujo (no se hallaron las filas "Cuota 1/2"/"Cuota 2/2")');
+        notas.push('FALLO de sanidad: lo sembrado no aparece en el dibujo (no se hallaron las filas "Cuota 1 de 2"/"Cuota 2 de 2")');
       } else {
         // La cuota a medias NO puede leerse como saldada, y tiene que declarar las DOS cifras: lo
         // que ya entro y lo que falta. Es lo que F11 no negocia.
         const dinero1 = textoDe(celdaDinero(f1));
-        if (/Pagado/.test(dinero1)) notas.push('FALLO [E1]: la cuota con reembolso PARCIAL se lee "Pagado" -> se da por saldada plata que el deudor no ha puesto');
-        const falta = montoTras(dinero1, 'Falta:');
+        if (/Recibido/.test(dinero1)) notas.push('FALLO [E1]: la cuota con reembolso PARCIAL se lee "Recibido" -> se da por saldada plata que el deudor no ha puesto');
+        const falta = montoTras(dinero1, 'Falta');
         if (falta !== 60000) notas.push('FALLO [E1]: la cuota parcial deberia declarar "Falta: $60.000" y declara ' + (falta === null ? 'NADA -> el dinero que falta queda oculto' : '$' + falta));
         if (montosDe(dinero1).indexOf(40000) === -1) notas.push('FALLO [E1]: la fila no muestra los $40.000 ya reembolsados (' + dinero1.trim() + ') -> el abono del deudor queda invisible');
         // Y el boton tiene que seguir vivo: si no, no hay forma de completar el resto.
-        const b1 = botonesConEstilo(celdaAccion(f1));
-        if (b1.length !== 1 || b1[0].texto !== 'Bolsillo' || !b1[0].onClick || b1[0].atenuado) {
-          notas.push('FALLO [E1]: la cuota parcial no ofrece un boton Bolsillo utilizable (' + JSON.stringify(b1) + ')');
+        const b1 = botonesConEstilo(celdaDinero(f1));
+        if (b1.length !== 1 || b1[0].texto !== 'Parcial' || !b1[0].onClick || b1[0].atenuado) {
+          notas.push('FALLO [E1]: el estado de la cuota parcial no abre el bolsillo (' + JSON.stringify(b1) + ')');
         }
         // La cuota cubierta si va como saldada.
-        if (!/Pagado/.test(textoDe(celdaDinero(f2)))) notas.push('FALLO [E1]: la cuota REEMBOLSADA del todo no se lee "Pagado"');
+        if (!/Recibido/.test(textoDe(celdaDinero(f2)))) notas.push('FALLO [E1]: la cuota REEMBOLSADA del todo no se lee "Recibido"');
       }
       // Agregado de la persona.
-      const cab = buscarNodo(arbol, n => n.props && n.props.className === 'persona-card-header');
-      if (!cab) notas.push('FALLO de sanidad: no se dibujo el encabezado de la persona');
+      const cab = nodosConClase(arbol, 'tc-persona')[0];
+      if (!cab) notas.push('FALLO de sanidad: no se dibujo la fila de la persona');
       else {
-        const txt = textoDe(cab);
-        const pend = montoTras(txt, 'Pendiente'), reci = montoTras(txt, 'Recibido');
+        const pend = numeroDe(textoDe(nodosConClase(cab, 'tc-debe')[0])), reci = numeroDe(textoDe(nodosConClase(cab, 'x-rec')[0]));
         // El escenario: cuota 1 cuesta 100.000 y el tercero puso 40.000; la cuota 2 esta reembolsada
         // del todo. Lo que debe es 60.000 y lo que ha puesto son 140.000. Con el viejo todo-o-nada
         // salian 100.000 y 100.000: la cuota a medias contaba entera y sus 40.000 no aparecian.
@@ -1606,19 +1606,19 @@ const F11 = {
       } else {
         // E2 — el cruce cubre el capital pero NO el recargo intl (100.000 de 101.000).
         const dIntl = textoDe(celdaDinero(fIntl));
-        if (/Pagado/.test(dIntl)) notas.push('FALLO [E2]: la compra internacional se lee "Pagado" con el cruce cubriendo solo el capital -> el recargo intl desaparece de la deuda (defecto de v4.8.2)');
-        const faltaIntl = montoTras(dIntl, 'Falta:');
+        if (/Recibido/.test(dIntl)) notas.push('FALLO [E2]: la compra internacional se lee "Recibido" con el cruce cubriendo solo el capital -> el recargo intl desaparece de la deuda (defecto de v4.8.2)');
+        const faltaIntl = montoTras(dIntl, 'Falta');
         if (faltaIntl !== 1000) notas.push('FALLO [E2]: deberia faltar el recargo intl ($1.000) y declara ' + (faltaIntl === null ? 'NADA' : '$' + faltaIntl) +
           ' -> el objetivo del tercero no esta sumando el interes');
-        const bIntl = botonesConEstilo(celdaAccion(fIntl));
+        const bIntl = botonesConEstilo(celdaDinero(fIntl));
         if (bIntl.length !== 1 || bIntl[0].atenuado) notas.push('FALLO [E2]: el boton queda atenuado con el cruce incompleto -> no hay forma de poner el resto en efectivo (' + JSON.stringify(bIntl) + ')');
 
         // E3 — el par: parcial vivo, total atenuado.
-        const bParc = botonesConEstilo(celdaAccion(fParc));
-        if (bParc.length !== 1 || bParc[0].texto !== 'Bolsillo' || bParc[0].atenuado || !bParc[0].onClick) {
-          notas.push('FALLO [E3]: con un cruce PARCIAL el boton Bolsillo tiene que seguir activo y esta ' + JSON.stringify(bParc) + ' (defecto de v4.8.1)');
+        const bParc = botonesConEstilo(celdaDinero(fParc));
+        if (bParc.length !== 1 || bParc[0].texto !== 'Parcial' || bParc[0].atenuado || !bParc[0].onClick) {
+          notas.push('FALLO [E3]: con un cruce PARCIAL el estado tiene que seguir abriendo el bolsillo y esta ' + JSON.stringify(bParc) + ' (defecto de v4.8.1)');
         }
-        const bTot = botonesConEstilo(celdaAccion(fTot));
+        const bTot = botonesConEstilo(celdaDinero(fTot));
         if (bTot.length !== 1 || !bTot[0].atenuado) {
           notas.push('FALLO [E3]: con el cruce al 100% el boton tiene que ir atenuado y protegido, y esta ' + JSON.stringify(bTot) +
             ' -> se podria bajar el bolsillo por la via directa y descuadrar el credito');
@@ -1653,7 +1653,7 @@ const F11 = {
           const c = montarConEstado(raiz, semilla);
           return c.Terceros({ tarjeta: tarjetaB });
         };
-        const chipDe = (arbol) => buscarNodo(arbol, n => n.props && n.props.className === 'badge-clickable' && /Dinero a favor/.test(textoDe(n)));
+        const chipDe = (arbol) => nodosConClase(arbol, 'tc-favor')[0] || null;
 
         // ── E4: la cuota 2 cae en 2029-07. Sellado ese extracto y ya reembolsada, el dinero
         //    apartado se consumio al pagar: no hay bolsillo que tocar, solo historia.
@@ -1666,22 +1666,22 @@ const F11 = {
             JSON.stringify((dif && dif.cuotas || []).map(q => q.ciclo_pagado)) + ' -> el escenario no quedo montado');
         } else {
           const arbol = dib([dif], await traerSaldos());
-          const f1 = filaConTexto(arbol, 'Cuota 1/2');
-          const f2 = filaConTexto(arbol, 'Cuota 2/2');
+          const f1 = filaConTexto(arbol, 'Cuota 1 de 2');
+          const f2 = filaConTexto(arbol, 'Cuota 2 de 2');
           if (!f1 || !f2) notas.push('FALLO de sanidad [E4]: no se dibujaron las dos cuotas');
           else {
-            const accion2 = textoDe(celdaAccion(f2));
+            const accion2 = textoDe(celdaDinero(f2));
             if (!/Saldada/.test(accion2)) {
               notas.push('FALLO [E4]: la cuota de un mes YA PAGADO y ya reembolsada deberia quedar como "Saldada" y dice "' + accion2.trim() + '"');
             }
-            if (botonesConEstilo(celdaAccion(f2)).length !== 0) {
+            if (botonesConEstilo(celdaDinero(f2)).concat(botonesConEstilo(celdaAccion(f2))).length !== 0) {
               notas.push('FALLO [E4]: esa cuota sigue ofreciendo un boton -> invita a mover un bolsillo que ya se consumio al pagar el extracto');
             }
             // El PAR: la cuota del mes NO pagado conserva su boton. Sin esto, ocultar el boton
             // SIEMPRE tambien pasaria la comprobacion de arriba.
-            const b1 = botonesConEstilo(celdaAccion(f1));
-            if (b1.length !== 1 || b1[0].texto !== 'Bolsillo' || b1[0].atenuado) {
-              notas.push('FALLO [E4]: la cuota del mes aun ABIERTO perdio su boton Bolsillo (' + JSON.stringify(b1) + ')');
+            const b1 = botonesConEstilo(celdaDinero(f1));
+            if (b1.length !== 1 || b1[0].texto !== 'Parcial' || b1[0].atenuado) {
+              notas.push('FALLO [E4]: el estado de la cuota del mes aun ABIERTO dejo de abrir el bolsillo (' + JSON.stringify(b1) + ')');
             }
           }
         }
@@ -1719,7 +1719,7 @@ const F11 = {
           const comprasC = await traerCompras();
           const arbol = dib(comprasC, saldos);
           // Sanidad: la persona tiene que seguir en pantalla (si no, el chip faltaria por otra razon).
-          if (!buscarNodo(arbol, n => n.props && n.props.className === 'persona-card-header')) {
+          if (!nodosConClase(arbol, 'tc-persona').length) {
             notas.push('FALLO de sanidad [E5c]: la persona ya no se dibuja, asi que la ausencia del chip no prueba nada');
           } else if (chipDe(arbol)) {
             notas.push('FALLO [E5c]: con el saldo agotado y todos los cruces en meses ya pagados el chip sigue ahi -> ofrece entrar a deshacer pagos de meses cerrados');
@@ -3443,7 +3443,137 @@ const F19 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19];
+// ─── F20: la pestana Terceros v7 (nov-2026) ──────────────────────────────────
+//
+// POR QUE EXISTE: la pantalla lleva dos libros -lo que yo debo al banco y lo que me devuelven- y sus
+// totales se suman en tres niveles (fila, mes, persona). Si un nivel se calcula aparte, deriva sin que
+// nada se rompa. F11 vigila el dinero del deudor; F20 vigila que los niveles cuadren entre si, que el
+// acordeon no oculte de mas y que el bolsillo se abra desde el estado. Escenario sembrado.
+const F20_C = (id, persona, nombre, extra) => Object.assign({ id, persona_id: persona, persona_nombre: nombre, persona_color: '#888888', descripcion: 'COMPRA F20 ' + id, fecha: '2020-01-10', ciclo: '2020-01', valor_cop: 0, valor_usd: 0, estado: 'pendiente', tercero_pagado: 0, monto_bolsillo: 0, interes_sellado: 0, es_internacional: 0, nota_personal: null }, extra);
+const F20_COMPRAS = [
+  F20_C(1, 1, 'PERSONA F20 UNO', { valor_cop: 100000 }),
+  F20_C(2, 1, 'PERSONA F20 UNO', { valor_cop: 200000, monto_bolsillo: 50000 }),
+  F20_C(3, 1, 'PERSONA F20 UNO', { valor_cop: 40000, tercero_pagado: 1, ciclo: '2020-02', fecha: '2020-02-05' }),
+  F20_C(4, 1, 'PERSONA F20 UNO', { valor_cop: 60000, estado: 'diferida', es_diferida: true, valor_pendiente: 20000, valor_usd_pendiente: 0, reprog_total: null, cuotas: [
+    { num: 1, fecha_corte: '2020-01-30', total: 30000, monto_bolsillo_cuota: 30000, cubierta_bolsillo: true, ciclo_pagado: true },
+    { num: 2, fecha_corte: '2020-02-28', total: 30000, monto_bolsillo_cuota: 10000, cubierta_bolsillo: false, ciclo_pagado: false }] }),
+  F20_C(5, 2, 'PERSONA F20 DOS', { valor_cop: 500000, estado: 'pagado' }),
+];
+const F20 = {
+  id: 'F20',
+  nombre: 'Pestana Terceros v7: fila, mes y persona cuadran; acordeon y bolsillo',
+  medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(crudo).join('') : (n.hijos || []).map(crudo).join(''));
+    const texto = n => crudo(n).replace(/\s+/g, ' ').trim();
+    const num = s => { const m = /\$([\d.]+)/.exec(String(s)); return m ? parseInt(m[1].replace(/\./g, ''), 10) : 0; };
+    const tieneClase = (n, c) => !!(n.props && typeof n.props.className === 'string' && n.props.className.split(' ').indexOf(c) !== -1);
+    const TJ = { id: 20, nombre: 'T', dia_corte: 30, banco: 'Bancolombia', franquicia: 'Visa', tasa_mv_avances: 0.02 };
+    const SALDOS = { creditos: [], porPersona: {}, gestionables: {} };
+    const dibujar = (abiertas, compras, listo) => {
+      const sem = []; sem[0] = compras === undefined ? F20_COMPRAS : compras; sem[2] = SALDOS; sem[5] = abiertas === undefined ? null : abiertas; sem[6] = listo !== false;
+      const c = montarConEstado(raiz, sem);
+      return { arbol: c.Terceros({ tarjeta: TJ }), c };
+    };
+    let todas, porDefecto;
+    try { todas = dibujar({ 1: true, 2: true }); porDefecto = dibujar(); }
+    catch (e) { return resultado(false, {}, ['FALLO renderizando Terceros: ' + e.message]); }
+    if (todas.c.__hooks[5] !== null || todas.c.__hooks[6] !== false) return resultado(false, {}, ['FALLO de sanidad: las ranuras 5 (abiertas) y 6 (listo) de Terceros cambiaron de orden']);
+
+    // [A] Fila, mes, persona y panel: los mismos pesos a todos los niveles.
+    const hero = nodosConClase(todas.arbol, 'dash-hero-figure')[0];
+    const pendHero = hero ? parseInt(texto(hero).replace(/[^\d]/g, ''), 10) : null;
+    cifras.hero = pendHero;
+    if (pendHero !== 770000) F('[A]: el panel deberia decir 770000 (500000 + 100000 + 150000 + 20000) y dice ' + pendHero);
+    const tProm = texto(nodosConClase(todas.arbol, 'dash-meter-lbl')[0]);
+    if (tProm.indexOf('$130.000') === -1 || tProm.indexOf('$900.000') === -1) F('[A]: el avance deberia ser $130.000 de $900.000 y dice "' + tProm + '"');
+    const personas = nodosConClase(todas.arbol, 'tc-persona');
+    if (personas.length !== 2) return resultado(false, cifras, ['FALLO de sanidad: se esperaban 2 personas y hay ' + personas.length]);
+    if (texto(personas[0]).indexOf('PERSONA F20 DOS') === -1) F('[A]: las personas no van ordenadas por lo que deben');
+    let sumaHero = 0;
+    const detalles = nodosConClase(todas.arbol, 'tb-det');
+    personas.forEach((p, i) => {
+      const debe = num(texto(nodosConClase(p, 'tc-debe')[0])), rec = num(texto(nodosConClase(p, 'x-rec')[0]));
+      sumaHero += debe;
+      const det = detalles[i];
+      if (!det) { F('[A]: falta el libro de la persona ' + i); return; }
+      let debeMes = 0, recMes = 0;
+      nodosConClase(det, 'res').forEach(r => { const t = texto(r), d = /Debe \$([\d.]+)/.exec(t), c = /Recibido \$([\d.]+)/.exec(t); debeMes += d ? parseInt(d[1].replace(/\./g, ''), 10) : 0; recMes += c ? parseInt(c[1].replace(/\./g, ''), 10) : 0; });
+      const filas = nodosConClase(det, 'fl');
+      const total = filas.reduce((s, f) => s + num(texto(nodosConClase(f, 'm')[0])), 0);
+      const banco = filas.reduce((s, f) => { const b = nodosConClase(f, 'tc-banco')[0]; s[tieneClase(b, 'pagado') ? 'pagado' : 'porPagar'] += num(texto(nodosConClase(f, 'm')[0])); return s; }, { pagado: 0, porPagar: 0 });
+      if (debe !== debeMes) F('[A]: la persona debe ' + debe + ' y sus meses suman ' + debeMes);
+      if (rec !== recMes) F('[A]: la persona recibio ' + rec + ' y sus meses suman ' + recMes);
+      if (debe + rec !== total) F('[A/PARTICION]: debe(' + debe + ') + recibido(' + rec + ') != total de sus filas (' + total + ')');
+      if (banco.pagado + banco.porPagar !== total) F('[A/BANCO]: Pagado + Por pagar no suman el total de la persona');
+      cifras['banco' + i] = banco.pagado + '+' + banco.porPagar;
+    });
+    if (sumaHero !== pendHero) F('[A]: las personas suman ' + sumaHero + ' y el panel dice ' + pendHero);
+
+    // [B] Acordeon: por defecto, solo quien mas debe.
+    const detDef = nodosConClase(porDefecto.arbol, 'tb-det');
+    if (detDef.length !== 1 || texto(detDef[0]).indexOf('COMPRA F20 5') === -1) F('[B]: por defecto debe abrirse solo la persona que mas debe (hay ' + detDef.length + ' abiertas)');
+    if (nodosConClase(dibujar({}).arbol, 'tb-det').length !== 0) F('[B]: con todas cerradas sigue mostrando un libro');
+    const ch = nodosConClase(porDefecto.arbol, 'tc-persona')[1];
+    if (!ch.props.onClick) F('[B]: la fila de la persona no despliega sus compras');
+    else {
+      ch.props.onClick();
+      const ll = porDefecto.c.__setState.filter(x => x.ranura === 5).pop();
+      const res = ll && typeof ll.valor === 'function' ? ll.valor(null) : (ll && ll.valor);
+      if (!res || !res[1] || !res[2]) F('[B]: abrir una persona cierra la que ya estaba abierta (' + JSON.stringify(res) + ')');
+    }
+
+    // [C] El estado es el boton del bolsillo; lo cerrado no ofrece nada.
+    const filaDe = t => { let h = null; recorrerArbol(todas.arbol, n => { if (!h && n.type === 'tr' && tieneClase(n, 'fl') && texto(n).indexOf(t) !== -1) h = n; }); return h; };
+    const botonEstado = f => { let b = null; recorrerArbol(f, n => { if (!b && n.type === 'button' && tieneClase(n, 'tb-est')) b = n; }); return b; };
+    const f1 = filaDe('COMPRA F20 1');
+    const b1 = f1 && botonEstado(f1);
+    if (!b1) F('[C]: el estado de una compra pendiente no es un boton');
+    else {
+      b1.props.onClick();
+      const ll = todas.c.__setState.filter(x => x.ranura === 1).pop();
+      if (!ll || !ll.valor || ll.valor.target !== 100000) F('[C]: el estado no abre el bolsillo con el objetivo de la compra (' + JSON.stringify(ll && ll.valor && ll.valor.target) + ')');
+    }
+    const cuota2 = filaDe('Cuota 2 de 2'), bq = cuota2 && botonEstado(cuota2);
+    if (!bq) F('[C]: el estado de una cuota abierta no es un boton');
+    else { bq.props.onClick(); const ll = todas.c.__setState.filter(x => x.ranura === 1).pop(); if (!ll || !ll.valor || ll.valor.compra._cuota_num !== 2) F('[C]: el bolsillo de una cuota no sabe de que cuota es'); }
+    const saldada = filaDe('Cuota 1 de 2');
+    if (saldada && (botonEstado(saldada) || texto(saldada).indexOf('Saldada') === -1)) F('[C]: una cuota de un mes pagado y saldada debe decir "Saldada" sin boton');
+    const pagada = filaDe('COMPRA F20 3');
+    if (pagada) {
+      if (botonEstado(pagada)) F('[C]: una compra marcada como recibida ofrece bolsillo en vez de Desmarcar');
+      const des = (() => { let b = null; recorrerArbol(pagada, n => { if (!b && n.type === 'button' && /Desmarcar/.test(texto(n))) b = n; }); return b; })();
+      if (!des) F('[C]: falta "Desmarcar" en la compra recibida');
+      else if (!tieneClase(des, 'b')) F('[C]: "Desmarcar" queda visible sin el raton encima');
+    }
+
+    // [D] Limpieza: sin monoespaciada ni etiquetas de colores, y el hover en el CSS.
+    let ruido = 0;
+    recorrerArbol(nodosConClase(todas.arbol, 'res')[0], n => { const cl = n.props && n.props.className, st = n.props && n.props.style; if ((typeof cl === 'string' && /text-mono|badge/.test(cl)) || (st && st.fontFamily)) ruido++; });
+    cifras.ruido = ruido;
+    if (ruido) F('[D]: la pantalla volvio a usar monoespaciada o etiquetas de color (' + ruido + ')');
+    const css = leer(INDEX(raiz));
+    if (css.indexOf('.tc-ledger .b { visibility: hidden; }') === -1 || css.indexOf('.tc-ledger tr.fl:hover .b { visibility: visible; }') === -1) F('[D]: se perdio la regla de hover de "Desmarcar"');
+
+    // [E] Mientras carga no afirma nada.
+    const carg = texto(dibujar(undefined, [], false).arbol);
+    if (carg.indexOf('Cargando') === -1 || carg.indexOf('Todo cobrado') !== -1) F('[E]: mientras carga afirma "Todo cobrado"');
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'una cuota cuenta como recibida entera aunque el tercero solo haya puesto una parte',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'terceros.js');
+    const src = leer(p);
+    const aguja = 'const recibido = c.tercero_pagado ? q.total : reembolsoCuota(q);';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro el reparto de la cuota en terceros.js');
+    fs.writeFileSync(p, src.replace(aguja, 'const recibido = q.total;'), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;
