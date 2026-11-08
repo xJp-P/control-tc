@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control TC · Mis compras v7</title>
+<!--
+  PROTOTIPO ESTATICO de la vista global "Mis compras", linea v7. No toca la app. Datos FICTICIOS.
+  Funciona SIN JavaScript: el tema, el ciclo y los despliegues son CSS puro (radios y checkboxes con :has()).
+  Las clases ds-*, dash-*, res-* y tb-* son las de produccion; lo nuevo de esta pantalla va con prefijo mc-*.
+
+  Que muestra:
+    - Solo lo personal, en todas las tarjetas activas: sin terceros ni avances.
+    - Una compra a cuotas suma unicamente la cuota de ese ciclo, y lo indica ("Cuota 2/12").
+    - Arranca siempre en el ciclo en curso, con un enlace discreto al mes anterior.
+    - Una fila por tarjeta con su corte; al abrirla, una tabla de solo lectura con la fecha una vez por dia.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* La letra local de la app; el enlace a Google queda solo de respaldo para la vista previa. */
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: swap; src: url(../../public/fonts/inter-latin-wght.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+/* ═══ TOKENS v7 (los mismos valores de public/index.html). ═══ */
+:root {
+  --transition: 0.2s ease;
+  --font: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --r-lg: 18px; --r-md: 12px; --ease: cubic-bezier(.2, .7, .2, 1);
+  color-scheme: dark;
+  --bg-primary: #000000; --bg-sidebar: #000000;
+  --surface: #0a0a0a; --surface-2: #111111; --surface-3: #191919; --thumb: #2a2a2a;
+  --line: rgba(255,255,255,0.08); --line-strong: rgba(255,255,255,0.16);
+  --highlight: inset 0 1px 0 rgba(255,255,255,0.035); --panel-shadow: 0 0 0 0 transparent;
+  --text: #f5f5f4; --text-2: #a3a3a0; --text-3: #858580;
+  --inverse-bg: #f5f5f4; --inverse-text: #0a0a0a; --accent: #5b9bf0;
+  --s-compras: #3987e5; --s-diferidas: #d95926; --s-avances: #199e70;
+  --track: rgba(255,255,255,0.07); --bar-muted: rgba(255,255,255,0.16);
+  --good: #0ca30c; --good-text: #3fb37f; --good-soft: rgba(12,163,12,0.14);
+  --warn: #fab219; --warn-text: #f2b33d; --warn-soft: rgba(250,178,25,0.12);
+  --crit: #d03b3b; --crit-text: #f06b6b; --crit-soft: rgba(208,59,59,0.16);
+  --tt-bg: #161616;
+}
+:root:has(#tema-claro:checked) {
+  color-scheme: light;
+  --bg-primary: #f6f6f3; --bg-sidebar: #f6f6f3;
+  --surface: #ffffff; --surface-2: #fbfbf9; --surface-3: #ecece8; --thumb: #ffffff;
+  --line: rgba(10,10,10,0.07); --line-strong: rgba(10,10,10,0.16);
+  --highlight: inset 0 0 0 0 transparent; --panel-shadow: 0 1px 2px rgba(20,20,16,0.04), 0 4px 16px -8px rgba(20,20,16,0.06);
+  --text: #0a0a0a; --text-2: #4b4b47; --text-3: #6b6b66;
+  --inverse-bg: #0a0a0a; --inverse-text: #fafafa; --accent: #2a6fd1;
+  --s-compras: #2a78d6; --s-diferidas: #eb6834; --s-avances: #1baf7a;
+  --track: rgba(10,10,10,0.06); --bar-muted: rgba(10,10,10,0.13);
+  --good: #0ca30c; --good-text: #17804f; --good-soft: rgba(12,163,12,0.09);
+  --warn: #fab219; --warn-text: #a86400; --warn-soft: rgba(250,178,25,0.16);
+  --crit: #d03b3b; --crit-text: #c62f35; --crit-soft: rgba(208,59,59,0.09);
+  --tt-bg: #ffffff;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--font); background: var(--bg-primary); color: var(--text); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+svg.ico { flex-shrink: 0; display: block; }
+
+/* ═══ MARCO (el de produccion: barra lateral y cabecera v7) ═══ */
+.app-layout { display: flex; min-height: 100vh; }
+.sidebar { width: 252px; flex-shrink: 0; position: sticky; top: 0; height: 100vh; background: var(--bg-sidebar); border-right: 1px solid var(--line); display: flex; flex-direction: column; z-index: 100; }
+.sidebar-header { padding: 24px 24px 20px; display: flex; align-items: center; gap: 11px; }
+.brand-mark { width: 30px; height: 30px; border-radius: 9px; background: var(--inverse-bg); color: var(--inverse-text); display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+.sidebar-logo { font-size: 15px; font-weight: 600; color: var(--text); }
+.sidebar-nav { flex: 1; padding: 4px 14px 8px; overflow-y: auto; }
+.nav-section-title { font-size: 11.5px; font-weight: 500; color: var(--text-3); padding: 20px 10px 8px; }
+.nav-item { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 0 10px; border-radius: 10px; cursor: pointer; color: var(--text-2); font-size: 13.5px; font-weight: 500; margin-bottom: 1px; }
+.nav-item:hover { background: var(--surface-2); color: var(--text); }
+.nav-item.active { background: var(--surface-3); color: var(--text); }
+.nav-card-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-card-badge { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.sidebar-footer { padding: 14px 24px 18px; font-size: 11.5px; color: var(--text-3); }
+.main-area { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.header { display: flex; align-items: center; padding: 22px 44px 18px; gap: 16px; }
+.header-title { flex: 1; min-width: 0; }
+.header-sub { font-size: 13px; color: var(--text-3); }
+.header-actions { display: flex; gap: 12px; align-items: center; }
+.theme-switch { position: relative; display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-3); border: 1px solid var(--line); }
+.theme-switch-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 999px; background: var(--thumb); box-shadow: 0 1px 2px rgba(0,0,0,.18), inset 0 0 0 1px var(--line); transition: transform .3s var(--ease); }
+:root:has(#tema-oscuro:checked) .theme-switch-thumb { transform: translateX(100%); }
+.theme-switch label { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 98px; height: 32px; border-radius: 999px; color: var(--text-3); font-weight: 500; font-size: 13px; cursor: pointer; user-select: none; }
+:root:has(#tema-claro:checked) label[for="tema-claro"], :root:has(#tema-oscuro:checked) label[for="tema-oscuro"] { color: var(--text); }
+:root:has(#tema-claro:focus-visible) label[for="tema-claro"], :root:has(#tema-oscuro:focus-visible) label[for="tema-oscuro"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.content { flex: 1; padding: 8px 44px 64px; }
+
+/* ═══ PIEZAS v7 DE PRODUCCION (copiadas de public/index.html) ═══ */
+.ds-num { font-variant-numeric: tabular-nums; }
+.ds-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--panel-shadow), var(--highlight); padding: 30px; min-width: 0; }
+.ds-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.ds-panel-title { font-size: 14px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
+.ds-dot { width: 8px; height: 8px; border-radius: 3px; flex-shrink: 0; display: inline-block; }
+.ds-kv .k { display: block; font-size: 12.5px; color: var(--text-3); }
+.ds-kv .v { display: block; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; margin-top: 2px; }
+.ds-segbar { display: flex; gap: 2px; height: 10px; margin: 34px 0 22px; }
+.ds-segbar.thin { height: 6px; margin: 20px 0 8px; }
+.ds-seg { position: relative; height: 100%; border-radius: 5px; min-width: 3px; cursor: default; outline-offset: 3px; }
+.ds-segbar.thin .ds-seg { border-radius: 3px; }
+.ds-tip { position: absolute; z-index: 40; bottom: calc(100% + 10px); left: 50%; min-width: 150px; padding: 9px 12px; border-radius: 10px; background: var(--tt-bg); color: var(--text); text-align: left; white-space: nowrap; border: 1px solid var(--line-strong); box-shadow: 0 10px 30px -8px rgba(0,0,0,.35); pointer-events: none; transform: translateX(-50%); display: none; }
+.ds-tip.start { left: 0; transform: none; }
+.ds-tip.end { left: auto; right: 0; transform: none; }
+.ds-seg:hover, .ds-seg:focus-visible { filter: brightness(1.18); z-index: 2; }
+.ds-seg:hover .ds-tip, .ds-seg:focus-visible .ds-tip { display: block; }
+.ds-tip .tv { display: block; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ds-tip .tl { display: block; font-size: 12px; color: var(--text-2); margin-top: 2px; }
+.ds-tip .ts { display: block; font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+.ds-avatar { width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; background: var(--surface-3); color: var(--text-2); font-size: 10.5px; font-weight: 600; }
+.ds-glyph { width: 40px; height: 27px; border-radius: 6px; flex-shrink: 0; position: relative; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+.ds-glyph::after { content: ''; position: absolute; left: 6px; top: 9px; width: 9px; height: 7px; border-radius: 2px; background: rgba(255,255,255,.55); }
+.ds-glyph.sm { width: 22px; height: 15px; border-radius: 4px; }
+.ds-glyph.sm::after { left: 3px; top: 5px; width: 5px; height: 4px; border-radius: 1px; }
+.res { max-width: 1480px; }
+.res-head { display: flex; align-items: center; gap: 16px; margin: 4px 0 22px; }
+.res-back { width: 38px; height: 38px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text-2); cursor: pointer; }
+.res-glyph { width: 52px; height: 34px; border-radius: 8px; }
+.res-glyph::after { left: 8px; top: 12px; width: 11px; height: 9px; }
+.res-title { flex: 1; min-width: 0; }
+.res-title h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+.res-title p { font-size: 13px; color: var(--text-3); margin-top: 2px; }
+.btn-ghost { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 13px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--text-2); font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.btn-ghost:hover { background: var(--surface-2); color: var(--text); border-color: var(--line-strong); }
+.btn-ghost.alto { height: 38px; padding: 0 16px; font-size: 13.5px; border-radius: 11px; }
+.btn-v7 { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--inverse-bg); color: var(--inverse-text); font-weight: 600; font-size: 13.5px; cursor: pointer; white-space: nowrap; }
+.res-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 26px; }
+.res-tab { position: relative; flex-shrink: 0; height: 42px; padding: 0 14px; border: 0; background: transparent; color: var(--text-3); font-size: 13.5px; font-weight: 500; cursor: pointer; }
+.res-tab:hover { color: var(--text); }
+.res-tab[aria-current="page"] { color: var(--text); }
+.res-tab[aria-current="page"]::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--text); }
+.res-section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin: 52px 0 18px; flex-wrap: wrap; }
+.res-section-head h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.res-sub { font-size: 13px; color: var(--text-3); margin-top: 3px; }
+.res-ciclo { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); }
+.res-ciclo span { min-width: 124px; text-align: center; font-size: 13px; font-weight: 500; }
+.res-ciclo button { width: 30px; height: 30px; border-radius: 999px; border: 0; background: transparent; color: var(--text-2); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.res-ciclo button:hover { background: var(--surface-3); color: var(--text); }
+.res-tag { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; color: var(--text-2); background: var(--surface-3); }
+.res-pendiente { border: 1px dashed var(--line-strong); border-radius: var(--r-lg); padding: 26px; text-align: center; color: var(--text-3); font-size: 13px; }
+.res-foot { margin-top: 56px; font-size: 12px; color: var(--text-3); text-align: center; }
+
+/* ═══ TABLAS DEL RESUMEN v7 (lo nuevo de esta pantalla) ═══ */
+.tb { margin-top: 56px; }
+
+/* Barra secundaria: cada pestaña dice cuanto suma su grupo en este corte. Sin caja alrededor: solo la activa lleva fondo. */
+.tb-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; margin: 0 0 32px -18px; }
+.tb-nav { display: flex; gap: 4px; }
+.tb-tab { display: block; padding: 10px 20px 11px 18px; border-radius: 14px; cursor: pointer; user-select: none; }
+.tb-tab .l { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
+.tb-tab .n { font-size: 12px; font-weight: 400; color: var(--text-3); }
+.tb-tab .v { display: block; margin-top: 2px; font-size: 17px; font-weight: 600; letter-spacing: -0.015em; color: var(--text-2); white-space: nowrap; }
+.tb-tab:hover { background: var(--surface-2); }
+.tb-botones { display: flex; gap: 8px; }
+
+/* Vistas: "Movimientos" enseña los tres grupos seguidos; las demas, uno solo y sin su subtitulo. */
+.tb-vista { display: none; margin-top: 56px; }
+.tb-vista:first-of-type, .tb-bar + .tb-vista { margin-top: 0; }
+.tb-sec { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 18px; }
+.tb-sec .n { font-size: 13px; font-weight: 400; color: var(--text-3); letter-spacing: 0; }
+.tb-sec.v { font-size: 14px; font-weight: 500; color: var(--text-2); margin: 40px 0 14px; }
+
+/* La tabla: las tres comparten columnas, y lo que entra al corte cae siempre en la misma vertical. */
+.tb-wrap { margin: 0 -12px; }
+.tb-t { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13.5px; }
+.c-fecha { width: 84px; } .c-resp { width: 150px; } .c-a { width: 136px; } .c-b { width: 96px; } .c-hero { width: 128px; } .c-estado { width: 150px; } .c-acc { width: 134px; }
+.tb-t th { position: sticky; top: 0; z-index: 3; background: var(--bg-primary); padding: 6px 12px 12px; font-size: 12px; font-weight: 400; color: var(--text-3); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line-strong); }
+.tb-t th.r, .tb-t td.r { text-align: right; }
+.tb-t td { padding: 13px 12px; vertical-align: top; }
+.tb-t tr.f { position: relative; }
+.tb-t tr.f:hover > td { background: var(--surface-2); }
+/* La linea tenue entre filas: el mismo token de las filas de los paneles (.ds-row). No hay linea al final
+   de la tabla ni pegada a una amortizacion abierta. Dentro de un mismo dia o grupo arranca en la descripcion. */
+.tb-t tr.f > td { border-bottom: 1px solid var(--line); }
+.tb-t tr.cont > td:first-child { border-bottom-color: transparent; }
+.tb-t tr.ult > td, .tb-t tr:has(.tb-exp:checked) > td { border-bottom-color: transparent; }
+.fe { font-size: 13px; color: var(--text-3); white-space: nowrap; line-height: 21px; }
+.d-n { display: block; font-size: 14px; font-weight: 500; line-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { display: block; font-size: 12px; color: var(--text-3); margin-top: 1px; line-height: 18px; white-space: nowrap; }
+.sub.d-s { overflow: hidden; text-overflow: ellipsis; }
+.sub.i { font-style: italic; }
+/* Un renglon secundario largo se sale hacia el aire de la izquierda, nunca hacia la columna siguiente. */
+.tb-t td.r > .sub:not(.int-inline) { display: flex; justify-content: flex-end; }
+.m { display: block; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 21px; color: var(--text); white-space: nowrap; }
+.m2 { display: block; font-size: 13.5px; font-weight: 400; line-height: 21px; color: var(--text-2); white-space: nowrap; }
+.m3 { display: block; font-size: 13px; line-height: 21px; color: var(--text-2); white-space: nowrap; }
+.apag { color: var(--text-3); font-weight: 500; }
+.apag2 { color: var(--text-2); font-weight: 500; }
+.tach { color: var(--text-3); text-decoration: line-through; text-decoration-thickness: 1px; }
+.tb-quien { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--text-2); line-height: 21px; min-width: 0; }
+.tb-quien span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-t .ds-avatar { width: 21px; height: 21px; font-size: 9.5px; }
+.tb-div { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text-3); line-height: 21px; white-space: nowrap; }
+.tb-plazo { font-size: 13px; color: var(--text-2); line-height: 21px; }
+.resp-inline, .int-inline { display: none; }
+
+/* Las partes de una compra dividida: mas adentro y mas pequeñas, sin fondo. */
+.tb-t tr.hija > td { padding-top: 9px; padding-bottom: 9px; }
+.hija-n { display: flex; align-items: center; gap: 9px; padding-left: 14px; font-size: 13px; color: var(--text-2); line-height: 21px; white-space: nowrap; overflow: hidden; }
+
+/* Estado: icono de color + texto neutro. Es un boton (abre el bolsillo) salvo lo de terceros y lo cerrado. */
+.tb-est { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 7px; height: 25px; padding: 0 9px 0 7px; margin: -2px 0 -2px -7px; border: 0; border-radius: 8px; background: transparent; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+button.tb-est { cursor: pointer; }
+button.tb-est:hover { background: var(--surface-3); color: var(--text); }
+.tb-falta { display: block; font-size: 12px; line-height: 18px; color: var(--warn-text); margin-top: 3px; white-space: nowrap; }
+
+/* REGLA DEL DIRECTOR: editar, eliminar, reversar y ordenar existen en pantalla UNICA Y EXCLUSIVAMENTE
+   mientras el raton esta sobre SU fila. Se usa visibility y no opacity: ocultos no se pueden pulsar ni
+   enfocar. Sin :focus-within a proposito: un clic dejaba la fila con foco y los botones encendidos. */
+.tb-acc { padding-left: 0 !important; }
+.tb-acc-in { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 21px; }
+.tb-t .b { visibility: hidden; }
+.tb-t tr.f:hover .b { visibility: visible; }
+.tb-ib { position: relative; z-index: 1; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); cursor: pointer; }
+.tb-ib:hover { background: var(--surface-3); color: var(--text); }
+.tb-ib.pel:hover { background: var(--crit-soft); color: var(--crit-text); }
+.tb-orden { position: relative; z-index: 1; display: inline-flex; flex-direction: column; margin-right: 2px; }
+.tb-orden button { width: 22px; height: 14px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 4px; background: transparent; color: var(--text-3); cursor: pointer; }
+.tb-orden button:hover { background: var(--surface-3); color: var(--text); }
+
+/* Desplegar: toda la fila es la zona de clic; el resto de controles queda por encima. */
+.tb-chev { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; color: var(--text-3); cursor: pointer; }
+.tb-chev::before { content: ''; position: absolute; inset: 0; }
+.tb-chev svg { transition: transform .2s var(--ease); }
+tr.f:hover .tb-chev { color: var(--text); }
+tr:has(.tb-exp:checked) .tb-chev { color: var(--text); }
+tr:has(.tb-exp:checked) .tb-chev svg { transform: rotate(180deg); }
+.tb-exp:focus-visible + .tb-chev { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* La amortizacion: lo unico elevado dentro de la tabla, justo debajo de su fila. */
+.tb-t tr.tb-det { display: none; }
+.tb-t tr:has(.tb-exp:checked) + tr.tb-det { display: table-row; }
+.tb-t tr.tb-det > td { padding: 6px 0 22px; }
+.tb-plan { padding: 26px 28px 20px; }
+.tb-plan-sub { font-size: 12.5px; color: var(--text-3); margin-top: 1px; }
+.tb-plan-lbl { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--text-3); }
+.tb-kpis { display: flex; flex-wrap: wrap; gap: 14px 52px; margin: 24px 0 8px; }
+.tb-abonos { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-top: 18px; }
+.tb-abonos .k { font-size: 12.5px; color: var(--text-3); margin-right: 4px; }
+.tb-abono { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 4px 0 11px; border-radius: 999px; background: var(--surface-3); font-size: 12.5px; color: var(--text-2); }
+.tb-abono b { font-weight: 600; color: var(--text); }
+.tb-abono button { width: 20px; height: 20px; border: 0; border-radius: 50%; background: transparent; color: var(--text-3); cursor: pointer; line-height: 1; visibility: hidden; }
+.tb-abono:hover button { visibility: visible; }
+.tb-abono button:hover { background: var(--crit-soft); color: var(--crit-text); }
+.tb-cro-wrap { margin: 18px -12px 0; max-height: 452px; overflow-y: auto; scrollbar-width: thin; }
+.tb-cro { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.tb-cro th { position: sticky; top: 0; z-index: 2; background: var(--surface); padding: 4px 12px 10px; font-size: 12px; font-weight: 400; color: var(--text-3); text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.tb-cro th.l, .tb-cro td.l { text-align: left; }
+.tb-cro td { padding: 7px 12px; text-align: right; color: var(--text-2); white-space: nowrap; border-bottom: 1px solid var(--line); }
+.tb-cro tr:last-child td, .tb-cro tr.actual td, .tb-cro tr:has(+ tr.actual) td { border-bottom-color: transparent; }
+.tb-cro tr:first-child td { padding-top: 11px; }
+.tb-cro .c { font-size: .86em; color: var(--text-3); }
+.tb-cro .tot { color: var(--text); font-weight: 500; }
+.tb-cro .abono { color: var(--good-text); }
+.tb-cro tr.pasada td, .tb-cro tr.pasada .tot { color: var(--text-3); font-weight: 400; }
+.tb-cro tr.actual td { background: var(--surface-3); color: var(--text); font-weight: 500; }
+.tb-cro tr.actual .tot { font-weight: 600; }
+.tb-cro tr.actual .c { color: var(--text-2); }
+.tb-cro tr.actual td:first-child { border-radius: 9px 0 0 9px; }
+.tb-cro tr.actual td:last-child { border-radius: 0 9px 9px 0; }
+.tb-kpis .c { font-size: .72em; font-weight: 500; color: var(--text-3); }
+.tb-cro tr.actual .res-tag { margin-left: 6px; background: var(--bg-primary); }
+
+.tb-otros { margin-top: 72px; }
+.tb-vacio { padding: 26px 0; font-size: 13px; color: var(--text-3); }
+
+/* Ventanas mas angostas (la minima de la app es 1000 px): lo secundario baja al segundo renglon. Las
+   columnas se aplastan a 0 en vez de quitarse: la fila de amortizacion ocupa 8 columnas siempre. */
+@media (max-width: 1320px) {
+  col.c-resp { width: 0; }
+  .x-resp { padding-left: 0 !important; padding-right: 0 !important; font-size: 0; }
+  .x-resp > * { display: none; }
+  .resp-inline { display: inline; }
+}
+@media (max-width: 1180px) {
+  col.c-b { width: 0; }
+  .x-b { padding-left: 0 !important; padding-right: 0 !important; font-size: 0; }
+  .x-b > * { display: none; }
+  .x-dias, .x-dif { display: none; }
+  .int-inline { display: block; }
+  .tb-bar { margin-left: 0; }
+  .tb-nav { margin-left: -18px; }
+}
+@media (max-width: 1060px) {
+  .c-fecha { width: 68px; } .c-a { width: 118px; } .c-hero { width: 116px; } .c-estado { width: 140px; } .c-acc { width: 44px; }
+  .tb-acc-in { margin-left: -90px; }
+  .tb-t tr.f:hover .b { background: var(--surface-2); }
+  .tb-t tr.f:hover .tb-ib:hover { background: var(--surface-3); }
+  .tb-t tr.f:hover .tb-ib.pel:hover { background: var(--crit-soft); }
+  .tb-ib { width: 26px; }
+  .tb-cro th, .tb-cro td { padding-left: 6px; padding-right: 6px; }
+  .tb-cro .res-tag { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+
+
+/* ═══ PIEZAS DEL PANEL SUPERIOR DEL RESUMEN (las mismas de produccion) ═══ */
+.ds-panel-aside { font-size: 12.5px; color: var(--text-3); }
+.ds-footnote { margin-top: auto; padding-top: 26px; font-size: 12px; color: var(--text-3); line-height: 1.5; }
+.ds-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 999px; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.ds-chip-good { background: var(--good-soft); color: var(--good-text); }
+.ds-chip-warn { background: var(--warn-soft); color: var(--warn-text); }
+.ds-chip-crit { background: var(--crit-soft); color: var(--crit-text); }
+.ds-chip-neutral { background: var(--surface-3); color: var(--text-2); }
+.ds-seg.track { background: var(--track); }
+.ds-tip .tl i { width: 12px; height: 2px; border-radius: 1px; display: inline-block; }
+.ds-tip .tl { display: flex; align-items: center; gap: 7px; }
+.res-actions { display: flex; gap: 8px; align-items: center; }
+.btn-ghost.icono { width: 36px; padding: 0; justify-content: center; }
+.res-top { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); gap: 24px; }
+.dash-hero { display: flex; flex-direction: column; }
+.dash-hero-figure { margin: 18px 0 0; font-size: clamp(42px, 2.6vw + 20px, 64px); font-weight: 600; letter-spacing: -0.04em; line-height: 1; white-space: nowrap; }
+.dash-hero-figure .cur { font-size: .5em; font-weight: 500; color: var(--text-3); margin-right: .16em; letter-spacing: 0; vertical-align: .62em; }
+.dash-hero-meta { display: flex; flex-wrap: wrap; gap: 10px 32px; margin-top: 18px; }
+.dash-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 16px 20px; }
+.dash-legend .name { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); }
+.dash-legend .val { display: block; font-size: 15px; font-weight: 600; margin-top: 4px; }
+.dash-legend .share { display: block; font-size: 12px; color: var(--text-3); margin-top: 1px; }
+.res-fechas { display: flex; flex-direction: column; }
+.res-bloque { padding: 18px 0; border-top: 1px solid var(--line); }
+.res-fechas .ds-panel-head + .res-bloque { border-top: 0; padding-top: 16px; }
+.res-bloque:last-child { padding-bottom: 0; }
+.res-bloque .k { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-3); }
+.res-fecha { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.15; margin-top: 4px; }
+.res-fecha.sm { font-size: 20px; letter-spacing: -0.02em; }
+.res-fecha-sub { font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+.dash-spark { margin-top: 14px; }
+.dash-spark-bars { display: flex; align-items: flex-end; gap: 8px; height: 48px; border-bottom: 1px solid var(--line-strong); }
+.dash-spark-bars .b { position: relative; flex: 1; border-radius: 4px 4px 0 0; background: var(--bar-muted); min-height: 2px; outline-offset: 3px; }
+.dash-spark-bars .b.now { background: var(--text-2); }
+.dash-spark-bars .b:hover, .dash-spark-bars .b:focus-visible { filter: brightness(1.18); z-index: 2; }
+.dash-spark-bars .b:hover .ds-tip, .dash-spark-bars .b:focus-visible .ds-tip { display: block; }
+.dash-spark-lbl { display: flex; gap: 8px; margin-top: 7px; }
+.dash-spark-lbl span { flex: 1; text-align: center; font-size: 11px; color: var(--text-3); }
+.dash-spark-lbl span.now { color: var(--text); font-weight: 500; }
+
+
+
+/* ═══ PIEZAS COMPARTIDAS QUE ESTE PROTOTIPO NECESITA (las mismas de produccion) ═══ */
+.ds-usd-pill { display: inline-block; margin-left: 10px; vertical-align: middle; font-size: 12px; font-weight: 500; letter-spacing: 0; padding: 3px 8px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); }
+.tc-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 16px; }
+.tc-cab h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.tc-cab p { font-size: 13px; color: var(--text-3); }
+
+/* ═══ MIS COMPRAS v7 (lo nuevo de esta pantalla) ═══ */
+.mc-vista { display: none; }
+/* El control de ciclo es el del Resumen; en el prototipo sus flechas son etiquetas de radios. */
+.res-ciclo label, .res-ciclo .dis { width: 30px; height: 30px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); }
+.res-ciclo label { cursor: pointer; }
+.res-ciclo label:hover { background: var(--surface-3); color: var(--text); }
+.res-ciclo .dis { opacity: .3; }
+
+.mc-sub { font-size: 13px; color: var(--text-3); margin-top: 12px; }
+/* La invitacion al mes anterior: un enlace discreto, sin peso de boton. */
+.mc-ver { color: var(--text-2); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.mc-ver:hover { color: var(--text); text-decoration-color: currentColor; }
+.mc-hero > .ds-segbar { margin-top: 30px; }
+.mc-seccion { margin-top: 44px; }
+
+/* Una fila por tarjeta: su corte, cuanto movio y cuanto suma. */
+.mc-tarjetas .c-tj { width: auto; } .mc-tarjetas .c-corte { width: 110px; } .mc-tarjetas .c-mov { width: 200px; } .mc-tarjetas .c-tot { width: 160px; } .mc-tarjetas .c-chev { width: 56px; }
+.tb-t.mc-tarjetas tr.f > td { padding-top: 15px; padding-bottom: 15px; }
+.mc-quien { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.mc-quien > span:last-child { min-width: 0; }
+.mc-mov { color: var(--text-2); font-size: 13px; line-height: 21px; }
+.mc-corte { font-size: 13px; line-height: 21px; color: var(--text-2); }
+.mc-sin .d-n, .mc-sin .m2, .mc-sin .mc-mov, .mc-sin .mc-corte { color: var(--text-3); }
+.mc-sin .ds-glyph { opacity: .5; }
+
+/* La tabla de la tarjeta: solo lectura, tres columnas y la fecha una sola vez por dia. */
+.mc-panel { padding: 8px 28px 14px; }
+.mc-libro { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13.5px; }
+.mc-libro .l-fecha { width: 76px; } .mc-libro .l-val { width: 150px; }
+.mc-libro th { position: static; background: transparent; padding: 14px 12px 12px; font-size: 12px; font-weight: 400; color: var(--text-3); text-align: left; text-transform: none; letter-spacing: 0; white-space: nowrap; border-bottom: 1px solid var(--line-strong); }
+.mc-libro th.r, .mc-libro td.r { text-align: right; }
+.mc-libro td { padding: 11px 12px; vertical-align: top; border-bottom: 1px solid var(--line); }
+.mc-libro tbody tr:hover { background: transparent; }
+.mc-libro .fe { line-height: 21px; color: var(--text-2); white-space: nowrap; }
+/* Dentro de un mismo dia, la linea tenue arranca en la descripcion. */
+.mc-libro tr.sd > td.fe { border-bottom-color: transparent; }
+.mc-libro tr.ult > td { border-bottom-color: transparent; }
+.mc-libro tr.grupo td { padding: 24px 12px 10px; font-size: 13px; }
+.mc-libro tr.grupo .nom { font-weight: 600; color: var(--text); }
+.mc-libro tr.grupo .res { float: right; color: var(--text-3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.mc-libro tr.grupo .res b { font-weight: 500; color: var(--text-2); }
+.mc-libro tr.grupo:first-child td { padding-top: 16px; }
+.mc-grid-var { max-width: 620px; margin-top: 8px; }
+
+@media (max-width: 1100px) {
+  .mc-tarjetas col.c-mov { width: 0; }
+  .mc-tarjetas .mc-colmov { padding-left: 0 !important; padding-right: 0 !important; font-size: 0; }
+  .mc-tarjetas .mc-colmov > * { display: none !important; }
+  .mc-tarjetas .c-tot { width: 140px; }
+  .mc-panel { padding: 8px 16px 12px; }
+  .mc-libro .l-val { width: 120px; } .mc-libro .l-fecha { width: 66px; }
+}
+
+:root:has(#c-2026-11:checked) .v-2026-11 { display: block; }
+:root:has(#c-2026-10:checked) .v-2026-10 { display: block; }
+:root:has(#c-2026-09:checked) .v-2026-09 { display: block; }
+</style>
+</head>
+<body>
+<input class="sr-only" type="radio" name="tema" id="tema-claro" value="light" aria-label="Tema claro">
+<input class="sr-only" type="radio" name="tema" id="tema-oscuro" value="dark" checked aria-label="Tema oscuro">
+<input class="sr-only" type="radio" name="ciclo" id="c-2026-11" checked aria-label="Ver Noviembre 2026">
+<input class="sr-only" type="radio" name="ciclo" id="c-2026-10" aria-label="Ver Octubre 2026">
+<input class="sr-only" type="radio" name="ciclo" id="c-2026-09" aria-label="Ver Septiembre 2026">
+<div class="app-layout">
+  <aside class="sidebar" aria-label="Navegación"><div class="sidebar-header"><div class="brand-mark" aria-hidden="true">TC</div><div class="sidebar-logo">Control TC</div></div>
+    <nav class="sidebar-nav"><div class="nav-item"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z M9 22V12h6v10"/></svg>Dashboard</div><div class="nav-item active"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z M3 6h18 M16 10a4 4 0 01-8 0"/></svg>Mis compras</div><div class="nav-section-title">Mis Tarjetas</div><div class="nav-item"><span class="ds-glyph sm" style="background: #2f6fd0"></span><span class="nav-card-name">Visa Platinum</span><span class="nav-card-badge">$9.812.300</span></div><div class="nav-item"><span class="ds-glyph sm" style="background: #3a3a3a"></span><span class="nav-card-name">Mastercard Black</span><span class="nav-card-badge">$4.310.420</span></div><div class="nav-item"><span class="ds-glyph sm" style="background: #7b61d9"></span><span class="nav-card-name">Nova</span><span class="nav-card-badge">$1.262.200</span></div><div class="nav-section-title"></div><div class="nav-item"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h16a2 2 0 012 2v16a2 2 0 01-2 2H4a2 2 0 01-2-2V4a2 2 0 012-2z M8 8h8v3H8z M8 14h2v2H8z M12 14h2v2h-2z M16 14h2v2h-2z M8 18h2v2H8z M12 18h2v2h-2z M16 18h2v2h-2z"/></svg>Calculadora</div><div class="nav-item"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Historial</div><div class="nav-item"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6 5.6 1.9-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z M19 14l.8 2.2 2.2.8-2.2.8L19 20l-.8-2.2L16 17l2.2-.8z"/></svg>IA Asistente</div><div class="nav-item"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 100-6 3 3 0 000 6z M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-2.82 1.17V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-2.82-1.17l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.6 15H4.5a2 2 0 110-4h.09A1.65 1.65 0 006 9.6l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 0011.6 5.6V5.5a2 2 0 114 0v.09a1.65 1.65 0 002.82 1.17l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9.6h.1a2 2 0 110 4h-.09z"/></svg>Configuracion</div></nav>
+    <div class="sidebar-footer">v7 · prototipo de Mis compras</div></aside>
+  <div class="main-area">
+    <header class="header"><div class="header-title"><div class="header-sub">Domingo, 8 de noviembre de 2026</div></div><div class="header-actions"><div class="theme-switch" role="group" aria-label="Tema"><span class="theme-switch-thumb" aria-hidden="true"></span><label for="tema-claro"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17a5 5 0 100-10 5 5 0 000 10z M12 1v2 M12 21v2 M4.22 4.22l1.42 1.42 M18.36 18.36l1.42 1.42 M1 12h2 M21 12h2 M4.22 19.78l1.42-1.42 M18.36 5.64l1.42-1.42"/></svg><span class="lbl">Claro</span></label><label for="tema-oscuro"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg><span class="lbl">Oscuro</span></label></div></div></header>
+    <main class="content"><div class="res">
+      <div class="res-head"><div class="res-title"><h1>Mis compras</h1><p>Tus compras en todas las tarjetas. Las compras a cuotas suman solo la cuota de cada ciclo.</p></div></div>
+      <div class="mc-vista v-2026-11">
+    <section aria-label="Total personal del ciclo"><article class="ds-panel dash-hero mc-hero">
+    <div class="ds-panel-head"><h2 class="ds-panel-title">Total personal del ciclo</h2><div class="res-ciclo" role="group" aria-label="Ciclo"><label for="c-2026-10" title="Ciclo anterior" aria-label="Ciclo anterior"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></label><span>Noviembre 2026</span><i class="dis" aria-hidden="true"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></i></div></div>
+    <div class="dash-hero-figure"><span class="cur">$</span>1.220.100</div>
+    <p class="mc-sub">En curso · 4 compras y 5 cuotas anteriores · <label class="mc-ver" for="c-2026-10">Ver octubre</label></p>
+    <div class="ds-segbar" role="group" aria-label="Cómo se reparte el total entre tus tarjetas"><div class="ds-seg" tabindex="0" style="flex: 843870 1 0px; background: var(--s-compras)" aria-label="Visa Platinum: $843.870 (69,2 %)"><span class="ds-tip start" aria-hidden="true"><span class="tv">$843.870</span><span class="tl"><i style="background: var(--s-compras)"></i>Visa Platinum</span><span class="ts">69,2 % del ciclo</span></span></div><div class="ds-seg" tabindex="0" style="flex: 376230 1 0px; background: color-mix(in srgb, var(--s-compras) 58%, var(--surface))" aria-label="Mastercard Black: $376.230 (30,8 %)"><span class="ds-tip end" aria-hidden="true"><span class="tv">$376.230</span><span class="tl"><i style="background: color-mix(in srgb, var(--s-compras) 58%, var(--surface))"></i>Mastercard Black</span><span class="ts">30,8 % del ciclo</span></span></div></div>
+    <div class="dash-legend"><div><span class="name"><span class="ds-dot" style="background: var(--s-compras)"></span>Visa Platinum</span><span class="val ds-num">$843.870</span><span class="share">69,2 %</span></div><div><span class="name"><span class="ds-dot" style="background: color-mix(in srgb, var(--s-compras) 58%, var(--surface))"></span>Mastercard Black</span><span class="val ds-num">$376.230</span><span class="share">30,8 %</span></div></div>
+  </article></section>
+    <section class="tb mc-seccion" aria-label="Por tarjeta"><div class="tc-cab"><h2>Por tarjeta</h2><p>Cada una con su propio corte</p></div><div class="tb-wrap"><table class="tb-t mc-tarjetas" aria-label="Tarjetas"><colgroup><col class="c-tj"><col class="c-corte"><col class="c-mov"><col class="c-tot"><col class="c-chev"></colgroup><thead><tr><th scope="col">Tarjeta</th><th scope="col">Corte</th><th scope="col" class="mc-colmov"><span>Movimientos</span></th><th scope="col" class="r">Total</th><th scope="col"><span class="sr-only">Abrir</span></th></tr></thead><tbody><tr class="f clic"><td><span class="mc-quien"><span class="ds-glyph" style="background: linear-gradient(135deg, #2f6fd0, color-mix(in srgb, #2f6fd0 55%, #000))"></span><span><span class="d-n">Visa Platinum</span><span class="sub d-s">Desde el 31 oct</span></span></span></td><td><span class="mc-corte">30 nov</span></td><td class="mc-colmov"><span class="mc-mov">3 compras · 3 cuotas</span></td><td class="r"><span class="m ds-num">$843.870</span></td><td class="tb-acc"><span class="tb-acc-in"><input class="sr-only tb-exp" type="checkbox" id="exp-2026-11-v" checked aria-label="Ver las compras de Visa Platinum"><label class="tb-chev" for="exp-2026-11-v" title="Ver las compras"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label></span></td></tr>
+      <tr class="tb-det"><td colspan="5"><div class="ds-panel tb-plan mc-panel"><table class="mc-libro"><colgroup><col class="l-fecha"><col><col class="l-val"></colgroup><thead><tr><th scope="col">Fecha</th><th scope="col">Descripción</th><th scope="col" class="r">Valor</th></tr></thead><tbody><tr class="fl"><td class="fe">6 nov</td><td><span class="d-n" title="GASOLINERA NORTE">GASOLINERA NORTE</span></td><td class="r"><span class="m ds-num">$120.000</span></td></tr><tr class="fl sd"><td class="fe">3 nov</td><td><span class="d-n" title="SUPERMERCADO LA 80">SUPERMERCADO LA 80</span></td><td class="r"><span class="m ds-num">$86.400</span></td></tr><tr class="fl"><td class="fe"></td><td><span class="d-n" title="FARMACIA CENTRAL">FARMACIA CENTRAL</span></td><td class="r"><span class="m ds-num">$31.900</span></td></tr><tr class="grupo"><td colspan="3"><span class="nom">Cuotas de compras anteriores</span><span class="res"><b>$605.570</b></span></td></tr><tr class="fl sd"><td class="fe">30 nov</td><td><span class="d-n" title="MUEBLES NOGAL">MUEBLES NOGAL</span><span class="sub d-s">Cuota 6/12 · compra de $2.400.000</span></td><td class="r"><span class="m ds-num">$226.372</span></td></tr><tr class="fl sd"><td class="fe"></td><td><span class="d-n" title="CLINICA DENTAL SONRISA">CLINICA DENTAL SONRISA</span><span class="sub d-s">Cuota 3/6 · compra de $1.200.000</span></td><td class="r"><span class="m ds-num">$215.070</span></td></tr><tr class="fl ult"><td class="fe"></td><td><span class="d-n" title="ELECTRODOMESTICOS RIO">ELECTRODOMESTICOS RIO</span><span class="sub d-s">Cuota 2/6 · tu parte: $900.000</span></td><td class="r"><span class="m ds-num">$164.128</span></td></tr></tbody></table></div></td></tr><tr class="f clic"><td><span class="mc-quien"><span class="ds-glyph" style="background: linear-gradient(135deg, #3a3a3a, color-mix(in srgb, #3a3a3a 55%, #000))"></span><span><span class="d-n">Mastercard Black</span><span class="sub d-s">Desde el 21 oct</span></span></span></td><td><span class="mc-corte">20 nov</span></td><td class="mc-colmov"><span class="mc-mov">1 compra · 2 cuotas</span></td><td class="r"><span class="m ds-num">$376.230</span></td><td class="tb-acc"><span class="tb-acc-in"><input class="sr-only tb-exp" type="checkbox" id="exp-2026-11-m" aria-label="Ver las compras de Mastercard Black"><label class="tb-chev" for="exp-2026-11-m" title="Ver las compras"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label></span></td></tr>
+      <tr class="tb-det"><td colspan="5"><div class="ds-panel tb-plan mc-panel"><table class="mc-libro"><colgroup><col class="l-fecha"><col><col class="l-val"></colgroup><thead><tr><th scope="col">Fecha</th><th scope="col">Descripción</th><th scope="col" class="r">Valor</th></tr></thead><tbody><tr class="fl"><td class="fe">25 oct</td><td><span class="d-n" title="LIBRERIA ARBOL">LIBRERIA ARBOL</span></td><td class="r"><span class="m ds-num">$64.000</span></td></tr><tr class="grupo"><td colspan="3"><span class="nom">Cuotas de compras anteriores</span><span class="res"><b>$312.230</b></span></td></tr><tr class="fl sd"><td class="fe">20 nov</td><td><span class="d-n" title="GIMNASIO ATLAS">GIMNASIO ATLAS</span><span class="sub d-s">Cuota 2/3 · compra de $480.000</span></td><td class="r"><span class="m ds-num">$160.000</span></td></tr><tr class="fl ult"><td class="fe"></td><td><span class="d-n" title="AEROLINEA ANDES">AEROLINEA ANDES</span><span class="sub d-s">Cuota 3/12 · compra de $1.560.000</span></td><td class="r"><span class="m ds-num">$152.230</span></td></tr></tbody></table></div></td></tr><tr class="f mc-sin"><td><span class="mc-quien"><span class="ds-glyph" style="background: linear-gradient(135deg, #7b61d9, color-mix(in srgb, #7b61d9 55%, #000))"></span><span><span class="d-n">Nova</span><span class="sub d-s">Desde el 16 oct</span></span></span></td><td><span class="mc-corte">15 nov</span></td><td class="mc-colmov"><span class="mc-mov">Sin compras</span></td><td class="r"><span class="m2 ds-num">$0</span></td><td></td></tr></tbody></table></div></section>
+  </div><div class="mc-vista v-2026-10">
+    <section aria-label="Total personal del ciclo"><article class="ds-panel dash-hero mc-hero">
+    <div class="ds-panel-head"><h2 class="ds-panel-title">Total personal del ciclo</h2><div class="res-ciclo" role="group" aria-label="Ciclo"><label for="c-2026-09" title="Ciclo anterior" aria-label="Ciclo anterior"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></label><span>Octubre 2026</span><label for="c-2026-11" title="Ciclo siguiente" aria-label="Ciclo siguiente"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></label></div></div>
+    <div class="dash-hero-figure"><span class="cur">$</span>2.543.382<span class="ds-usd-pill ds-num">+ USD $42.98</span></div>
+    <p class="mc-sub">19 compras y 3 cuotas anteriores</p>
+    <div class="ds-segbar" role="group" aria-label="Cómo se reparte el total entre tus tarjetas"><div class="ds-seg" tabindex="0" style="flex: 1701629 1 0px; background: var(--s-compras)" aria-label="Visa Platinum: $1.701.629 (66,9 %)"><span class="ds-tip start" aria-hidden="true"><span class="tv">$1.701.629</span><span class="tl"><i style="background: var(--s-compras)"></i>Visa Platinum</span><span class="ts">66,9 % del ciclo</span></span></div><div class="ds-seg" tabindex="0" style="flex: 754953 1 0px; background: color-mix(in srgb, var(--s-compras) 58%, var(--surface))" aria-label="Mastercard Black: $754.953 (29,7 %)"><span class="ds-tip" aria-hidden="true"><span class="tv">$754.953</span><span class="tl"><i style="background: color-mix(in srgb, var(--s-compras) 58%, var(--surface))"></i>Mastercard Black</span><span class="ts">29,7 % del ciclo</span></span></div><div class="ds-seg" tabindex="0" style="flex: 86800 1 0px; background: color-mix(in srgb, var(--s-compras) 30%, var(--surface))" aria-label="Nova: $86.800 (3,4 %)"><span class="ds-tip end" aria-hidden="true"><span class="tv">$86.800</span><span class="tl"><i style="background: color-mix(in srgb, var(--s-compras) 30%, var(--surface))"></i>Nova</span><span class="ts">3,4 % del ciclo</span></span></div></div>
+    <div class="dash-legend"><div><span class="name"><span class="ds-dot" style="background: var(--s-compras)"></span>Visa Platinum</span><span class="val ds-num">$1.701.629</span><span class="share">66,9 %</span></div><div><span class="name"><span class="ds-dot" style="background: color-mix(in srgb, var(--s-compras) 58%, var(--surface))"></span>Mastercard Black</span><span class="val ds-num">$754.953</span><span class="share">29,7 %</span></div><div><span class="name"><span class="ds-dot" style="background: color-mix(in srgb, var(--s-compras) 30%, var(--surface))"></span>Nova</span><span class="val ds-num">$86.800</span><span class="share">3,4 %</span></div></div>
+  </article></section>
+    <section class="tb mc-seccion" aria-label="Por tarjeta"><div class="tc-cab"><h2>Por tarjeta</h2><p>Cada una con su propio corte</p></div><div class="tb-wrap"><table class="tb-t mc-tarjetas" aria-label="Tarjetas"><colgroup><col class="c-tj"><col class="c-corte"><col class="c-mov"><col class="c-tot"><col class="c-chev"></colgroup><thead><tr><th scope="col">Tarjeta</th><th scope="col">Corte</th><th scope="col" class="mc-colmov"><span>Movimientos</span></th><th scope="col" class="r">Total</th><th scope="col"><span class="sr-only">Abrir</span></th></tr></thead><tbody><tr class="f clic"><td><span class="mc-quien"><span class="ds-glyph" style="background: linear-gradient(135deg, #2f6fd0, color-mix(in srgb, #2f6fd0 55%, #000))"></span><span><span class="d-n">Visa Platinum</span><span class="sub d-s">Desde el 1 oct</span></span></span></td><td><span class="mc-corte">30 oct</span></td><td class="mc-colmov"><span class="mc-mov">12 compras · 2 cuotas</span></td><td class="r"><span class="m ds-num">$1.701.629</span><span class="sub ds-num">+ USD $32.99</span></td><td class="tb-acc"><span class="tb-acc-in"><input class="sr-only tb-exp" type="checkbox" id="exp-2026-10-v" checked aria-label="Ver las compras de Visa Platinum"><label class="tb-chev" for="exp-2026-10-v" title="Ver las compras"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label></span></td></tr>
+      <tr class="tb-det"><td colspan="5"><div class="ds-panel tb-plan mc-panel"><table class="mc-libro"><colgroup><col class="l-fecha"><col><col class="l-val"></colgroup><thead><tr><th scope="col">Fecha</th><th scope="col">Descripción</th><th scope="col" class="r">Valor</th></tr></thead><tbody><tr class="fl"><td class="fe">30 oct</td><td><span class="d-n" title="TIENDA DE ROPA ALTOS">TIENDA DE ROPA ALTOS</span></td><td class="r"><span class="m ds-num">$189.900</span></td></tr><tr class="fl sd"><td class="fe">28 oct</td><td><span class="d-n" title="SUPERMERCADO LA 80">SUPERMERCADO LA 80</span></td><td class="r"><span class="m ds-num">$263.700</span></td></tr><tr class="fl"><td class="fe"></td><td><span class="d-n" title="PANADERIA DOÑA ROSA">PANADERIA DOÑA ROSA</span></td><td class="r"><span class="m ds-num">$24.100</span></td></tr><tr class="fl"><td class="fe">24 oct</td><td><span class="d-n" title="PARQUEADERO CENTRO">PARQUEADERO CENTRO</span></td><td class="r"><span class="m ds-num">$12.000</span></td></tr><tr class="fl"><td class="fe">21 oct</td><td><span class="d-n" title="RESTAURANTE EL FOGON">RESTAURANTE EL FOGON</span><span class="sub d-s">Tu parte de $249.000</span></td><td class="r"><span class="m ds-num">$124.500</span></td></tr><tr class="fl sd"><td class="fe">17 oct</td><td><span class="d-n" title="GASOLINERA NORTE">GASOLINERA NORTE</span></td><td class="r"><span class="m ds-num">$140.000</span></td></tr><tr class="fl"><td class="fe"></td><td><span class="d-n" title="LAVANDERIA AZUL">LAVANDERIA AZUL</span></td><td class="r"><span class="m ds-num">$35.000</span></td></tr><tr class="fl"><td class="fe">12 oct</td><td><span class="d-n" title="ELECTRODOMESTICOS RIO">ELECTRODOMESTICOS RIO</span><span class="sub d-s">Cuota 1/6 · tu parte: $900.000</span></td><td class="r"><span class="m ds-num">$166.953</span></td></tr><tr class="fl"><td class="fe">11 oct</td><td><span class="d-n" title="FARMACIA CENTRAL">FARMACIA CENTRAL</span></td><td class="r"><span class="m ds-num">$62.300</span></td></tr><tr class="fl"><td class="fe">8 oct</td><td><span class="d-n" title="SUPERMERCADO LA 80">SUPERMERCADO LA 80</span></td><td class="r"><span class="m ds-num">$178.200</span></td></tr><tr class="fl"><td class="fe">5 oct</td><td><span class="d-n" title="CINE PLAZA">CINE PLAZA</span><span class="sub d-s">Tu parte de $84.000</span></td><td class="r"><span class="m ds-num">$56.000</span></td></tr><tr class="fl"><td class="fe">3 oct</td><td><span class="d-n" title="CURSO EN LINEA">CURSO EN LINEA</span></td><td class="r"><span class="m ds-num">USD $32.99</span></td></tr><tr class="grupo"><td colspan="3"><span class="nom">Cuotas de compras anteriores</span><span class="res"><b>$448.976</b></span></td></tr><tr class="fl sd"><td class="fe">30 oct</td><td><span class="d-n" title="MUEBLES NOGAL">MUEBLES NOGAL</span><span class="sub d-s">Cuota 5/12 · compra de $2.400.000</span></td><td class="r"><span class="m ds-num">$230.139</span></td></tr><tr class="fl ult"><td class="fe"></td><td><span class="d-n" title="CLINICA DENTAL SONRISA">CLINICA DENTAL SONRISA</span><span class="sub d-s">Cuota 2/6 · compra de $1.200.000</span></td><td class="r"><span class="m ds-num">$218.837</span></td></tr></tbody></table></div></td></tr><tr class="f clic"><td><span class="mc-quien"><span class="ds-glyph" style="background: linear-gradient(135deg, #3a3a3a, color-mix(in srgb, #3a3a3a 55%, #000))"></span><span><span class="d-n">Mastercard Black</span><span class="sub d-s">Desde el 21 sep</span></span></span></td><td><span class="mc-corte">20 oct</span></td><td class="mc-colmov"><span class="mc-mov">5 compras · 1 cuota</span></td><td class="r"><span class="m ds-num">$754.953</span><span class="sub ds-num">+ USD $9.99</span></td><td class="tb-acc"><span class="tb-acc-in"><input class="sr-only tb-exp" type="checkbox" id="exp-2026-10-m" aria-label="Ver las compras de Mastercard Black"><label class="tb-chev" for="exp-2026-10-m" title="Ver las compras"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label></span></td></tr>
+      <tr class="tb-det"><td colspan="5"><div class="ds-panel tb-plan mc-panel"><table class="mc-libro"><colgroup><col class="l-fecha"><col><col class="l-val"></colgroup><thead><tr><th scope="col">Fecha</th><th scope="col">Descripción</th><th scope="col" class="r">Valor</th></tr></thead><tbody><tr class="fl"><td class="fe">19 oct</td><td><span class="d-n" title="ZAPATERIA PASO FIRME">ZAPATERIA PASO FIRME</span></td><td class="r"><span class="m ds-num">$219.000</span></td></tr><tr class="fl"><td class="fe">12 oct</td><td><span class="d-n" title="APP DE MUSICA">APP DE MUSICA</span></td><td class="r"><span class="m ds-num">USD $9.99</span></td></tr><tr class="fl"><td class="fe">6 oct</td><td><span class="d-n" title="LIBRERIA ARBOL">LIBRERIA ARBOL</span></td><td class="r"><span class="m ds-num">$41.500</span></td></tr><tr class="fl"><td class="fe">2 oct</td><td><span class="d-n" title="GIMNASIO ATLAS">GIMNASIO ATLAS</span><span class="sub d-s">Cuota 1/3 · compra de $480.000</span></td><td class="r"><span class="m ds-num">$160.000</span></td></tr><tr class="fl"><td class="fe">29 sep</td><td><span class="d-n" title="TALLER MOTO RAPIDA">TALLER MOTO RAPIDA</span></td><td class="r"><span class="m ds-num">$180.000</span></td></tr><tr class="grupo"><td colspan="3"><span class="nom">Cuotas de compras anteriores</span><span class="res"><b>$154.453</b></span></td></tr><tr class="fl ult"><td class="fe">20 oct</td><td><span class="d-n" title="AEROLINEA ANDES">AEROLINEA ANDES</span><span class="sub d-s">Cuota 2/12 · compra de $1.560.000</span></td><td class="r"><span class="m ds-num">$154.453</span></td></tr></tbody></table></div></td></tr><tr class="f clic"><td><span class="mc-quien"><span class="ds-glyph" style="background: linear-gradient(135deg, #7b61d9, color-mix(in srgb, #7b61d9 55%, #000))"></span><span><span class="d-n">Nova</span><span class="sub d-s">Desde el 16 sep</span></span></span></td><td><span class="mc-corte">15 oct</span></td><td class="mc-colmov"><span class="mc-mov">2 compras</span></td><td class="r"><span class="m ds-num">$86.800</span></td><td class="tb-acc"><span class="tb-acc-in"><input class="sr-only tb-exp" type="checkbox" id="exp-2026-10-n" aria-label="Ver las compras de Nova"><label class="tb-chev" for="exp-2026-10-n" title="Ver las compras"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label></span></td></tr>
+      <tr class="tb-det"><td colspan="5"><div class="ds-panel tb-plan mc-panel"><table class="mc-libro"><colgroup><col class="l-fecha"><col><col class="l-val"></colgroup><thead><tr><th scope="col">Fecha</th><th scope="col">Descripción</th><th scope="col" class="r">Valor</th></tr></thead><tbody><tr class="fl"><td class="fe">14 oct</td><td><span class="d-n" title="CAFE DE LA ESQUINA">CAFE DE LA ESQUINA</span></td><td class="r"><span class="m ds-num">$21.800</span></td></tr><tr class="fl ult"><td class="fe">30 sep</td><td><span class="d-n" title="FLORISTERIA LIRIO">FLORISTERIA LIRIO</span></td><td class="r"><span class="m ds-num">$65.000</span></td></tr></tbody></table></div></td></tr></tbody></table></div></section>
+  </div><div class="mc-vista v-2026-09">
+    <section aria-label="Total personal del ciclo"><article class="ds-panel dash-hero mc-hero">
+    <div class="ds-panel-head"><h2 class="ds-panel-title">Total personal del ciclo</h2><div class="res-ciclo" role="group" aria-label="Ciclo"><i class="dis" aria-hidden="true"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></i><span>Septiembre 2026</span><label for="c-2026-10" title="Ciclo siguiente" aria-label="Ciclo siguiente"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></label></div></div>
+    <div class="dash-hero-figure"><span class="cur">$</span>1.312.287</div>
+    <p class="mc-sub">11 compras y 1 cuota anterior</p>
+    <div class="ds-segbar" role="group" aria-label="Cómo se reparte el total entre tus tarjetas"><div class="ds-seg" tabindex="0" style="flex: 1007111 1 0px; background: var(--s-compras)" aria-label="Visa Platinum: $1.007.111 (76,7 %)"><span class="ds-tip start" aria-hidden="true"><span class="tv">$1.007.111</span><span class="tl"><i style="background: var(--s-compras)"></i>Visa Platinum</span><span class="ts">76,7 % del ciclo</span></span></div><div class="ds-seg" tabindex="0" style="flex: 288776 1 0px; background: color-mix(in srgb, var(--s-compras) 58%, var(--surface))" aria-label="Mastercard Black: $288.776 (22,0 %)"><span class="ds-tip" aria-hidden="true"><span class="tv">$288.776</span><span class="tl"><i style="background: color-mix(in srgb, var(--s-compras) 58%, var(--surface))"></i>Mastercard Black</span><span class="ts">22,0 % del ciclo</span></span></div><div class="ds-seg" tabindex="0" style="flex: 16400 1 0px; background: color-mix(in srgb, var(--s-compras) 30%, var(--surface))" aria-label="Nova: $16.400 (1,2 %)"><span class="ds-tip end" aria-hidden="true"><span class="tv">$16.400</span><span class="tl"><i style="background: color-mix(in srgb, var(--s-compras) 30%, var(--surface))"></i>Nova</span><span class="ts">1,2 % del ciclo</span></span></div></div>
+    <div class="dash-legend"><div><span class="name"><span class="ds-dot" style="background: var(--s-compras)"></span>Visa Platinum</span><span class="val ds-num">$1.007.111</span><span class="share">76,7 %</span></div><div><span class="name"><span class="ds-dot" style="background: color-mix(in srgb, var(--s-compras) 58%, var(--surface))"></span>Mastercard Black</span><span class="val ds-num">$288.776</span><span class="share">22,0 %</span></div><div><span class="name"><span class="ds-dot" style="background: color-mix(in srgb, var(--s-compras) 30%, var(--surface))"></span>Nova</span><span class="val ds-num">$16.400</span><span class="share">1,2 %</span></div></div>
+  </article></section>
+    <section class="tb mc-seccion" aria-label="Por tarjeta"><div class="tc-cab"><h2>Por tarjeta</h2><p>Cada una con su propio corte</p></div><div class="tb-wrap"><table class="tb-t mc-tarjetas" aria-label="Tarjetas"><colgroup><col class="c-tj"><col class="c-corte"><col class="c-mov"><col class="c-tot"><col class="c-chev"></colgroup><thead><tr><th scope="col">Tarjeta</th><th scope="col">Corte</th><th scope="col" class="mc-colmov"><span>Movimientos</span></th><th scope="col" class="r">Total</th><th scope="col"><span class="sr-only">Abrir</span></th></tr></thead><tbody><tr class="f clic"><td><span class="mc-quien"><span class="ds-glyph" style="background: linear-gradient(135deg, #2f6fd0, color-mix(in srgb, #2f6fd0 55%, #000))"></span><span><span class="d-n">Visa Platinum</span><span class="sub d-s">Desde el 31 ago</span></span></span></td><td><span class="mc-corte">30 sep</span></td><td class="mc-colmov"><span class="mc-mov">7 compras · 1 cuota</span></td><td class="r"><span class="m ds-num">$1.007.111</span></td><td class="tb-acc"><span class="tb-acc-in"><input class="sr-only tb-exp" type="checkbox" id="exp-2026-09-v" checked aria-label="Ver las compras de Visa Platinum"><label class="tb-chev" for="exp-2026-09-v" title="Ver las compras"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label></span></td></tr>
+      <tr class="tb-det"><td colspan="5"><div class="ds-panel tb-plan mc-panel"><table class="mc-libro"><colgroup><col class="l-fecha"><col><col class="l-val"></colgroup><thead><tr><th scope="col">Fecha</th><th scope="col">Descripción</th><th scope="col" class="r">Valor</th></tr></thead><tbody><tr class="fl"><td class="fe">27 sep</td><td><span class="d-n" title="CINE PLAZA">CINE PLAZA</span></td><td class="r"><span class="m ds-num">$42.000</span></td></tr><tr class="fl"><td class="fe">21 sep</td><td><span class="d-n" title="FARMACIA CENTRAL">FARMACIA CENTRAL</span></td><td class="r"><span class="m ds-num">$47.800</span></td></tr><tr class="fl"><td class="fe">14 sep</td><td><span class="d-n" title="RESTAURANTE EL FOGON">RESTAURANTE EL FOGON</span><span class="sub d-s">Tu parte de $192.000</span></td><td class="r"><span class="m ds-num">$96.000</span></td></tr><tr class="fl"><td class="fe">9 sep</td><td><span class="d-n" title="GASOLINERA NORTE">GASOLINERA NORTE</span></td><td class="r"><span class="m ds-num">$132.000</span></td></tr><tr class="fl"><td class="fe">5 sep</td><td><span class="d-n" title="CLINICA DENTAL SONRISA">CLINICA DENTAL SONRISA</span><span class="sub d-s">Cuota 1/6 · compra de $1.200.000</span></td><td class="r"><span class="m ds-num">$222.604</span></td></tr><tr class="fl sd"><td class="fe">2 sep</td><td><span class="d-n" title="SUPERMERCADO LA 80">SUPERMERCADO LA 80</span></td><td class="r"><span class="m ds-num">$214.300</span></td></tr><tr class="fl"><td class="fe"></td><td><span class="d-n" title="PANADERIA DOÑA ROSA">PANADERIA DOÑA ROSA</span></td><td class="r"><span class="m ds-num">$18.500</span></td></tr><tr class="grupo"><td colspan="3"><span class="nom">Cuotas de compras anteriores</span><span class="res"><b>$233.907</b></span></td></tr><tr class="fl ult"><td class="fe">30 sep</td><td><span class="d-n" title="MUEBLES NOGAL">MUEBLES NOGAL</span><span class="sub d-s">Cuota 4/12 · compra de $2.400.000</span></td><td class="r"><span class="m ds-num">$233.907</span></td></tr></tbody></table></div></td></tr><tr class="f clic"><td><span class="mc-quien"><span class="ds-glyph" style="background: linear-gradient(135deg, #3a3a3a, color-mix(in srgb, #3a3a3a 55%, #000))"></span><span><span class="d-n">Mastercard Black</span><span class="sub d-s">Desde el 21 ago</span></span></span></td><td><span class="mc-corte">20 sep</span></td><td class="mc-colmov"><span class="mc-mov">3 compras</span></td><td class="r"><span class="m ds-num">$288.776</span></td><td class="tb-acc"><span class="tb-acc-in"><input class="sr-only tb-exp" type="checkbox" id="exp-2026-09-m" aria-label="Ver las compras de Mastercard Black"><label class="tb-chev" for="exp-2026-09-m" title="Ver las compras"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label></span></td></tr>
+      <tr class="tb-det"><td colspan="5"><div class="ds-panel tb-plan mc-panel"><table class="mc-libro"><colgroup><col class="l-fecha"><col><col class="l-val"></colgroup><thead><tr><th scope="col">Fecha</th><th scope="col">Descripción</th><th scope="col" class="r">Valor</th></tr></thead><tbody><tr class="fl"><td class="fe">18 sep</td><td><span class="d-n" title="FERRETERIA EL TORNILLO">FERRETERIA EL TORNILLO</span></td><td class="r"><span class="m ds-num">$73.200</span></td></tr><tr class="fl"><td class="fe">4 sep</td><td><span class="d-n" title="LIBRERIA ARBOL">LIBRERIA ARBOL</span></td><td class="r"><span class="m ds-num">$58.900</span></td></tr><tr class="fl ult"><td class="fe">22 ago</td><td><span class="d-n" title="AEROLINEA ANDES">AEROLINEA ANDES</span><span class="sub d-s">Cuota 1/12 · compra de $1.560.000</span></td><td class="r"><span class="m ds-num">$156.676</span></td></tr></tbody></table></div></td></tr><tr class="f clic"><td><span class="mc-quien"><span class="ds-glyph" style="background: linear-gradient(135deg, #7b61d9, color-mix(in srgb, #7b61d9 55%, #000))"></span><span><span class="d-n">Nova</span><span class="sub d-s">Desde el 16 ago</span></span></span></td><td><span class="mc-corte">15 sep</span></td><td class="mc-colmov"><span class="mc-mov">1 compra</span></td><td class="r"><span class="m ds-num">$16.400</span></td><td class="tb-acc"><span class="tb-acc-in"><input class="sr-only tb-exp" type="checkbox" id="exp-2026-09-n" aria-label="Ver las compras de Nova"><label class="tb-chev" for="exp-2026-09-n" title="Ver las compras"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label></span></td></tr>
+      <tr class="tb-det"><td colspan="5"><div class="ds-panel tb-plan mc-panel"><table class="mc-libro"><colgroup><col class="l-fecha"><col><col class="l-val"></colgroup><thead><tr><th scope="col">Fecha</th><th scope="col">Descripción</th><th scope="col" class="r">Valor</th></tr></thead><tbody><tr class="fl ult"><td class="fe">10 sep</td><td><span class="d-n" title="CAFE DE LA ESQUINA">CAFE DE LA ESQUINA</span></td><td class="r"><span class="m ds-num">$16.400</span></td></tr></tbody></table></div></td></tr></tbody></table></div></section>
+  </div>
+      <section class="tb-otros" aria-label="Otros estados"><div class="res-section-head"><div><h2>Otros estados</h2><p class="res-sub">Solo en el prototipo: el ciclo en curso cuando todavía no tiene compras ni cuotas.</p></div></div>
+        <div class="mc-grid-var"><article class="ds-panel dash-hero mc-hero">
+  <div class="ds-panel-head"><h3 class="ds-panel-title">Total personal del ciclo</h3><div class="res-ciclo" aria-hidden="true"><i class="dis"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></i><span>Noviembre 2026</span><i class="dis"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></i></div></div>
+  <div class="dash-hero-figure"><span class="cur">$</span>0</div>
+  <p class="mc-sub">En curso · Aún no hay compras ni cuotas en este ciclo · <label class="mc-ver" for="c-2026-10">Ver octubre</label></p>
+</article></div>
+      </section>
+      <p class="res-foot">Control TC v7 — prototipo de Mis compras. Datos ficticios; no se conecta a la base de datos.</p>
+    </div></main>
+  </div>
+</div>
+</body>
+</html>
