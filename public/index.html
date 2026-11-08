@@ -550,6 +550,158 @@ tr.fila-cedio > td { animation: filaCede 900ms ease-out; }
   .res-top { grid-template-columns: minmax(0, 1fr); }
   .res-grid-corte { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   TABLAS DEL RESUMEN v7 (Compras, Diferidas, Avances y su amortizacion).
+   Las reglas globales de `table`, `thead th` y `tbody td` siguen sirviendo a las pestanas que
+   aun no se rediseñan: todo lo de aqui va dentro de .tb-t / .tb-cro para no tocarlas.
+   ═══════════════════════════════════════════════════════════════════ */
+.tb { margin-top: 56px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tb-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; margin: 0 0 32px -18px; }
+.tb-nav { display: flex; gap: 4px; }
+.tb-tab { display: block; padding: 10px 20px 11px 18px; border: 0; border-radius: 14px; background: transparent; color: inherit; text-align: left; cursor: pointer; user-select: none; }
+.tb-tab .l { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
+.tb-tab .n { font-size: 12px; font-weight: 400; color: var(--text-3); }
+.tb-tab .v { display: block; margin-top: 2px; font-size: 17px; font-weight: 600; letter-spacing: -0.015em; color: var(--text-2); white-space: nowrap; }
+.tb-tab .v .u { margin-left: 6px; font-size: 12.5px; font-weight: 500; letter-spacing: 0; color: var(--text-3); }
+.tb-tab:hover { background: var(--surface-2); }
+.tb-tab.activa { background: var(--surface-3); }
+.tb-tab.activa .l, .tb-tab.activa .v { color: var(--text); }
+.tb-botones { display: flex; gap: 8px; }
+.btn-ghost.alto { height: 38px; padding: 0 16px; font-size: 13.5px; border-radius: 11px; }
+.btn-ghost:disabled { opacity: .45; cursor: not-allowed; }
+
+.tb-vista + .tb-vista { margin-top: 56px; }
+.tb-sec { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 18px; }
+.tb-sec .n { font-size: 13px; font-weight: 400; color: var(--text-3); letter-spacing: 0; }
+.tb-vacio { padding: 26px 0; font-size: 13px; color: var(--text-3); }
+
+.tb-wrap { margin: 0 -12px; }
+.tb-t { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13.5px; }
+.c-fecha { width: 84px; } .c-resp { width: 150px; } .c-a { width: 136px; } .c-b { width: 96px; } .c-hero { width: 128px; } .c-estado { width: 150px; } .c-acc { width: 134px; }
+.tb-t th { position: sticky; top: -8px; z-index: 3; background: var(--bg-primary); padding: 6px 12px 12px; font-size: 12px; font-weight: 400; color: var(--text-3); text-align: left; text-transform: none; letter-spacing: 0; white-space: nowrap; border-bottom: 1px solid var(--line-strong); }
+.tb-t th.r, .tb-t td.r { text-align: right; }
+.tb-t td { padding: 13px 12px; vertical-align: top; border-bottom: 0; }
+.tb-t tbody tr:hover { background: transparent; }
+.tb-t tr.f:hover > td { background: var(--surface-2); }
+.tb-t tr.clic { cursor: pointer; }
+/* La linea tenue entre filas: el mismo token de las filas de los paneles (.ds-row). No hay linea al final
+   de la tabla ni pegada a una amortizacion abierta. Dentro de un mismo dia o grupo arranca en la descripcion. */
+.tb-t tr.f > td { border-bottom: 1px solid var(--line); }
+.tb-t tr.cont > td:first-child { border-bottom-color: transparent; }
+.tb-t tbody tr.f:last-child > td, .tb-t tr.f:has(+ tr.tb-det) > td { border-bottom-color: transparent; }
+.fe { font-size: 13px; color: var(--text-3); white-space: nowrap; line-height: 21px; }
+.tb .d-n { display: block; font-size: 14px; font-weight: 500; line-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb .sub { display: block; font-size: 12px; color: var(--text-3); margin-top: 1px; line-height: 18px; white-space: nowrap; }
+.tb .sub.d-s { overflow: hidden; text-overflow: ellipsis; }
+.tb .sub.i { font-style: italic; }
+/* Un renglon secundario largo se sale hacia el aire de la izquierda, nunca hacia la columna siguiente. */
+.tb-t td.r > .sub:not(.int-inline) { display: flex; justify-content: flex-end; }
+.tb .m { display: block; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 21px; color: var(--text); white-space: nowrap; }
+.tb .m2 { display: block; font-size: 13.5px; font-weight: 400; line-height: 21px; color: var(--text-2); white-space: nowrap; }
+.tb .m3 { display: block; font-size: 13px; line-height: 21px; color: var(--text-2); white-space: nowrap; }
+.tb .apag { color: var(--text-3); font-weight: 500; }
+.tb .apag2 { color: var(--text-2); font-weight: 500; }
+.tb .tach { color: var(--text-3); text-decoration: line-through; text-decoration-thickness: 1px; }
+.tb-quien { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--text-2); line-height: 21px; min-width: 0; }
+.tb-quien span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-t .ds-avatar { width: 21px; height: 21px; font-size: 9.5px; }
+.tb-div { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text-3); line-height: 21px; white-space: nowrap; }
+.tb-plazo { font-size: 13px; color: var(--text-2); line-height: 21px; }
+.resp-inline, .int-inline { display: none; }
+.tb-t tr.hija > td { padding-top: 9px; padding-bottom: 9px; }
+.hija-n { display: flex; align-items: center; gap: 9px; padding-left: 14px; font-size: 13px; color: var(--text-2); line-height: 21px; white-space: nowrap; overflow: hidden; }
+
+/* Estado: icono de color + texto neutro. Es un boton (abre el bolsillo) salvo lo de terceros y lo cerrado. */
+.tb-est { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 7px; height: 25px; padding: 0 9px 0 7px; margin: -2px 0 -2px -7px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+button.tb-est { cursor: pointer; }
+button.tb-est:hover { background: var(--surface-3); color: var(--text); }
+.tb-falta { display: block; font-size: 12px; line-height: 18px; color: var(--warn-text); margin-top: 3px; white-space: nowrap; }
+
+/* REGLA DEL DIRECTOR: editar, eliminar, reversar y ordenar existen en pantalla UNICA Y EXCLUSIVAMENTE
+   mientras el raton esta sobre SU fila. Se usa visibility y no opacity: ocultos no se pueden pulsar ni
+   enfocar. Sin :focus-within a proposito: un clic dejaba la fila con foco y los botones encendidos. */
+.tb-t .b { visibility: hidden; }
+.tb-t tr.f:hover .b { visibility: visible; }
+.tb-acc { padding-left: 0 !important; }
+.tb-acc-in { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 21px; }
+.tb-ib { position: relative; z-index: 1; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); cursor: pointer; }
+.tb-ib:hover { background: var(--surface-3); color: var(--text); }
+.tb-ib.pel:hover { background: var(--crit-soft); color: var(--crit-text); }
+.tb-ib:disabled { opacity: .35; cursor: not-allowed; }
+.tb-orden { position: relative; z-index: 1; display: inline-flex; flex-direction: column; margin-right: 2px; }
+.tb-orden button { width: 22px; height: 14px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 4px; background: transparent; color: var(--text-3); cursor: pointer; }
+.tb-orden button:hover { background: var(--surface-3); color: var(--text); }
+.tb-orden button:disabled { opacity: .3; cursor: not-allowed; }
+
+.tb-chev { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); cursor: pointer; }
+.tb-chev svg { transition: transform .2s var(--ease); }
+tr.f:hover .tb-chev, .tb-chev.abierta { color: var(--text); }
+.tb-chev.abierta svg { transform: rotate(180deg); }
+
+/* La amortizacion: lo unico elevado dentro de la tabla, justo debajo de su fila. */
+.tb-t tr.tb-det > td { padding: 6px 0 22px; cursor: default; }
+.tb-plan { padding: 26px 28px 20px; }
+.tb-plan-sub { font-size: 12.5px; color: var(--text-3); margin-top: 1px; }
+.tb-plan .ds-segbar.thin { margin: 20px 0 8px; }
+.tb-plan-lbl { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--text-3); }
+.tb-kpis { display: flex; flex-wrap: wrap; gap: 14px 52px; margin: 24px 0 8px; }
+.tb-kpis .c { font-size: .72em; font-weight: 500; color: var(--text-3); }
+.tb-abonos { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-top: 18px; }
+.tb-abonos .k { font-size: 12.5px; color: var(--text-3); margin-right: 4px; }
+.tb-abono { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 4px 0 11px; border-radius: 999px; background: var(--surface-3); font-size: 12.5px; color: var(--text-2); }
+.tb-abono b { font-weight: 600; color: var(--text); }
+.tb-abono button { width: 20px; height: 20px; border: 0; border-radius: 50%; background: transparent; color: var(--text-3); cursor: pointer; line-height: 1; visibility: hidden; }
+.tb-abono:hover button { visibility: visible; }
+.tb-abono button:hover { background: var(--crit-soft); color: var(--crit-text); }
+.tb-cro-wrap { margin: 18px -12px 0; max-height: 452px; overflow-y: auto; scrollbar-width: thin; }
+.tb-cro { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.tb-cro th { position: sticky; top: 0; z-index: 2; background: var(--surface); padding: 4px 12px 10px; font-size: 12px; font-weight: 400; color: var(--text-3); text-align: right; text-transform: none; letter-spacing: 0; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.tb-cro th.l, .tb-cro td.l { text-align: left; }
+.tb-cro td { padding: 7px 12px; text-align: right; color: var(--text-2); white-space: nowrap; border-bottom: 1px solid var(--line); }
+.tb-cro tbody tr:hover { background: transparent; }
+.tb-cro tbody tr:last-child td, .tb-cro tr.actual td, .tb-cro tr:has(+ tr.actual) td { border-bottom-color: transparent; }
+.tb-cro tr:first-child td { padding-top: 11px; }
+.tb-cro .c { font-size: .86em; color: var(--text-3); }
+.tb-cro .tot { color: var(--text); font-weight: 500; }
+.tb-cro .abono { color: var(--good-text); }
+.tb-cro tr.pasada td, .tb-cro tr.pasada .tot { color: var(--text-3); font-weight: 400; }
+.tb-cro tr.actual td { background: var(--surface-3); color: var(--text); font-weight: 500; }
+.tb-cro tr.actual .tot { font-weight: 600; }
+.tb-cro tr.actual .c { color: var(--text-2); }
+.tb-cro tr.actual td:first-child { border-radius: 9px 0 0 9px; }
+.tb-cro tr.actual td:last-child { border-radius: 0 9px 9px 0; }
+.tb-cro tr.actual .res-tag { margin-left: 6px; background: var(--bg-primary); }
+
+/* Ventanas mas angostas (la minima de la app es 1000 px): lo secundario baja al segundo renglon. Las
+   columnas se aplastan a 0 en vez de quitarse: la fila de amortizacion ocupa 8 columnas siempre. */
+@media (max-width: 1320px) {
+  col.c-resp { width: 0; }
+  .x-resp { padding-left: 0 !important; padding-right: 0 !important; font-size: 0; }
+  .x-resp > * { display: none; }
+  .resp-inline { display: inline; }
+}
+@media (max-width: 1180px) {
+  col.c-b { width: 0; }
+  .x-b { padding-left: 0 !important; padding-right: 0 !important; font-size: 0; }
+  .x-b > * { display: none; }
+  .x-dias, .x-dif { display: none; }
+  .int-inline { display: block; }
+  .tb-bar { margin-left: 0; }
+  .tb-nav { margin-left: -18px; }
+}
+@media (max-width: 1060px) {
+  .c-fecha { width: 68px; } .c-a { width: 118px; } .c-hero { width: 116px; } .c-estado { width: 140px; } .c-acc { width: 44px; }
+  .tb-acc-in { margin-left: -90px; }
+  .tb-t tr.f:hover .b { background: var(--surface-2); }
+  .tb-t tr.f:hover .tb-ib:hover { background: var(--surface-3); }
+  .tb-t tr.f:hover .tb-ib.pel:hover { background: var(--crit-soft); }
+  .tb-ib { width: 26px; }
+  .tb-cro th, .tb-cro td { padding-left: 6px; padding-right: 6px; }
+  .tb-cro .res-tag { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .tb-chev svg { transition: none; } }
 </style>
 </head>
 <body>

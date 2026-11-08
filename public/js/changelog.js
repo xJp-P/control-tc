@@ -13,6 +13,10 @@
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
   '7.0.0': [
+    'LAS TABLAS DE LA TARJETA, RENOVADAS. Una barra arriba (Movimientos, Compras, Diferidas y Avances) te dice cuánto suma cada grupo en el corte y te deja ver uno solo.',
+    'Editar, eliminar, reversar y ordenar aparecen solo al pasar el ratón por la fila, y una línea muy tenue separa cada movimiento.',
+    'La amortización se abre justo debajo de su compra o avance, con el avance del plan, y resalta la cuota del mes que estás viendo.',
+    'Una compra diferida aparece en Compras solo el mes en que la hiciste; después, únicamente en Diferidas. Ese primer mes se ve en las dos tablas, pero se suma una sola vez.',
     'NUEVO DISEÑO, EMPEZANDO POR EL DASHBOARD. La aplicación estrena un estilo más limpio: modo oscuro en negro puro, modo claro en blanco perla y una letra nueva pensada para leer cifras. El Dashboard es la primera pantalla rediseñada; las demás ya usan los colores nuevos y se irán rediseñando una por una.',
     'TU DEUDA DE UN VISTAZO. La cifra grande es tu deuda total, con el porcentaje del cupo que usas y una barra que la reparte en compras, diferidas y avances. Si la deuda pasa el cupo, te lo dice.',
     'PRÓXIMOS PAGOS ORDENADOS POR URGENCIA, con el total por pagar arriba: primero lo vencido, luego lo que vence en los próximos días, cada uno con su fecha límite.',

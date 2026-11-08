@@ -106,6 +106,8 @@ function CardResumen({ tarjeta, onDataChange }) {
   const [fechaPagoInput, setFechaPagoInput] = useState('');
   const [bolsilloCompra, setBolsilloCompra] = useState(null);
   const [bolsilloMonto, setBolsilloMonto] = useState('');
+  // Barra de las tablas del corte: 'todos' (los tres grupos seguidos), 'compras', 'diferidas' o 'avances'.
+  const [vistaMov, setVistaMov] = useState('todos');
 
   useEffect(() => { api('/dashboard?tarjeta_id=' + tarjeta.id + '&ciclo=' + ciclo).then(setData); }, [tarjeta.id, ciclo]);
 
@@ -932,6 +934,552 @@ function CardResumen({ tarjeta, onDataChange }) {
 
   const corteCiclo = data.extractoCiclo && data.extractoCiclo.fecha_corte;
 
+  // ─── Tablas del corte (v7) ─── Diseño aprobado en docs/prototipos/tablas_resumen_prototype.html.
+  // Las tres tablas comparten columnas: lo que entra al corte cae siempre en la misma vertical. El
+  // ciclo lo gobierna el único selector, el de "Datos del corte".
+  function seccionMovimientos() {
+    const fc = DS.fechaCorta;
+    const esFuturoCiclo = ciclo > cicloVigente(tarjeta.dia_corte);
+    // Solo Bancolombia Visa cobra intereses sobre compras intl en COP (validado con extracto real).
+    // Mastercard/Amex usan extracto dual; otros bancos (RappiCard/Nu) no se han validado todavía.
+    const fr = tarjeta.franquicia ? tarjeta.franquicia.toLowerCase() : '';
+    const dual = fr.includes('mastercard') || fr.includes('amex') || fr.includes('american express');
+    const aplicaIntl = !!(tarjeta.banco && tarjeta.banco.toLowerCase().includes('bancolombia') && !dual);
+    const calcInteresIntl = (compra) => {
+      if (!aplicaIntl) return 0;
+      if (compra.estado === 'diferida') return 0;
+      if (!compra.es_internacional) return 0;
+      const saldo = compra.valor_cop - (compra.monto_abonado || 0);
+      if (saldo <= 0) return 0;
+      // Snapshot histórico (v4.1.0): manda la tasa CONGELADA de la compra y solo se cae a la
+      // global si no la tiene. Este sitio se quedó sin migrar cuando se introdujo el snapshot, y
+      // el defecto era invisible mientras global == snapshot; al subir la tasa de la tarjeta,
+      // esta tabla empezó a exigir más bolsillo del que el backend permite guardar (que sí usa el
+      // snapshot vía objetivoBolsilloCop) → la compra no podía salir de "bolsillo parcial".
+      // GEMELA: calcInteresIntlTercero en terceros.js. Si tocas la fórmula, toca las dos.
+      const tasaIntl = (compra.tasa_intl != null ? compra.tasa_intl : tarjeta.tasa_mv_avances);
+      if (!tasaIntl) return 0;
+      const [yr, mo] = ciclo.split('-').map(Number);
+      const lastDay = new Date(yr, mo, 0).getDate();
+      const fechaCorteIntl = new Date(yr, mo - 1, Math.min(tarjeta.dia_corte, lastDay)).toISOString().slice(0, 10);
+      const dias = Math.round((new Date(fechaCorteIntl + 'T12:00:00') - new Date(compra.fecha + 'T12:00:00')) / 86400000);
+      if (dias <= 0) return 0;
+      return Math.round(saldo * tasaIntl * (dias / 30));
+    };
+
+    // Una sola definición de lo que vale cada fila: la celda y la suma de la barra leen de aquí, así
+    // que la barra no puede decir una cifra distinta de la que da sumar la tabla.
+    const valorDeFila = c => (c.estado === 'diferida' && c.cuotaCorte ? c.cuotaCorte : c.valor_cop);
+    const esPagadaFila = c => c.estado === 'pagado' || (cicloEstaPagado && c.estado === 'diferida');
+    const totalCompra = c => {
+      if (c.anulada) return 0;                     // nunca entró a la facturación
+      const valor = valorDeFila(c);
+      if (esPagadaFila(c)) return valor;           // pagada: el total bruto original, no un $0 confuso
+      const interes = calcInteresIntl(c);
+      return Math.round((interes > 0 ? valor + interes : valor) - (c.monto_abonado || 0));
+    };
+    const esUsdPura = c => !!(c.valor_usd && c.valor_usd > 0 && !valorDeFila(c));
+    const esCuotaDeDiferida = c => c.estado === 'diferida' || esSellada(c);
+
+    const diferidasCiclo = diferidas.filter(d => d.ciclos && d.ciclos.includes(ciclo));
+    const avancesCiclo = avances.filter(a => a.ciclos && a.ciclos.includes(ciclo));
+    // Compras que ese mes también están en la tabla de Diferidas: se ven en las dos, se cobran una vez.
+    const idsEnDiferidas = new Set(diferidasCiclo.map(d => d.compra_id).filter(Boolean));
+    const seCuentaEnDiferidas = c => idsEnDiferidas.has(c.id);
+
+    let copCompras = 0, usdCompras = 0, repetidas = 0;
+    const sumarCompra = c => {
+      if (esCuotaDeDiferida(c)) return;            // su cuota se suma una sola vez, en Diferidas
+      copCompras += totalCompra(c);
+      if (esUsdPura(c) && !c.anulada) usdCompras += c.valor_usd;
+    };
+    purchaseRows.forEach(item => {
+      if (item.tipo === 'grupo') {
+        item.partes.forEach(sumarCompra);
+        if (item.partes.some(seCuentaEnDiferidas)) repetidas++;
+      } else {
+        sumarCompra(item.data);
+        if (esCuotaDeDiferida(item.data) && seCuentaEnDiferidas(item.data)) repetidas++;
+      }
+    });
+    // Un plan anulado o liquidado sigue listado en su ciclo, pero el banco no cobra esa cuota: el pago
+    // minimo del backend solo suma los planes activos, y la barra tiene que decir lo mismo.
+    const planCobrado = p => p.estado === 'activo' || (cicloEstaPagado && p.estado === 'liquidado');
+    const diferidaCobrada = d => !!d._sellada || planCobrado(d);
+    const cuotaFila = d => (d.es_usd_pura ? (d.cuotaCorte || 0) : Math.round(d.cuotaCorte || 0));
+    let copDiferidas = 0, usdDiferidas = 0;
+    diferidasCiclo.filter(diferidaCobrada).forEach(d => { if (d.es_usd_pura) usdDiferidas += cuotaFila(d); else copDiferidas += cuotaFila(d); });
+    const copAvances = avancesCiclo.filter(planCobrado).reduce((s, a) => s + Math.round(a.cuotaCorte || 0), 0);
+
+    // ── Piezas ──
+    const avatar = (nombre, color) => e('span', { className: 'ds-avatar', 'aria-hidden': 'true', style: color ? { boxShadow: 'inset 0 0 0 1.5px ' + color } : undefined }, nombre ? DS.iniciales(nombre) : null);
+    const quien = (nombre, color) => nombre && e('span', { className: 'tb-quien' }, avatar(nombre, color), e('span', null, nombre));
+    const divida = n => e('span', { className: 'tb-div' }, e(Ico, { name: 'users', size: 14 }), 'Dividida · ' + n + ' partes');
+    const descripcion = (nombre, subs, persona) => {
+      const s = subs.filter(Boolean).join(' · ');
+      return [
+        e('span', { key: 'n', className: 'd-n', title: nombre }, nombre),
+        (s || persona) && e('span', { key: 's', className: 'sub d-s' }, s, persona && e('span', { className: 'resp-inline' }, (s ? ' · ' : '') + persona)),
+      ];
+    };
+    const sub = (key, texto, clase) => e('span', { key, className: 'sub ds-num' + (clase ? ' ' + clase : '') }, texto);
+    const m2 = (key, texto, clase) => e('span', { key, className: 'm2 ds-num' + (clase ? ' ' + clase : '') }, texto);
+    const m3 = (key, texto) => e('span', { key, className: 'm3 ds-num' }, texto);
+    const hija = (nombre, color) => e('span', { className: 'hija-n' }, avatar(nombre, color), nombre || 'Personal');
+    const cuotaDe = (texto) => 'Cuota ' + String(texto).replace('/', ' de ');
+    const celdaFecha = (iso, visible) => e('td', { className: 'x-fecha fe' }, visible ? fc(iso) : e('span', { className: 'sr-only' }, fc(iso)));
+    const col = () => e('colgroup', null, ['c-fecha', 'c-desc', 'c-resp', 'c-a', 'c-b', 'c-hero', 'c-estado', 'c-acc'].map(k => e('col', { key: k, className: k })));
+    const cabecera = (b, c, d, h) => e('thead', null, e('tr', null,
+      e('th', { scope: 'col', className: 'x-fecha' }, 'Fecha'), e('th', { scope: 'col' }, 'Descripción'),
+      e('th', { scope: 'col', className: 'x-resp' }, b), e('th', { scope: 'col', className: 'r x-a' }, c),
+      e('th', { scope: 'col', className: 'r x-b' }, d), e('th', { scope: 'col', className: 'r' }, h),
+      e('th', { scope: 'col', className: 'x-est' }, 'Estado'), e('th', { scope: 'col' }, e('span', { className: 'sr-only' }, 'Acciones'))));
+
+    const ESTADOS_TB = {
+      pendiente: ['circle', 'var(--text-3)', 'Pendiente'], bolsillo: ['check-circle', 'var(--good)', 'Bolsillo'],
+      bolsillo_parcial: [null, null, 'Bolsillo parcial'], pagado: ['check-circle', 'var(--good)', 'Pagado'],
+      reversada: ['undo', 'var(--text-3)', 'Reversada'], anulada: ['ban', 'var(--text-3)', 'Anulada'],
+      liquidado: ['check-circle', 'var(--text-3)', 'Liquidado'],
+    };
+    const icoEstado = k => {
+      const [icono, color] = ESTADOS_TB[k];
+      if (icono) return e(Ico, { key: 'i', name: icono, size: 15, color });
+      return e('svg', { key: 'i', width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'var(--warn)', strokeWidth: 1.8, 'aria-hidden': 'true' },
+        e('path', { d: 'M12 21a9 9 0 100-18 9 9 0 000 18z' }), e('path', { d: 'M12 6.5a5.5 5.5 0 010 11z', fill: 'var(--warn)', stroke: 'none' }));
+    };
+    // Estado: icono de color y texto neutro. Es botón solo si abre el bolsillo; el de un tercero no
+    // se edita aquí (su bolsillo es lo que te reembolsó), pero sigue explicándolo al pulsarlo.
+    const estadoTb = (k, o) => {
+      o = o || {};
+      const nodo = o.pulsable
+        ? e('button', { key: 'e', type: 'button', className: 'tb-est', title: o.titulo, onClick: o.onClick }, icoEstado(k), ESTADOS_TB[k][2])
+        : e('span', { key: 'e', className: 'tb-est', title: o.titulo, onClick: o.onClick }, icoEstado(k), ESTADOS_TB[k][2]);
+      return [nodo, o.falta > 0 ? e('span', { key: 'f', className: 'tb-falta ds-num' }, 'Falta ' + fmtCOP(o.falta)) : null];
+    };
+    const AVISO_TERCERO = 'Gestionar abono desde la pestaña Terceros';
+    const AVISO_BOLSILLO = 'Clic para gestionar bolsillo';
+
+    // Los botones de acción llevan la clase `b`: solo existen con el ratón sobre su fila (ver el CSS).
+    const accion = (icono, titulo, onClick, op) => e('button', Object.assign({
+      key: icono, type: 'button', className: 'tb-ib b' + (op && op.peligro ? ' pel' : ''), title: titulo, 'aria-label': titulo,
+      onClick: ev => { ev.stopPropagation(); onClick(); },
+    }, op && op.disabled ? { disabled: true } : null), e(Ico, { name: icono, size: 15 }));
+    const acciones = (...hijos) => e('td', { className: 'tb-acc' }, e('span', { className: 'tb-acc-in' }, hijos));
+    const chevron = (abierta, nombre, onClick) => e('button', {
+      key: 'chev', type: 'button', className: 'tb-chev' + (abierta ? ' abierta' : ''), title: 'Ver amortización',
+      'aria-label': 'Ver amortización de ' + nombre, 'aria-expanded': abierta,
+      onClick: ev => { ev.stopPropagation(); onClick(); },
+    }, e(Ico, { name: 'chevron-down', size: 16 }));
+
+    // Clase de animacion de una fila recien reordenada. Devuelve '' cuando no hay movimiento en
+    // curso, asi que no ensucia el className del resto del tiempo.
+    // La key de una fila animada lleva el tick del movimiento: al cambiar, React DESMONTA y
+    // remonta ese <tr>, que es lo unico que hace que el navegador lance la animacion otra vez.
+    // Reordenar sin esto solo mueve el nodo, y mover un nodo no reinicia sus animaciones.
+    const keyMov = (base, clase) => (clase && filasMovidas ? base + '~' + filasMovidas.tick : base);
+    const claseMov = (id) => {
+      if (!filasMovidas) return '';
+      if ((filasMovidas.movidas || []).indexOf(id) !== -1) return 'fila-movida-' + filasMovidas.dir;
+      if ((filasMovidas.cedieron || []).indexOf(id) !== -1) return 'fila-cedio';
+      return '';
+    };
+    // Flechas de orden manual. Se deshabilitan en los bordes del día con el aviso educativo en el
+    // `title`, para que se lea ANTES de pulsar y no como un error después.
+    const AVISO_BORDE = 'Para mover esta compra a otro dia, por favor edite la fecha manualmente.';
+    const flechasOrden = (c, row) => {
+      const btn = (dir, icono, tope) => e('button', {
+        key: dir, type: 'button', disabled: !!tope,
+        title: tope ? AVISO_BORDE : ('Mover ' + dir + ' dentro del ' + fmtDate(c.fecha)),
+        'aria-label': 'Mover ' + dir,
+        onClick: () => { if (tope) { toastErr(AVISO_BORDE); return; } moverCompra(c, dir); },
+      }, e(Ico, { name: icono, size: 12 }));
+      return e('span', { key: 'orden', className: 'tb-orden b' }, btn('arriba', 'chevron-up', row._primeroDia), btn('abajo', 'chevron-down', row._ultimoDia));
+    };
+    const subTasa = c => {
+      const esIntl = !!(c.es_internacional || (c.valor_usd && c.valor_usd > 0));
+      if (!esIntl) return null;
+      const congelada = c.tasa_intl != null;
+      const tasa = congelada ? c.tasa_intl : (tarjeta.tasa_mv_avances || 0);
+      if (!tasa) return null;
+      return e('span', { key: 't', className: 'sub ds-num' + (congelada ? '' : ' i'),
+        title: congelada ? 'Tasa congelada de esta compra (la del extracto)' : 'Usando la tasa ACTUAL de la tarjeta (no congelada). Edita la compra y fija la del extracto.' }, DS.pct(Number(tasa) * 100, 4));
+    };
+    // Las dos columnas de en medio y el total de una compra. `Chico` es el tamaño de las partes de una dividida.
+    const celdasDeMonto = (c, chico) => {
+      const valor = valorDeFila(c), soloUsd = esUsdPura(c), anulada = !!c.anulada;
+      const abonado = c.monto_abonado || 0, parcial = abonado > 0 && c.estado !== 'pagado';
+      const reverso = !!c.persona_id && c.estado === 'bolsillo' && abonado > 0;
+      const interes = calcInteresIntl(c), total = totalCompra(c);
+      const principal = (k, t, cl) => chico ? m3(k, t) : m2(k, t, cl);
+      const lineaAbono = parcial && sub('ab', (reverso ? 'Reverso ' : 'Abonado ') + fmtCOP(abonado));
+      const usd = c.valor_usd > 0 ? fmtUsd(c.valor_usd) : null;
+      const enDif = esCuotaDeDiferida(c);
+      const a = aplicaIntl
+        ? [soloUsd ? principal('v', usd) : principal('v', fmtCOP(valor), anulada ? 'tach' : ''), !soloUsd && usd && sub('u', usd), lineaAbono]
+        : (parcial || anulada) ? [principal('v', fmtCOP(valor), anulada ? 'tach' : ''), lineaAbono] : null;
+      const b = aplicaIntl
+        ? [interes > 0 && principal('i', fmtCOP(interes)), subTasa(c)]
+        : (usd && !soloUsd ? principal('u', usd) : null);
+      const textoTotal = soloUsd ? usd : fmtCOP(total);
+      const hero = chico ? m3('h', textoTotal)
+        : e('span', { key: 'h', className: 'm ds-num' + (anulada ? ' apag' : enDif ? ' apag2' : '') }, textoTotal);
+      return [
+        e('td', { key: 'a', className: 'r x-a' }, a),
+        e('td', { key: 'b', className: 'r x-b' }, b),
+        e('td', { key: 'h', className: 'r' }, hero,
+          !chico && enDif && sub('nd', seCuentaEnDiferidas(c) ? 'Cuenta en Diferidas' : 'Sin cuota en este corte'),
+          !chico && interes > 0 && sub('ii', 'Int. ' + fmtCOP(interes), 'int-inline')),
+      ];
+    };
+
+    // ── Compras ──
+    const filaCompra = (c, row) => {
+      const bolsillo = c.monto_bolsillo || 0;
+      const isDif = c.estado === 'diferida';
+      const isPaidLikePast = cicloEstaPagado && isDif;
+      const interesIntl = calcInteresIntl(c);
+      const bolsilloTarget = isDif ? (c.cuotaCorte || c.valor_cop) : (c.valor_cop + (c.es_internacional && interesIntl > 0 ? interesIntl : 0));
+      // Diferidas: el estado es el REAL (pendiente/bolsillo/pagado), igual que las compras de 1 cuota:
+      // "Cuota X de Y" ya deja claro que es diferida.
+      const badgeEstado = isPaidLikePast ? 'pagado'
+        : isDif ? (esFuturoCiclo ? 'pendiente' : (Math.round(bolsillo) >= Math.round(bolsilloTarget) ? 'bolsillo' : bolsillo > 0 ? 'bolsillo_parcial' : 'pendiente'))
+        : c.estado;
+      const faltaBolsillo = (!esFuturoCiclo && badgeEstado === 'bolsillo_parcial') ? Math.round(bolsilloTarget - bolsillo) : 0;
+      const showAsPaid = c.estado === 'pagado' || isPaidLikePast;
+      const claseFila = claseMov(c.id);
+      // REVERSADA manda sobre cualquier otro estado (v6.0.0) y ANULADA manda incluso sobre reversada:
+      // la neutralización deja la compra en 'pagado', pero el cargo nunca entró a la facturación y
+      // leerlo como "Pagado" cuenta la historia al revés.
+      const estado = c.anulada ? estadoTb('anulada', { titulo: 'El banco anulo esta compra el mismo dia: nunca entro a la facturacion' })
+        : c.reversada ? estadoTb('reversada', { titulo: 'El banco devolvio esta compra; el dinero se aplico como credito' })
+        : showAsPaid ? estadoTb('pagado')
+        : estadoTb(badgeEstado, {
+            pulsable: !c.persona_id, titulo: c.persona_id ? AVISO_TERCERO : AVISO_BOLSILLO, falta: faltaBolsillo,
+            onClick: () => openBolsilloModal(c.es_internacional && interesIntl > 0 ? Object.assign({}, c, { _bolsilloTarget: bolsilloTarget }) : c),
+          });
+      return e('tr', { key: keyMov(c.id, claseFila), 'data-cid': 'c' + c.id, className: ['f', claseFila, !row._ultimoDia && 'cont'].filter(Boolean).join(' ') },
+        celdaFecha(c.fecha, row._primeroDia),
+        e('td', null, descripcion(c.descripcion, [c.nota_personal, isDif && c.cuota_num && cuotaDe(badgeCuotaLabel(c.cuota_num, c.cuotas_total, c.reprog_total))], c.persona_id ? c.persona_nombre : null)),
+        e('td', { className: 'x-resp' }, c.persona_id ? quien(c.persona_nombre, c.persona_color) : null),
+        celdasDeMonto(c),
+        e('td', null, estado),
+        acciones(
+          flechasOrden(c, row),
+          !showAsPaid && accion('edit', 'Editar', () => { setEditCompra(c); setShowCompraModal(true); }),
+          // Reversar (devolución del banco): también en compras pagadas/antiguas, que es su caso de uso.
+          (!isDif && !c.reversada && !c.anulada) ? accion('undo', 'Reversar compra (devolución del banco)', () => reverseCompra(c)) : null,
+          !showAsPaid && accion('trash', 'Eliminar', () => removeCompra(c.id), { peligro: true })
+        )
+      );
+    };
+    const filasGrupoCompra = (item) => {
+      const todasPagadas = item.partes.length > 0 && item.partes.every(c => c.estado === 'pagado');
+      const grupoPagado = cicloEstaPagado || (!item.esDiferida && todasPagadas);
+      // Estado del grupo: SIEMPRE por agregado, nunca por partes[0] ("bolsillo" falso si solo una parte está apartada).
+      const bolTotal = item.partes.reduce((s, c) => s + (c.monto_bolsillo || 0), 0);
+      const objetivo = item.partes.reduce((s, c) => s + (item.esDiferida ? (c.cuotaCorte || c.valor_cop) : c.valor_cop), 0);
+      const grupoBadge = grupoPagado ? 'pagado' : (Math.round(bolTotal) >= Math.round(objetivo) ? 'bolsillo' : bolTotal > 0 ? 'bolsillo_parcial' : 'pendiente');
+      const interes = item.partes.reduce((s, p) => s + calcInteresIntl(p), 0);
+      const total = item.partes.reduce((s, p) => s + totalCompra(p), 0);
+      const usd = item.partes.reduce((s, p) => s + (p.valor_usd || 0), 0);
+      const soloUsd = usd > 0 && !item.total;
+      const enDif = item.esDiferida;
+      const clase = item.partes.map(p => claseMov(p.id)).find(Boolean) || '';
+      const madre = e('tr', { key: keyMov('grp-' + item.grupo_id, clase), 'data-cid': 'g' + item.grupo_id, className: ['f cont', clase].filter(Boolean).join(' ') },
+        celdaFecha(item.fecha, item._primeroDia),
+        e('td', null, descripcion(item.descripcion, [item.nota_personal, item.esDiferida && 'Cuota ' + item.cuota_num + ' de ' + item.cuotas_total])),
+        e('td', { className: 'x-resp' }, divida(item.partes.length)),
+        e('td', { className: 'r x-a' }, aplicaIntl ? [soloUsd ? m2('v', fmtUsd(usd)) : m2('v', fmtCOP(item.total)), !soloUsd && usd > 0 && sub('u', fmtUsd(usd))] : null),
+        e('td', { className: 'r x-b' }, aplicaIntl ? (interes > 0 && m2('i', fmtCOP(interes))) : (usd > 0 && !soloUsd ? m2('u', fmtUsd(usd)) : null)),
+        e('td', { className: 'r' }, e('span', { className: 'm ds-num' + (enDif ? ' apag2' : '') }, soloUsd ? fmtUsd(usd) : fmtCOP(total)),
+          enDif && sub('nd', item.partes.some(seCuentaEnDiferidas) ? 'Cuenta en Diferidas' : 'Sin cuota en este corte'),
+          interes > 0 && sub('ii', 'Int. ' + fmtCOP(interes), 'int-inline')),
+        e('td', null, estadoTb(grupoBadge)),
+        acciones(
+          flechasOrden(item.partes[0], item),
+          !grupoPagado && accion('edit', 'Editar compra dividida', () => editGrupo(item)),
+          !grupoPagado && accion('trash', 'Eliminar compra dividida', () => removeGrupo(item.partes), { peligro: true })
+        ));
+      const hijas = item.partes.map((c, i) => {
+        // Por cuota: monto_bolsillo_cuota en diferidas, monto_bolsillo en las de una cuota.
+        const bol = item.esDiferida ? (c.monto_bolsillo_cuota || 0) : (c.monto_bolsillo || 0);
+        const intHija = (!item.esDiferida && c.es_internacional) ? calcInteresIntl(c) : 0;
+        const meta = item.esDiferida ? (c.cuotaCorte || c.valor_cop) : (c.valor_cop + intHija);
+        const pagada = cicloEstaPagado || c.estado === 'pagado';
+        const badge = pagada ? 'pagado'
+          : (item.esDiferida && esFuturoCiclo) ? 'pendiente'
+          : (Math.round(bol) >= Math.round(meta) ? 'bolsillo' : bol > 0 ? 'bolsillo_parcial' : 'pendiente');
+        const falta = (!esFuturoCiclo && badge === 'bolsillo_parcial') ? Math.round(meta - bol) : 0;
+        const ultima = i === item.partes.length - 1;
+        return e('tr', { key: keyMov(c.id, clase), 'data-cid': 'c' + c.id, className: ['f hija', clase, (!ultima || !item._ultimoDia) && 'cont'].filter(Boolean).join(' ') },
+          e('td', { className: 'x-fecha' }),
+          e('td', null, hija(c.persona_id ? c.persona_nombre : null, c.persona_id ? c.persona_color : null)),
+          e('td', { className: 'x-resp' }),
+          celdasDeMonto(c, true),
+          e('td', null, c.anulada ? estadoTb('anulada', { titulo: 'El banco anulo esta compra el mismo dia: nunca entro a la facturacion' })
+            : pagada ? estadoTb('pagado')
+            : estadoTb(badge, {
+                pulsable: !c.persona_id, titulo: c.persona_id ? AVISO_TERCERO : AVISO_BOLSILLO, falta,
+                onClick: () => openBolsilloModal(Object.assign({}, c, { _bolsilloTarget: meta, monto_bolsillo: bol, cuota_num: item.esDiferida ? c.cuota_num : undefined, cuotas_total: item.esDiferida ? c.cuotas_total : undefined })),
+              })),
+          e('td', { className: 'tb-acc' }));
+      });
+      return [madre].concat(hijas);
+    };
+
+    // ── Amortización: se abre debajo de SU fila y resalta la cuota del ciclo que se está viendo ──
+    const conCentavos = n => {
+      const s = fmtCOPDec(n), i = s.lastIndexOf(',');
+      return i < 0 ? s : [s.slice(0, i), e('span', { key: 'c', className: 'c' }, s.slice(i))];
+    };
+    const claseCuota = r => { const c = r.fechaCorte.slice(0, 7); return c === ciclo ? 'actual' : c < ciclo ? 'pasada' : ''; };
+    const fechaCuota = r => [fc(r.fechaCorte), r.fechaCorte.slice(0, 7) === ciclo ? e('span', { key: 't', className: 'res-tag' }, 'Este corte') : null];
+    const avancePlan = (filas, serie, monto, fm, desfase) => {
+      const n = filas.length;
+      const actual = filas.findIndex(r => r.fechaCorte.slice(0, 7) === ciclo);
+      return [
+        e('div', { key: 'seg', className: 'ds-segbar thin', role: 'group', 'aria-label': 'Avance del plan' }, filas.map((r, i) => {
+          const est = claseCuota(r);
+          const color = est === 'actual' ? 'var(' + serie + ')' : est === 'pasada' ? 'color-mix(in srgb, var(' + serie + ') 45%, transparent)' : 'var(--track)';
+          return DS.segmento({ valor: 1, color, texto: fm(monto(r)), nombre: 'Cuota ' + (r.numCuota + desfase) + ' · ' + fc(r.fechaCorte) }, i, n,
+            est === 'actual' ? 'Este corte' : est === 'pasada' ? 'Facturada' : 'Por facturar');
+        })),
+        e('div', { key: 'lbl', className: 'tb-plan-lbl' },
+          e('span', null, actual >= 0 ? 'Cuota ' + (actual + 1 + desfase) + ' de ' + (n + desfase) + ' en este corte' : null),
+          e('span', null, actual >= 0 ? (n - actual - 1) + ' por facturar' : null)),
+      ];
+    };
+    const kv = (k, v, estilo) => e('div', { key: k, className: 'ds-kv' }, e('span', { className: 'k' }, k), e('span', { className: 'v ds-num', style: estilo }, v));
+    const cro = (columnas, filas) => e('div', { className: 'tb-cro-wrap' }, e('table', { className: 'tb-cro ds-num' },
+      e('thead', null, e('tr', null, columnas.map(c => e('th', { key: c[0], scope: 'col', className: c[1] || undefined }, c[0])))),
+      e('tbody', null, filas)));
+
+    const detalleDiferida = (dd, nombre) => {
+      const usdPura = !!dd.es_usd_pura;
+      const fm = usdPura ? fmtUsd : fmtCOP, fd = usdPura ? fmtUsd : conCentavos;
+      const desfase = dd.reprog_total ? Math.max(0, dd.reprog_total - dd.num_cuotas) : 0;
+      // El motivo sale del MISMO helper que usa la fila, y se abre por la MISMA via (que relee el
+      // detalle): dos superficies, un solo criterio y un solo origen de datos para el modal.
+      const noElegible = motivoNoReprogramable(dd);
+      const uniforme = planEsUniforme(dd);
+      const filas = dd.amortizacion.map(r => {
+        // El interés diferido no lo envía el backend: es lo que la cuota cobra por encima de su período.
+        const diferido = (r.interesTotal || 0) - (r.interesPeriodo || 0);
+        return e('tr', { key: r.numCuota, className: claseCuota(r) },
+          e('td', { className: 'l' }, r.numCuota + desfase), e('td', { className: 'l' }, fechaCuota(r)), e('td', { className: 'x-dias' }, r.dias),
+          e('td', null, fm(r.saldoInicial)), e('td', null, fd(r.interesPeriodo)),
+          e('td', { className: 'x-dif' }, diferido > 0.005 ? fd(diferido) : null),
+          e('td', null, fd(r.interesTotal)), e('td', null, fm(r.cuotaCapital)), e('td', { className: 'tot' }, fm(r.totalPagar)));
+      });
+      return e('tr', { key: 'det-' + dd.id, className: 'tb-det' }, e('td', { colSpan: 8 }, e('div', { className: 'ds-panel tb-plan' },
+        e('div', { className: 'ds-panel-head' },
+          e('div', null, e('h4', { className: 'ds-panel-title' }, 'Plan de amortización'),
+            e('p', { className: 'tb-plan-sub' }, [dd.amortizacion.length + desfase + ' cuotas', DS.pct(dd.tasa_mv * 100, 2) + ' MV', 'comprada el ' + fc(dd.fecha_compra), nombre].filter(Boolean).join(' · '))),
+          e('button', { type: 'button', className: 'btn-ghost', disabled: !!noElegible,
+            title: noElegible || (uniforme ? 'Regenera el plan completo desde el inicio' : 'Reprogramar el saldo restante a un nuevo numero de cuotas'),
+            onClick: () => { if (noElegible) return; abrirReprogramar(dd.id); } },
+            e(Ico, { name: 'refresh', size: 15 }), uniforme ? 'Cambiar plan de cuotas' : 'Reprogramar saldo restante')),
+        avancePlan(dd.amortizacion, '--s-diferidas', r => r.totalPagar, fm, desfase),
+        dd.resumen && e('div', { className: 'tb-kpis' },
+          kv('Cuota capital fija', fm(dd.resumen.cuotaCapitalFija)), kv('Total intereses', fd(dd.resumen.totalIntereses)), kv('Saldo actual', fm(dd.resumen.saldoActual))),
+        cro([['#', 'l'], ['Corte', 'l'], ['Días', 'x-dias'], ['Saldo inicial'], ['Int. período'], ['Int. diferido', 'x-dif'], ['Int. total'], ['Capital'], ['Total a pagar']], filas))));
+    };
+    const detalleAvance = (ad) => {
+      const r = ad.resumen;
+      const filas = ad.amortizacion.map(f => e('tr', { key: f.numCuota, className: claseCuota(f) },
+        e('td', { className: 'l' }, f.numCuota), e('td', { className: 'l' }, fechaCuota(f)), e('td', { className: 'x-dias' }, f.dias),
+        e('td', null, fmtCOP(f.saldoInicio)), e('td', { className: 'abono' }, f.abonos > 0 ? fmtCOP(f.abonos) : null), e('td', null, conCentavos(f.interes)),
+        e('td', null, fmtCOP(f.cuotaCapital)), e('td', { className: 'tot' }, fmtCOP(f.totalExtracto)), e('td', null, fmtCOP(f.saldoFinal))));
+      return e('tr', { key: 'det-' + ad.id, className: 'tb-det' }, e('td', { colSpan: 8 }, e('div', { className: 'ds-panel tb-plan' },
+        e('div', { className: 'ds-panel-head' },
+          e('div', null, e('h4', { className: 'ds-panel-title' }, 'Plan de amortización'),
+            e('p', { className: 'tb-plan-sub' }, ad.plazo + ' meses · ' + DS.pct(ad.tasa_mv * 100, 3) + ' MV · desembolsado el ' + fc(ad.fecha_desembolso)))),
+        avancePlan(ad.amortizacion, '--s-avances', f => f.totalExtracto, fmtCOP, 0),
+        r && e('div', { className: 'tb-kpis' },
+          kv('Cuota capital fija', fmtCOP(r.cuotaCapitalFija)), kv('Intereses pagados', conCentavos(r.interesesPagados)), kv('Saldo actual', fmtCOP(r.saldoActual)),
+          kv('Cuotas restantes', r.cuotasRestantes + ' de ' + ad.amortizacion.length),
+          r.ahorroIntereses > 0 && kv('Interés ahorrado', conCentavos(r.ahorroIntereses), { color: 'var(--good-text)' })),
+        ad.abonos && ad.abonos.length > 0 && e('div', { className: 'tb-abonos' },
+          e('span', { className: 'k' }, 'Abonos a capital'),
+          ad.abonos.map(ab => e('span', { key: ab.id, className: 'tb-abono ds-num' }, fc(ab.fecha) + ' · ', e('b', null, fmtCOP(ab.monto)),
+            e('button', { type: 'button', title: 'Eliminar abono', 'aria-label': 'Eliminar abono', onClick: () => removeAbono(ab.id) }, '×')))),
+        cro([['#', 'l'], ['Corte', 'l'], ['Días', 'x-dias'], ['Saldo inicio'], ['Abonos'], ['Interés'], ['Capital'], ['Total extracto'], ['Saldo final']], filas))));
+    };
+
+    // ── Diferidas ──
+    const estadoDif = (d) => {
+      const cn = d.ciclos ? d.ciclos.indexOf(ciclo) + 1 : 1;
+      const bol = (d.bolsillo_por_cuota && d.bolsillo_por_cuota[cn]) || 0;
+      const target = d.cuotaCorte || 0;
+      if (d.estado === 'anulado') return estadoTb('anulada', { titulo: 'El banco anulo esta compra: su cuota no se cobra' });
+      if (cicloEstaPagado) return estadoTb('pagado');
+      if (d.estado === 'liquidado') return estadoTb('liquidado');
+      const badge = esFuturoCiclo ? 'pendiente' : (Math.round(bol) >= Math.round(target) && target > 0 ? 'bolsillo' : bol > 0 ? 'bolsillo_parcial' : 'pendiente');
+      return estadoTb(badge, {
+        pulsable: !d.es_de_tercero, titulo: d.es_de_tercero ? AVISO_TERCERO : 'Clic para gestionar bolsillo (cuota del corte)',
+        falta: (!esFuturoCiclo && badge === 'bolsillo_parcial') ? Math.round(target - bol) : 0,
+        onClick: (ev) => {
+          ev.stopPropagation();
+          if (d.compra_id) {
+            openBolsilloModal({ id: d.compra_id, persona_id: d.persona_id || null, descripcion: d.etiqueta + (d.es_de_tercero ? ' (' + d.persona_nombre + ')' : ''), estado: 'diferida', valor_cop: target, cuotaCorte: target, monto_bolsillo: bol, _bolsilloTarget: target, cuota_num: cn, cuotas_total: d.num_cuotas, reprog_total: d.reprog_total || null });
+          } else { openBolsilloDiferidaModal(d); }
+        },
+      });
+    };
+    const cuotaDif = d => cuotaDe(badgeCuotaLabel((d.ciclos ? d.ciclos.indexOf(ciclo) + 1 : (d.num_cuotas - d.cuotasRestantes + 1)), d.num_cuotas, d.reprog_total));
+    const fmDif = d => (d.es_usd_pura ? fmtUsd : fmtCOP);
+    const abiertaDif = d => selectedDiferida === d.id;
+    const detalleSiAbierta = (d, nombre) => (abiertaDif(d) && diferidaDetail && diferidaDetail.id === d.id ? detalleDiferida(diferidaDetail, nombre) : null);
+    const filaDiferida = (d) => {
+      const motivo = motivoNoReprogramable(d);
+      const titulo = motivo || (planEsUniforme(d) ? 'Cambiar el numero de cuotas de este plan (se regenera desde el inicio)' : 'Reprogramar el saldo restante a un nuevo numero de cuotas');
+      return [
+        e('tr', { key: d.id, className: 'f clic', onClick: () => loadDiferidaDetail(d.id) },
+          celdaFecha(d.fecha_compra, true),
+          e('td', null, descripcion(d.etiqueta, [cuotaDif(d), d.nota_personal], d.es_de_tercero ? d.persona_nombre : null)),
+          e('td', { className: 'x-resp' }, d.es_de_tercero ? quien(d.persona_nombre, d.persona_color) : null),
+          e('td', { className: 'r x-a' }, m2('s', fmDif(d)(d.saldoActual))),
+          e('td', { className: 'r x-b' }, m2('t', DS.pct(d.tasa_mv * 100, 2))),
+          e('td', { className: 'r' }, e('span', { className: 'm ds-num' + (diferidaCobrada(d) ? '' : ' apag') }, fmDif(d)(d.cuotaCorte))),
+          e('td', null, estadoDif(d)),
+          acciones(
+            accion('edit', 'Editar nombre y nota', () => { setEditDiferida(d); setShowDiferidaModal(true); }),
+            accion('refresh', titulo, () => { if (motivo) return; abrirReprogramar(d.id); }, { disabled: !!motivo }),
+            !cicloEstaPagado && accion('trash', 'Eliminar', () => removeDiferida(d.id), { peligro: true }),
+            chevron(abiertaDif(d), d.etiqueta, () => loadDiferidaDetail(d.id)))),
+        detalleSiAbierta(d),
+      ];
+    };
+    const filasGrupoDif = (gid, partes) => {
+      const primera = partes[0];
+      const cuotaG = primera.ciclos ? primera.ciclos.indexOf(ciclo) + 1 : 1;
+      const totalCuota = partes.filter(diferidaCobrada).reduce((s, p) => s + cuotaFila(p), 0);
+      const totalSaldo = partes.reduce((s, p) => s + (p.saldoActual || 0), 0);
+      const totalBol = partes.reduce((s, p) => { const cn = p.ciclos ? p.ciclos.indexOf(ciclo) + 1 : 1; return s + ((p.bolsillo_por_cuota && p.bolsillo_por_cuota[cn]) || 0); }, 0);
+      const badge = cicloEstaPagado ? 'pagado' : esFuturoCiclo ? 'pendiente' : (Math.round(totalBol) >= Math.round(totalCuota) && totalCuota > 0 ? 'bolsillo' : totalBol > 0 ? 'bolsillo_parcial' : 'pendiente');
+      const madre = e('tr', { key: 'dgrp-' + gid, className: 'f cont' },
+        celdaFecha(primera.fecha_compra, true),
+        e('td', null, descripcion(primera.etiqueta, ['Cuota ' + cuotaG + ' de ' + primera.num_cuotas, primera.nota_personal])),
+        e('td', { className: 'x-resp' }, divida(partes.length)),
+        e('td', { className: 'r x-a' }, m2('s', fmDif(primera)(totalSaldo))),
+        e('td', { className: 'r x-b' }, m2('t', DS.pct(primera.tasa_mv * 100, 2))),
+        e('td', { className: 'r' }, e('span', { className: 'm ds-num' }, fmDif(primera)(totalCuota))),
+        e('td', null, estadoTb(badge)),
+        acciones(accion('edit', 'Editar nombre y nota', () => { setEditDiferida(primera); setShowDiferidaModal(true); })));
+      const hijas = partes.flatMap((d, i) => {
+        const nombre = d.es_de_tercero ? d.persona_nombre : 'Personal';
+        return [
+          e('tr', { key: 'dchild-' + d.id, className: 'f hija clic' + (i < partes.length - 1 ? ' cont' : ''), onClick: () => loadDiferidaDetail(d.id) },
+            e('td', { className: 'x-fecha' }),
+            e('td', null, hija(d.es_de_tercero ? d.persona_nombre : null, d.es_de_tercero ? d.persona_color : null)),
+            e('td', { className: 'x-resp' }),
+            e('td', { className: 'r x-a' }, m3('s', fmDif(d)(d.saldoActual))),
+            e('td', { className: 'r x-b' }, m3('t', DS.pct(d.tasa_mv * 100, 2))),
+            e('td', { className: 'r' }, m3('c', fmDif(d)(d.cuotaCorte))),
+            e('td', null, estadoDif(d)),
+            acciones(chevron(abiertaDif(d), nombre, () => loadDiferidaDetail(d.id)))),
+          detalleSiAbierta(d, nombre),
+        ];
+      });
+      return [madre].concat(hijas);
+    };
+    // Cuota SELLADA por una reprogramación: de solo lectura, pero mientras siga impaga se le puede
+    // apartar bolsillo desde aquí. El target lleva interes_sellado, y el intercept de
+    // openBolsilloModal sigue desviando a Terceros cuando la cuota es de un tercero.
+    const filaSellada = (s) => {
+      const pagada = s.estado_sellada === 'pagado';
+      const objetivo = Math.round((s.valor_cop || 0) + (s.interes_sellado || 0));
+      const bol = Math.round(s.monto_bolsillo || 0);
+      const est = (objetivo > 0 && bol >= objetivo) ? 'bolsillo' : (bol > 0 ? 'bolsillo_parcial' : 'pendiente');
+      const etiquetaCuota = (s.cuota_num_sellada || 1) + (s.reprog_total_sellada ? '/' + s.reprog_total_sellada : '');
+      return e('tr', { key: s.id, className: 'f' },
+        celdaFecha(s.fecha_compra, true),
+        e('td', null, descripcion(s.etiqueta, [cuotaDe(etiquetaCuota)], s.es_de_tercero ? s.persona_nombre : null)),
+        e('td', { className: 'x-resp' }, s.es_de_tercero ? quien(s.persona_nombre, s.persona_color) : null),
+        e('td', { className: 'r x-a' }, m2('s', fmtCOP(s.saldoActual || 0))),
+        e('td', { className: 'r x-b' }),
+        e('td', { className: 'r' }, e('span', { className: 'm ds-num' }, fmtCOP(s.cuotaCorte))),
+        e('td', null, pagada ? estadoTb('pagado') : estadoTb(est, {
+          pulsable: !s.persona_id, titulo: s.persona_id ? AVISO_TERCERO : AVISO_BOLSILLO, falta: bol > 0 ? Math.max(0, objetivo - bol) : 0,
+          onClick: () => openBolsilloModal({ id: s.compra_id, persona_id: s.persona_id || null, descripcion: s.etiqueta + ' (cuota ' + etiquetaCuota + ')', estado: est, valor_cop: s.valor_cop, monto_bolsillo: bol, _bolsilloTarget: objetivo }),
+        })),
+        e('td', { className: 'tb-acc' }));
+    };
+    // Una dividida (una diferida por parte) se muestra como madre + hijas; el resto, filas sueltas.
+    const gruposDif = {}, entradasDif = [];
+    diferidasCiclo.forEach(d => { if (d.grupo_id && !d._sellada) { (gruposDif[d.grupo_id] = gruposDif[d.grupo_id] || []).push(d); } else { entradasDif.push({ fecha: d.fecha_compra, d }); } });
+    Object.keys(gruposDif).forEach(gid => {
+      if (gruposDif[gid].length < 2) { gruposDif[gid].forEach(d => entradasDif.push({ fecha: d.fecha_compra, d })); }
+      else { entradasDif.push({ fecha: gruposDif[gid][0].fecha_compra, gid, partes: gruposDif[gid] }); }
+    });
+    entradasDif.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+    const filasDiferidas = () => entradasDif.flatMap(x => (x.partes ? filasGrupoDif(x.gid, x.partes) : x.d._sellada ? [filaSellada(x.d)] : filaDiferida(x.d)));
+
+    // ── Avances ──
+    const filaAvance = (a) => {
+      const cn = a.ciclos ? a.ciclos.indexOf(ciclo) + 1 : 1;
+      const bol = (a.bolsillo_por_cuota && a.bolsillo_por_cuota[cn]) || 0;
+      const target = a.cuotaCorte || 0;
+      const badge = target > 0 ? (Math.round(bol) >= Math.round(target) ? 'bolsillo' : bol > 0 ? 'bolsillo_parcial' : 'pendiente') : null;
+      // Renombrar/anotar: SIEMPRE permitido. Eliminar: inmutable salvo ciclo vigente + extracto no pagado.
+      const puedeEliminar = tarjeta && calcCicloLocal(a.fecha_desembolso, tarjeta.dia_corte) === cicloVigente(tarjeta.dia_corte) && !cicloEstaPagado;
+      const abierta = selectedAvance === a.id;
+      const estado = cicloEstaPagado ? estadoTb('pagado')
+        : a.estado === 'liquidado' ? estadoTb('liquidado')
+        : badge ? estadoTb(badge, {
+            pulsable: true, titulo: 'Clic para gestionar bolsillo de esta cuota', falta: badge === 'bolsillo_parcial' ? Math.round(target - bol) : 0,
+            onClick: (ev) => { ev.stopPropagation(); openBolsilloAvanceModal(a, { cuota_num: cn, target }); },
+          }) : null;
+      return [
+        e('tr', { key: a.id, className: 'f clic', onClick: () => loadAvanceDetail(a.id) },
+          celdaFecha(a.fecha_desembolso, true),
+          e('td', null, descripcion(a.etiqueta, ['Cuota ' + cn + ' de ' + (a.ciclos ? a.ciclos.length : a.plazo), a.notas])),
+          e('td', { className: 'x-resp' }, e('span', { className: 'tb-plazo' }, a.plazo + ' meses')),
+          e('td', { className: 'r x-a' }, m2('s', fmtCOP(a.saldoActual)), sub('m', 'de ' + fmtCOP(a.monto))),
+          e('td', { className: 'r x-b' }, m2('t', DS.pct(a.tasa_mv * 100, 3))),
+          e('td', { className: 'r' }, e('span', { className: 'm ds-num' + (planCobrado(a) ? '' : ' apag') }, target > 0 ? fmtCOP(target) : '-')),
+          e('td', null, estado),
+          acciones(
+            accion('edit', 'Editar nombre y nota', () => { setEditAvance(a); setShowAvanceModal(true); }),
+            puedeEliminar && accion('trash', 'Eliminar', () => removeAvance(a.id), { peligro: true }),
+            chevron(abierta, a.etiqueta, () => loadAvanceDetail(a.id)))),
+        abierta && avanceDetail && avanceDetail.id === a.id ? detalleAvance(avanceDetail) : null,
+      ];
+    };
+
+    // ── Barra y vistas ──
+    const hayCompras = purchaseRows.length > 0;
+    const nDiferidas = entradasDif.length, nAvances = avancesCiclo.length;
+    const tab = (id, nombre, color, n, cop, usd) => e('button', {
+      key: id, type: 'button', className: 'tb-tab' + (vistaMov === id ? ' activa' : ''), 'aria-pressed': vistaMov === id, onClick: () => setVistaMov(id) },
+      e('span', { className: 'l' }, color && e('span', { className: 'ds-dot', style: { background: 'var(' + color + ')' } }), nombre, e('span', { className: 'n ds-num' }, n)),
+      e('span', { className: 'v ds-num' }, (cop > 0 || !(usd > 0)) ? fmtCOP(cop) : null, usd > 0 && e('span', { className: 'u' }, (cop > 0 ? '+ ' : '') + fmtUsd(usd))));
+    const seccion = (id, nombre, color, n, vacio, tabla) => ((vistaMov === 'todos' || vistaMov === id) && e('section', { key: id, className: 'tb-vista', 'aria-label': nombre },
+      vistaMov === 'todos' && e('h3', { className: 'tb-sec' }, e('span', { className: 'ds-dot', style: { background: 'var(' + color + ')' } }), nombre, e('span', { className: 'n ds-num' }, n)),
+      n > 0 ? e('div', { className: 'tb-wrap' }, tabla()) : e('p', { className: 'tb-vacio' }, vacio)));
+    const tablaCompras = () => e('table', { className: 'tb-t', 'aria-label': 'Compras del ciclo' }, col(),
+      aplicaIntl ? cabecera('Responsable', 'Valor', 'Interés', 'Total') : cabecera('Responsable', '', 'Valor USD', 'Valor'),
+      e('tbody', null, purchaseRows.flatMap(item => (item.tipo === 'grupo' ? filasGrupoCompra(item) : [filaCompra(item.data, item)]))));
+    const tablaDiferidas = () => e('table', { className: 'tb-t', 'aria-label': 'Diferidas del ciclo' }, col(),
+      cabecera('Responsable', 'Saldo actual', 'Tasa MV', 'Cuota del corte'), e('tbody', null, filasDiferidas()));
+    const tablaAvances = () => e('table', { className: 'tb-t', 'aria-label': 'Avances del ciclo' }, col(),
+      cabecera('Plazo', 'Saldo actual', 'Tasa MV', 'Cuota del corte'), e('tbody', null, avancesCiclo.flatMap(filaAvance)));
+
+    return e('section', { className: 'tb', 'aria-label': 'Movimientos' },
+      e('div', { className: 'tb-bar' },
+        e('div', { className: 'tb-nav', role: 'group', 'aria-label': 'Filtrar movimientos' },
+          tab('todos', 'Movimientos', null, purchaseRows.length + nDiferidas + nAvances - repetidas, copCompras + copDiferidas + copAvances, usdCompras + usdDiferidas),
+          tab('compras', 'Compras', '--s-compras', purchaseRows.length, copCompras, usdCompras),
+          tab('diferidas', 'Diferidas', '--s-diferidas', nDiferidas, copDiferidas, usdDiferidas),
+          tab('avances', 'Avances', '--s-avances', nAvances, copAvances, 0)),
+        e('div', { className: 'tb-botones' },
+          e('button', { type: 'button', className: 'btn-ghost alto', onClick: () => setShowAbonoCapitalModal(true) }, 'Abono a capital'),
+          e('button', { type: 'button', className: 'btn-v7', onClick: () => { setEditCompra(null); setEditAvance(null); setMovType('compra'); setShowMovModal(true); } }, e(Ico, { name: 'plus', size: 15 }), 'Registrar movimiento'))),
+      seccion('compras', 'Compras', '--s-compras', purchaseRows.length, 'No hay compras en este ciclo', tablaCompras),
+      seccion('diferidas', 'Diferidas', '--s-diferidas', nDiferidas, 'No hay diferidas en este ciclo', tablaDiferidas),
+      seccion('avances', 'Avances', '--s-avances', nAvances, 'No hay avances en este ciclo', tablaAvances));
+  }
+
   return e('div', null,
     e('div', { className: 'res' },
       e('section', { className: 'res-top', 'aria-label': 'Estado de la tarjeta' }, panelDeuda(), panelFechas()),
@@ -944,808 +1492,9 @@ function CardResumen({ tarjeta, onDataChange }) {
               !cicloEstaPagado && data.fechaPago && ('se paga hasta el ' + fechaCorta(data.fechaPago.fecha))].filter(Boolean).join(' · '))),
           // Un solo selector de ciclo: gobierna estos datos y también las tablas de movimientos de abajo.
           e(CicloPicker, { value: ciclo, onChange: setCiclo })),
-        e('div', { className: 'res-grid-corte' }, panelMinimo(), panelMinimoUsd(), panelIntereses(), panelPersonal(), panelMeDeben(), panelBolsillo()))
+        e('div', { className: 'res-grid-corte' }, panelMinimo(), panelMinimoUsd(), panelIntereses(), panelPersonal(), panelMeDeben(), panelBolsillo())),
+      seccionMovimientos()
     ),
-
-    // ──── Registrar Movimiento button ────
-    e('div', { className: 'toolbar', style: { marginTop: 24 } },
-      e('div', { className: 'section-title', style: { margin: 0 } }, e(Ico, { name: 'clipboard', size: 18, color: 'var(--accent)' }), ' Movimientos'),
-      e('div', { className: 'toolbar-spacer' }),
-      e('button', { className: 'btn btn-success', onClick: () => setShowAbonoCapitalModal(true), style: { marginRight: 8 } }, '$ Abono a Capital'),
-      e('button', { className: 'btn btn-primary', onClick: () => { setEditCompra(null); setEditAvance(null); setMovType('compra'); setShowMovModal(true); } }, '+ Registrar Movimiento')
-    ),
-
-    // ──── COMPRAS SECTION ────
-    e('div', { style: { marginTop: 16 } },
-      e('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 } },
-        e('div', { style: { fontSize: 15, fontWeight: 700 } }, e(Ico, { name: 'cart', size: 16, color: 'var(--warning)' }), ' Compras')
-      ),
-      (() => {
-        if (purchaseRows.length === 0) return e('div', { className: 'empty-state' }, e('div', { className: 'icon' }, e(Ico, { name: 'cart', size: 48, color: 'var(--text-muted)' })), e('div', null, 'No hay compras en este ciclo'));
-        const cicloPagadoC = !!(data.extractoCiclo && data.extractoCiclo.estado === 'pagado');
-        const esFuturoCiclo = ciclo > cicloVigente(tarjeta.dia_corte);
-        // Solo Bancolombia Visa cobra intereses sobre compras intl en COP (validado con extracto real).
-        // Mastercard/Amex usan extracto dual; otros bancos (RappiCard/Nu) no se han validado todavía.
-        const fr = tarjeta.franquicia ? tarjeta.franquicia.toLowerCase() : '';
-        const dual = fr.includes('mastercard') || fr.includes('amex') || fr.includes('american express');
-        const aplicaIntl = !!(tarjeta.banco && tarjeta.banco.toLowerCase().includes('bancolombia') && !dual);
-        const calcInteresIntl = (compra) => {
-          if (!aplicaIntl) return 0;
-          if (compra.estado === 'diferida') return 0;
-          if (!compra.es_internacional) return 0;
-          const saldo = compra.valor_cop - (compra.monto_abonado || 0);
-          if (saldo <= 0) return 0;
-          // Snapshot histórico (v4.1.0): manda la tasa CONGELADA de la compra y solo se cae a la
-          // global si no la tiene. Este sitio se quedó sin migrar cuando se introdujo el snapshot, y
-          // el defecto era invisible mientras global == snapshot; al subir la tasa de la tarjeta,
-          // esta tabla empezó a exigir más bolsillo del que el backend permite guardar (que sí usa el
-          // snapshot vía objetivoBolsilloCop) → la compra no podía salir de "bolsillo parcial".
-          // GEMELA: calcInteresIntlTercero en terceros.js. Si tocas la fórmula, toca las dos.
-          const tasaIntl = (compra.tasa_intl != null ? compra.tasa_intl : tarjeta.tasa_mv_avances);
-          if (!tasaIntl) return 0;
-          const [yr, mo] = ciclo.split('-').map(Number);
-          const lastDay = new Date(yr, mo, 0).getDate();
-          const fechaCorteIntl = new Date(yr, mo - 1, Math.min(tarjeta.dia_corte, lastDay)).toISOString().slice(0, 10);
-          const dias = Math.round((new Date(fechaCorteIntl + 'T12:00:00') - new Date(compra.fecha + 'T12:00:00')) / 86400000);
-          if (dias <= 0) return 0;
-          return Math.round(saldo * tasaIntl * (dias / 30));
-        };
-        // Flechas de orden manual. Se deshabilitan en los bordes del día con el aviso educativo en el
-        // `title`, para que se lea ANTES de pulsar y no como un error después. `row` trae los bordes
-        // que calculó purchaseRows; sin él (llamadas sin fila) no se pintan.
-        // Clase de animacion de una fila recien reordenada. Devuelve '' cuando no hay movimiento en
-        // curso, asi que no ensucia el className del resto del tiempo.
-        // La key de una fila animada lleva el tick del movimiento: al cambiar, React DESMONTA y
-        // remonta ese <tr>, que es lo unico que hace que el navegador lance la animacion otra vez.
-        // Reordenar sin esto solo mueve el nodo, y mover un nodo no reinicia sus animaciones.
-        const keyMov = (base, clase) => (clase && filasMovidas ? base + '~' + filasMovidas.tick : base);
-        const claseMov = (id) => {
-          if (!filasMovidas) return '';
-          if ((filasMovidas.movidas || []).indexOf(id) !== -1) return 'fila-movida-' + filasMovidas.dir;
-          if ((filasMovidas.cedieron || []).indexOf(id) !== -1) return 'fila-cedio';
-          return '';
-        };
-        const AVISO_BORDE = 'Para mover esta compra a otro dia, por favor edite la fecha manualmente.';
-        const flechasOrden = (c, row) => {
-          if (!row) return null;
-          const btn = (dir, icono, tope) => e('button', {
-            key: dir,
-            className: 'btn btn-sm',
-            disabled: !!tope,
-            title: tope ? AVISO_BORDE : ('Mover ' + dir + ' dentro del ' + fmtDate(c.fecha)),
-            style: Object.assign({ padding: '2px 6px', lineHeight: 1 }, tope ? { opacity: 0.35, cursor: 'not-allowed' } : null),
-            onClick: () => { if (tope) { toastErr(AVISO_BORDE); return; } moverCompra(c, dir); }
-          }, e(Ico, { name: icono, size: 12, color: 'currentColor' }));
-          return e('span', { style: { display: 'inline-flex', gap: 2, marginRight: 6, verticalAlign: 'middle' } },
-            btn('arriba', 'chevron-up', row._primeroDia), btn('abajo', 'chevron-down', row._ultimoDia));
-        };
-        const renderSingleRow = (c, row) => {
-          const abonado = c.monto_abonado || 0;
-          const tieneParcial = abonado > 0 && c.estado !== 'pagado';
-          const bolsillo = c.monto_bolsillo || 0;
-          // Crédito de reverso (NO un abono a capital del usuario): compra de tercero cubierta por su
-          // bolsillo pero con monto_abonado — el banco redujo la deuda al aplicar un reverso a esta compra.
-          // El usuario no le hace abonos a capital a compras de tercero, así que ese abonado es el crédito.
-          const esReverso = !!c.persona_id && c.estado === 'bolsillo' && abonado > 0;
-          const isDif = c.estado === 'diferida';
-          const isPaidLikePast = cicloPagadoC && isDif; // diferida en ciclo pagado
-          const interesIntl = calcInteresIntl(c);
-          const bolsilloTarget = isDif ? (c.cuotaCorte || c.valor_cop) : (c.valor_cop + (c.es_internacional && interesIntl > 0 ? interesIntl : 0));
-          // Diferidas: el badge muestra el estado REAL (pendiente/bolsillo/pagado) igual que las
-          // compras de 1 cuota — la etiqueta "Cuota X/Y" ya deja claro que es diferida (v4.4.2
-          // hizo lo mismo en Terceros; el literal 'diferida' era redundante y sin color de estado).
-          const badgeEstado = isPaidLikePast
-            ? 'pagado'
-            : isDif
-              ? (esFuturoCiclo ? 'pendiente' : (Math.round(bolsillo) >= Math.round(bolsilloTarget) ? 'bolsillo' : bolsillo > 0 ? 'bolsillo_parcial' : 'pendiente'))
-              : c.estado;
-          const faltaBolsillo = (!esFuturoCiclo && badgeEstado === 'bolsillo_parcial') ? Math.round(bolsilloTarget - bolsillo) : 0;
-          const showAsPaid = c.estado === 'pagado' || isPaidLikePast;
-          const valorMostrar = isDif && c.cuotaCorte ? c.cuotaCorte : c.valor_cop;
-          const claseFila = claseMov(c.id);
-          return e('tr', { key: keyMov(c.id, claseFila), 'data-cid': 'c' + c.id, className: claseFila, style: showAsPaid ? { background: 'rgba(52,211,153,0.10)' } : tieneParcial ? { background: 'rgba(59,130,246,0.08)' } : null },
-            e('td', null, fmtDate(c.fecha)),
-            // Descripción compacta en UNA línea: nombre + nota personal (muted) + badge de cuota +
-            // abono parcial, todos inline (flex, gap). Sin <div> en bloque para la nota → no infla
-            // la altura de la fila. flexWrap permite el salto natural solo si de verdad no cabe.
-            e('td', null,
-              e('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                e('span', null, c.descripcion),
-                c.nota_personal && e('span', { style: { fontSize: 11, color: 'var(--text-muted)' } }, c.nota_personal),
-                // El valor USD vive en su propia columna; el responsable también.
-                isDif && c.cuota_num && e('span', { style: { fontSize: 10, color: 'var(--accent)' } }, 'Cuota ' + badgeCuotaLabel(c.cuota_num, c.cuotas_total, c.reprog_total)),
-                tieneParcial && e('span', { className: 'badge badge-active', style: { fontSize: 10 } }, esReverso ? 'reverso' : 'abono parcial')
-              )
-            ),
-            // Responsable: tercero con persona-dot o "—" si es Personal.
-            e('td', { style: { fontSize: 12 } },
-              c.persona_id
-                ? e('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
-                    e('span', { style: { background: c.persona_color || 'var(--accent)', width: 8, height: 8, display: 'inline-block', borderRadius: '50%' } }),
-                    e('span', { style: { color: 'var(--text-primary)' } }, c.persona_nombre))
-                : e('span', { style: { color: 'var(--text-muted)' } }, '—')
-            ),
-            e('td', { className: 'text-right text-mono' },
-              // Si la compra es USD-pura (valor_cop=0 y valor_usd>0) mostramos "—".
-              (c.valor_usd && c.valor_usd > 0 && !valorMostrar)
-                ? e('span', { style: { color: 'var(--text-muted)' } }, '—')
-                : fmtCOP(valorMostrar),
-              // Abono parcial: el valor original queda inmutable arriba; debajo, en texto silenciado, lo
-              // abonado. El saldo neto vive en la columna Total (tarjetas con interés intl); si la tarjeta
-              // no tiene esa columna, se muestra el saldo aquí como segunda línea para no perder el dato.
-              tieneParcial && e('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, (esReverso ? 'Reverso: ' : 'Abonado: ') + fmtCOP(abonado)),
-              tieneParcial && !aplicaIntl && e('div', { style: { fontSize: 11, color: 'var(--primary)' } }, 'Saldo: ' + fmtCOP(valorMostrar - abonado))
-            ),
-            e('td', { className: 'text-right text-mono', style: { color: '#4FC3F7', fontWeight: 600 } },
-              c.valor_usd && c.valor_usd > 0
-                ? 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(c.valor_usd)
-                : e('span', { style: { color: 'var(--text-muted)' } }, '—')
-            ),
-            aplicaIntl && tasaIntlTd(c, tarjeta),
-            aplicaIntl && e('td', { className: 'text-right text-mono', style: { fontSize: 12 } }, interesIntl > 0 ? fmtCOP(interesIntl) : e('span', { style: { color: 'var(--text-muted)' } }, '—')),
-            aplicaIntl && e('td', { className: 'text-right text-mono', style: { fontWeight: (interesIntl > 0 || tieneParcial) ? 600 : undefined } },
-              // Deuda neta de la fila = valor + interés intl − abonado. En filas pagadas se muestra el
-              // total bruto original (el badge "Pagado" ya indica saldo 0) para no mostrar $0 confuso.
-              fmtCOP(showAsPaid ? valorMostrar : ((interesIntl > 0 ? valorMostrar + interesIntl : valorMostrar) - abonado))),
-            e('td', null,
-              // REVERSADA manda sobre cualquier otro estado (v6.0.0). Contablemente la compra sigue
-              // pesando en su ciclo —el banco la factura y su reverso viaja como crédito al mes que
-              // el banco descontó—, pero para el usuario el estado de esa fila es uno solo. Antes se
-              // veía el badge de "pendiente" en esta columna y otro de "Reversada" colgando de la de
-              // acciones, que descuadraba el layout y contaba dos estados para la misma compra.
-              // ANULADA manda incluso sobre reversada (no se acumulan: el backend rechaza la segunda).
-              // La neutralizacion deja la compra en estado 'pagado' con monto_abonado = valor, que es
-              // lo que hace que su deuda sea CERO en toda consulta sin tocar ninguna; pero eso NO es
-              // algo que el usuario haya pagado -el cargo nunca entro a la facturacion-, y leerlo como
-              // "Pagado" cuenta la historia al reves. Badge propio, no el de reverso: son dos caminos
-              // distintos y confundirlos es justo lo que el modelo separa.
-              c.anulada
-                ? e('span', { className: 'badge', title: 'El banco anulo esta compra el mismo dia: nunca entro a la facturacion',
-                    style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, padding: '4px 10px',
-                             background: 'rgba(148,163,184,0.15)', color: 'var(--text-muted)', border: '1px solid var(--border)' } },
-                    e(Ico, { name: 'ban', size: 12, color: 'currentColor' }), 'Anulada')
-                : c.reversada
-                ? e('span', { className: 'badge', title: 'El banco devolvio esta compra; el dinero se aplico como credito',
-                    style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, padding: '4px 10px',
-                             background: 'rgba(148,163,184,0.15)', color: 'var(--text-muted)', border: '1px solid var(--border)' } },
-                    e(Ico, { name: 'undo', size: 12, color: 'currentColor' }), 'Reversada')
-                : showAsPaid
-                ? e('span', { className: 'badge badge-pagado', style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, padding: '4px 10px' } },
-                    e(Ico, { name: 'check', size: 12, color: 'currentColor' }), 'Pagado')
-                : (c.estado !== 'pagado'
-                    ? e('span', {
-                        className: c.persona_id ? 'badge' : ('badge badge-' + badgeEstado + ' badge-clickable'),
-                        onClick: () => openBolsilloModal(c.es_internacional && interesIntl > 0 ? Object.assign({}, c, { _bolsilloTarget: bolsilloTarget }) : c),
-                        title: c.persona_id ? 'Gestionar abono desde la pestaña Terceros' : 'Clic para gestionar bolsillo',
-                        style: c.persona_id ? { background: 'var(--bg-input)', color: 'var(--text-muted)', cursor: 'not-allowed', border: '1px solid ' + estadoColor(badgeEstado) } : undefined
-                      }, badgeEstado.replace(/_/g, ' '))
-                    : null),
-              !showAsPaid && faltaBolsillo > 0 && e('div', { style: { fontSize: 11, color: 'var(--warning)', marginTop: 2 } }, 'Falta: ' + fmtCOP(faltaBolsillo))
-            ),
-            e('td', { style: { whiteSpace: 'nowrap' } },
-              // Editar/eliminar: solo mientras no esté pagada. Cuando el ciclo está pagado el badge
-              // "Pagado" vive en la columna Estado (arriba); acá queda solo la acción Reversar.
-              // Orden manual dentro del dia: va PRIMERO y no depende del estado de la compra
-              // (una pagada tambien se coloca donde el usuario quiera).
-              flechasOrden(c, row),
-              !showAsPaid && e('button', { className: 'btn btn-sm', onClick: () => { setEditCompra(c); setShowCompraModal(true); } }, e(Ico, { name: 'edit', size: 14, color: 'currentColor' })),
-              !showAsPaid && ' ',
-              !showAsPaid && e('button', { className: 'btn btn-sm btn-danger', onClick: () => removeCompra(c.id) }, e(Ico, { name: 'trash', size: 14, color: 'currentColor' })),
-              // Reversar (devolución del banco): disponible también en compras pagadas/antiguas — es su
-              // caso de uso. No aplica a diferidas (v1). Si ya se reversó, el botón desaparece y el
-              // estado se lee en la columna ESTADO, que pasa a decir "Reversada" (v6.0.0).
-              // Ternario (no `cond &&`): c.reversada es un número (0/1); con `&&` React pintaría el "0".
-              (!isDif && !c.reversada && !c.anulada) ? ' ' : null,
-              (!isDif && !c.reversada && !c.anulada) ? e('button', { className: 'btn btn-sm', title: 'Reversar compra (devolución del banco)', onClick: () => reverseCompra(c) }, e(Ico, { name: 'undo', size: 14, color: 'currentColor' })) : null
-              // El badge "Reversada" vive en la columna ESTADO, no aquí: es un estado, no una acción.
-            )
-          );
-        };
-        return e('div', { className: 'table-wrap' },
-          e('table', null,
-            // Anchos calibrados para alineación perfecta con la tabla de Diferidas (suma 1145px en ambos casos).
-            //   Bancolombia Visa (aplicaIntl): Valor 140 + Int Intl 110 + Total 140 = 390 en el centro.
-            //   Otras franquicias (Nu, RappiCard, MC, Amex sin aplicaIntl): Valor único 390 que llena el espacio.
-            // Así el borde derecho de "Valor" (Compras) coincide con "Saldo Actual" (Diferidas) en cualquier tarjeta.
-            e('colgroup', null,
-              e('col', { style: { width: '95px' } }),
-              e('col', { style: { width: '280px' } }),
-              e('col', { style: { width: '160px' } }),
-              e('col', { style: { width: aplicaIntl ? '120px' : '270px' } }),
-              e('col', { style: { width: '110px' } }), // Valor USD
-              aplicaIntl && e('col', { style: { width: '85px' } }),
-              aplicaIntl && e('col', { style: { width: '100px' } }),
-              aplicaIntl && e('col', { style: { width: '130px' } }),
-              e('col', { style: { width: '130px' } }),
-              e('col', { style: { width: '90px' } })
-            ),
-            e('thead', null, e('tr', null,
-              e('th', null, 'Fecha'),
-              e('th', null, 'Descripcion'),
-              e('th', null, 'Responsable'),
-              e('th', { className: 'text-right' }, 'Valor COP'),
-              e('th', { className: 'text-right', style: { whiteSpace: 'nowrap', color: '#4FC3F7' } }, 'Valor USD'),
-              aplicaIntl && e('th', { className: 'text-right', style: { whiteSpace: 'nowrap' } }, 'Tasa'),
-              aplicaIntl && e('th', { className: 'text-right', style: { whiteSpace: 'nowrap' } }, 'Int Intl'),
-              aplicaIntl && e('th', { className: 'text-right', style: { whiteSpace: 'nowrap' } }, 'Total'),
-              e('th', null, 'Estado'),
-              e('th', null, '')
-            )),
-            e('tbody', null,
-              purchaseRows.flatMap(item => {
-                if (item.tipo === 'grupo') {
-                  // Estado "pagado" del grupo:
-                  //   - Diferidas: aplica cuando el ciclo display está pagado (las hijas conservan estado='diferida').
-                  //   - 1-cuota: aplica cuando TODAS las partes están en estado='pagado' (lo marca el sync al cerrar extracto).
-                  //   - O cuando el extracto del ciclo display está pagado (fallback global).
-                  var todasPartesPagadas = item.partes.length > 0 && item.partes.every(function(c) { return c.estado === 'pagado'; });
-                  var grupoPaidPast = cicloPagadoC || (!item.esDiferida && todasPartesPagadas);
-
-                  // Estado bolsillo del grupo: SIEMPRE calculado por agregado, no por items[0].estado.
-                  var grupoBadge;
-                  if (item.esDiferida) {
-                    var grpBolTotal = item.partes.reduce(function(s, c) { return s + (c.monto_bolsillo || 0); }, 0);
-                    var grpTarget = item.partes.reduce(function(s, c) { return s + (c.cuotaCorte || c.valor_cop); }, 0);
-                    // Estado real (pendiente, no 'diferida'): el contador "Cuota X/Y" ya marca la diferida.
-                    grupoBadge = grupoPaidPast
-                      ? 'pagado'
-                      : (Math.round(grpBolTotal) >= Math.round(grpTarget) ? 'bolsillo' : grpBolTotal > 0 ? 'bolsillo_parcial' : 'pendiente');
-                  } else {
-                    // Grupo 1-cuota: sumar bolsillo de todas las partes y comparar contra suma de valores.
-                    // Antes leíamos items[0].estado, lo que producía "bolsillo" falso si solo una parte estaba apartada.
-                    var grpBolTotal1c = item.partes.reduce(function(s, c) { return s + (c.monto_bolsillo || 0); }, 0);
-                    var grpTarget1c = item.partes.reduce(function(s, c) { return s + c.valor_cop; }, 0);
-                    grupoBadge = grupoPaidPast
-                      ? 'pagado'
-                      : (Math.round(grpBolTotal1c) >= Math.round(grpTarget1c) ? 'bolsillo' : grpBolTotal1c > 0 ? 'bolsillo_parcial' : 'pendiente');
-                  }
-                  const grpEsIntl = item.partes.length > 0 && !!(item.partes[0].es_internacional);
-                  const grpInteres = item.partes.reduce((s, p) => s + calcInteresIntl(p), 0);
-                  const claseGrupo = item.partes.map(p => claseMov(p.id)).find(Boolean) || '';
-                  const parentRow = e('tr', { key: keyMov('grp-' + item.grupo_id, claseGrupo), 'data-cid': 'g' + item.grupo_id, className: claseGrupo, style: { background: grupoPaidPast ? 'rgba(52,211,153,0.10)' : 'var(--bg-tertiary)' } },
-                    e('td', null, fmtDate(item.fecha)),
-                    // Descripción compacta inline (igual que la fila simple): nombre + nota + cuota.
-                    e('td', null,
-                      e('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                        e('span', { style: { fontWeight: 700 } }, item.descripcion),
-                        item.nota_personal && e('span', { style: { fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 } }, item.nota_personal),
-                        item.esDiferida && e('span', { style: { fontSize: 10, color: 'var(--accent)' } }, 'Cuota ' + item.cuota_num + '/' + item.cuotas_total)
-                      )
-                    ),
-                    // Responsable: badge "Dividida" en azul (reservamos verde para "pagado") + cantidad de partes.
-                    e('td', { style: { fontSize: 12 } },
-                      e('span', { className: 'badge', style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, padding: '3px 8px', background: 'rgba(56,189,248,0.15)', color: '#38bdf8' } },
-                        e(Ico, { name: 'users', size: 10, color: 'currentColor' }), 'Dividida'),
-                      e('span', { style: { fontSize: 10, color: 'var(--text-muted)', marginLeft: 6 } }, item.partes.length + ' partes')
-                    ),
-                    (function() {
-                      const totalUsdGrupo = item.partes.reduce((s, p) => s + (p.valor_usd || 0), 0);
-                      const esUsdPuro = totalUsdGrupo > 0 && !item.total;
-                      return e('td', { className: 'text-right text-mono', style: { fontWeight: 700, color: grupoPaidPast ? 'var(--success)' : undefined } },
-                        esUsdPuro ? e('span', { style: { color: 'var(--text-muted)' } }, '\u2014') : fmtCOP(item.total)
-                      );
-                    })(),
-                    (function() {
-                      const totalUsdGrupo = item.partes.reduce((s, p) => s + (p.valor_usd || 0), 0);
-                      return e('td', { className: 'text-right text-mono', style: { color: '#4FC3F7', fontWeight: 700 } },
-                        totalUsdGrupo > 0
-                          ? 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(totalUsdGrupo)
-                          : e('span', { style: { color: 'var(--text-muted)' } }, '\u2014')
-                      );
-                    })(),
-                    aplicaIntl && tasaIntlTd(item.partes[0] || {}, tarjeta),
-                    aplicaIntl && e('td', { className: 'text-right text-mono', style: { fontSize: 12 } }, grpInteres > 0 ? fmtCOP(grpInteres) : e('span', { style: { color: 'var(--text-muted)' } }, '\u2014')),
-                    aplicaIntl && e('td', { className: 'text-right text-mono', style: { fontWeight: 700 } }, fmtCOP(grpInteres > 0 ? item.total + grpInteres : item.total)),
-                    // Estado: cuando el grupo está pagado, el badge "Pagado" vive aquí (estilo unificado).
-                    e('td', null, grupoPaidPast
-                      ? e('span', { className: 'badge badge-pagado', style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, padding: '4px 10px' } },
-                          e(Ico, { name: 'check', size: 12, color: 'currentColor' }), 'Pagado')
-                      : e('span', { className: 'badge badge-' + grupoBadge }, grupoBadge.replace(/_/g, ' '))),
-                    e('td', { style: { whiteSpace: 'nowrap' } },
-                      flechasOrden(item.partes[0], item),
-                      !grupoPaidPast && e('button', { className: 'btn btn-sm', onClick: (ev) => { ev.stopPropagation(); editGrupo(item); }, title: 'Editar compra dividida' }, e(Ico, { name: 'edit', size: 14, color: 'currentColor' })),
-                      !grupoPaidPast && ' ',
-                      !grupoPaidPast && e('button', { className: 'btn btn-sm btn-danger', onClick: (ev) => { ev.stopPropagation(); removeGrupo(item.partes); }, title: 'Eliminar compra dividida' }, e(Ico, { name: 'trash', size: 14, color: 'currentColor' }))
-                    )
-                  );
-                  const childRows = item.partes.map(c => {
-                    // Per-cuota: usar monto_bolsillo_cuota para diferidas, monto_bolsillo para normales
-                    var childBol = item.esDiferida ? (c.monto_bolsillo_cuota || 0) : (c.monto_bolsillo || 0);
-                    var childIntl = (!item.esDiferida && c.es_internacional) ? calcInteresIntl(c) : 0;
-                    var childTarget = item.esDiferida ? (c.cuotaCorte || c.valor_cop) : (c.valor_cop + childIntl);
-                    // childPaidPast: aplica tanto a hijas diferidas (por ciclo pagado) como a hijas 1-cuota
-                    // (estado='pagado' lo establece el sync al pagar el extracto, o fallback al cicloPagadoC).
-                    var childPaidPast = cicloPagadoC || c.estado === 'pagado';
-                    var childBadge;
-                    if (item.esDiferida) {
-                      // Estado real (pendiente, no 'diferida'): el contador "Cuota X/Y" ya marca la diferida.
-                      childBadge = childPaidPast
-                        ? 'pagado'
-                        : (esFuturoCiclo ? 'pendiente' : (Math.round(childBol) >= Math.round(childTarget) ? 'bolsillo' : childBol > 0 ? 'bolsillo_parcial' : 'pendiente'));
-                    } else {
-                      // Compra dividida a 1 cuota: cualquier parte (Personal o Tercero) puede ir a bolsillo.
-                      // Mismo monto_bolsillo que usa la sección Terceros — los botones quedan conectados.
-                      childBadge = childPaidPast
-                        ? 'pagado'
-                        : (Math.round(childBol) >= Math.round(childTarget)
-                            ? 'bolsillo'
-                            : childBol > 0 ? 'bolsillo_parcial' : 'pendiente');
-                    }
-                    var childFalta = (!esFuturoCiclo && childBadge === 'bolsillo_parcial') ? Math.round(childTarget - childBol) : 0;
-                    var childValor = item.esDiferida ? (c.cuotaCorte || 0) : c.valor_cop;
-                    return e('tr', { key: keyMov(c.id, claseGrupo), 'data-cid': 'c' + c.id, className: claseGrupo, style: { background: childPaidPast ? 'rgba(52,211,153,0.08)' : 'rgba(99,102,241,0.04)' } },
-                      e('td', null),
-                      // Descripcion: vacía (la madre ya la muestra). Mantenemos indentación con muted "↳" para jerarquía visual.
-                      e('td', { style: { paddingLeft: 24, fontSize: 12, color: 'var(--text-muted)' } },
-                        '↳ parte',
-                        item.esDiferida ? e('span', { style: { fontSize: 10, marginLeft: 6 } }, 'Cuota ' + c.cuota_num + '/' + c.cuotas_total) : null
-                      ),
-                      // Responsable: persona-dot + nombre (o "Personal" si no hay persona_id).
-                      e('td', { style: { fontSize: 12 } },
-                        e('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
-                          e('span', { className: 'persona-dot', style: { background: c.persona_id ? c.persona_color : '#666', width: 8, height: 8, display: 'inline-block', borderRadius: '50%' } }),
-                          e('span', { style: { color: 'var(--text-primary)' } }, c.persona_id ? c.persona_nombre : 'Personal'))
-                      ),
-                      e('td', { className: 'text-right text-mono', style: { fontSize: 13, color: childPaidPast ? 'var(--success)' : undefined } },
-                        (c.valor_usd && c.valor_usd > 0 && !childValor)
-                          ? e('span', { style: { color: 'var(--text-muted)' } }, '—')
-                          : fmtCOP(childValor)
-                      ),
-                      e('td', { className: 'text-right text-mono', style: { fontSize: 13, color: '#4FC3F7', fontWeight: 600 } },
-                        c.valor_usd && c.valor_usd > 0
-                          ? 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(c.valor_usd)
-                          : e('span', { style: { color: 'var(--text-muted)' } }, '—')
-                      ),
-                      aplicaIntl && tasaIntlTd(c, tarjeta),
-                      aplicaIntl && e('td', { className: 'text-right text-mono', style: { fontSize: 12 } }, childIntl > 0 ? fmtCOP(childIntl) : e('span', { style: { color: 'var(--text-muted)' } }, '—')),
-                      aplicaIntl && e('td', { className: 'text-right text-mono', style: { fontSize: 13, fontWeight: childIntl > 0 ? 600 : undefined } }, fmtCOP(childIntl > 0 ? childValor + childIntl : childValor)),
-                      // Estado de la hija: cuando está pagado, el badge "Pagado" vive aquí.
-                      e('td', null,
-                        c.anulada
-                          ? e('span', { className: 'badge', title: 'El banco anulo esta compra el mismo dia: nunca entro a la facturacion',
-                              style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, padding: '3px 8px',
-                                       background: 'rgba(148,163,184,0.15)', color: 'var(--text-muted)', border: '1px solid var(--border)' } },
-                              e(Ico, { name: 'ban', size: 10, color: 'currentColor' }), 'Anulada')
-                          : childPaidPast
-                          ? e('span', { className: 'badge badge-pagado', style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, padding: '3px 8px' } },
-                              e(Ico, { name: 'check', size: 10, color: 'currentColor' }), 'Pagado')
-                          : (childBadge
-                              ? e('span', {
-                                  className: c.persona_id ? 'badge' : ('badge badge-' + childBadge + ' badge-clickable'),
-                                  onClick: function() { openBolsilloModal(Object.assign({}, c, { _bolsilloTarget: childTarget, monto_bolsillo: childBol, cuota_num: item.esDiferida ? c.cuota_num : undefined, cuotas_total: item.esDiferida ? c.cuotas_total : undefined })); },
-                                  title: c.persona_id ? 'Gestionar abono desde la pestaña Terceros' : 'Clic para gestionar bolsillo',
-                                  style: c.persona_id ? { fontSize: 10, background: 'var(--bg-input)', color: 'var(--text-muted)', cursor: 'not-allowed', border: '1px solid ' + estadoColor(childBadge) } : { fontSize: 10 }
-                                }, childBadge.replace(/_/g, ' '))
-                              : null),
-                        childFalta > 0 && e('div', { style: { fontSize: 10, color: 'var(--warning)', marginTop: 2 } }, 'Falta: ' + fmtCOP(childFalta))
-                      ),
-                      // Actions: vacío para hijas (nunca tienen botones individuales).
-                      e('td', null)
-                    );
-                  });
-                  return [parentRow, ...childRows];
-                }
-                return [renderSingleRow(item.data, item)];
-              })
-            )
-          )
-        );
-      })()
-    ),
-
-    // ──── DIFERIDAS SECTION ────
-    (() => {
-      const diferidasCiclo = diferidas.filter(d => d.ciclos && d.ciclos.includes(ciclo));
-      const cicloPagadoDif = !!(data.extractoCiclo && data.extractoCiclo.estado === 'pagado');
-      const esFuturoCicloDif = ciclo > cicloVigente(tarjeta.dia_corte);
-      const totalCuotaDif = diferidasCiclo.reduce((s, d) => s + (d.cuotaCorte || 0), 0);
-      return e('div', { style: { marginTop: 32 } },
-      e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 15, fontWeight: 700, marginBottom: 12 } },
-        e('span', null, e(Ico, { name: 'calendar', size: 16, color: 'var(--purple)' }), ' Diferidas'),
-        totalCuotaDif > 0 && e('span', { className: 'text-mono', style: { color: cicloPagadoDif ? 'var(--success)' : 'var(--purple)' } },
-          fmtCOP(totalCuotaDif) + (cicloPagadoDif ? ' (pagado)' : ''))
-      ),
-      diferidasCiclo.length === 0
-        ? e('div', { className: 'empty-state' }, e('div', { className: 'icon' }, e(Ico, { name: 'calendar', size: 48, color: 'var(--text-muted)' })), e('div', null, 'No hay diferidas en este ciclo'))
-        : e('div', { className: 'table-wrap', style: { marginBottom: 16 } },
-            e('table', null,
-              // Anchos calibrados para alineación perfecta con la tabla de Compras:
-              // Fecha 95 + Descripcion 280 + Responsable 160 = 535 (compartidas)
-              // Cuota Corte 110 + Cuotas 60 + Tasa MV 80 = 250 (centro, equivale a Valor+IntIntl=250 en Compras)
-              // Saldo Actual 140 + Estado 130 + Actions 90 = 360 (final, idéntico a Compras: Total+Estado+Actions)
-              // Suma total: 1145px (= Compras con aplicaIntl).
-              e('colgroup', null,
-                e('col', { style: { width: '95px' } }),
-                e('col', { style: { width: '280px' } }),
-                e('col', { style: { width: '160px' } }),
-                e('col', { style: { width: '110px' } }),
-                e('col', { style: { width: '60px' } }),
-                e('col', { style: { width: '80px' } }),
-                e('col', { style: { width: '140px' } }),
-                e('col', { style: { width: '130px' } }),
-                e('col', { style: { width: '90px' } })
-              ),
-              e('thead', null, e('tr', null,
-                e('th', null, 'Fecha'),
-                e('th', null, 'Descripcion'),
-                e('th', null, 'Responsable'),
-                e('th', { className: 'text-right' }, 'Cuota Corte'),
-                e('th', null, 'Cuotas'),
-                e('th', null, 'Tasa MV'),
-                e('th', { className: 'text-right' }, 'Saldo Actual'),
-                e('th', null, 'Estado'),
-                e('th', null, '')
-              )),
-              e('tbody', null,
-                (() => {
-                  // Agrupar las diferidas del ciclo por grupo_id (compra dividida = una diferida por parte):
-                  // las que comparten grupo_id se muestran como madre virtual + hijas indentadas (igual que
-                  // en Compras), evitando que aparezcan como items sueltos. El resto, filas individuales.
-                  const dGrupos = {}, dSingles = [];
-                  diferidasCiclo.forEach(d => { if (d.grupo_id) { (dGrupos[d.grupo_id] = dGrupos[d.grupo_id] || []).push(d); } else { dSingles.push(d); } });
-                  Object.keys(dGrupos).forEach(gid => { if (dGrupos[gid].length < 2) { dGrupos[gid].forEach(x => dSingles.push(x)); delete dGrupos[gid]; } });
-
-                  // Celda Estado/bolsillo de UNA diferida (cuota del corte). Reutilizada por filas
-                  // individuales e hijas. El intercept de openBolsilloModal ya bloquea editar bolsillo de tercero.
-                  const bolsilloCellDif = (d) => {
-                    var cn = d.ciclos ? d.ciclos.indexOf(ciclo) + 1 : 1;
-                    var bol = (d.bolsillo_por_cuota && d.bolsillo_por_cuota[cn]) || 0;
-                    var target = d.cuotaCorte || 0;
-                    var badge = cicloPagadoDif ? 'pagado' : esFuturoCicloDif ? 'pendiente' : (Math.round(bol) >= Math.round(target) && target > 0 ? 'bolsillo' : bol > 0 ? 'bolsillo_parcial' : 'pendiente');
-                    var falta = (!esFuturoCicloDif && badge === 'bolsillo_parcial') ? Math.round(target - bol) : 0;
-                    return e('td', null,
-                      cicloPagadoDif
-                        ? e('span', { className: 'badge badge-pagado', style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, padding: '4px 10px' } }, e(Ico, { name: 'check', size: 12, color: 'currentColor' }), 'Pagado')
-                        : d.estado === 'liquidado'
-                          ? e('span', { className: 'badge badge-liquidado' }, 'liquidado')
-                          : e('span', {
-                              // Tercero: badge gris/no-clickable (su bolsillo = reembolso, se gestiona en
-                              // Terceros). Igual se pasa persona_id a openBolsilloModal para que el
-                              // interceptor corte la accion y muestre el dialogo. Personal: badge normal.
-                              className: d.es_de_tercero ? 'badge' : ('badge badge-' + badge + ' badge-clickable'),
-                              onClick: (ev) => {
-                                ev.stopPropagation();
-                                if (d.compra_id) {
-                                  openBolsilloModal({ id: d.compra_id, persona_id: d.persona_id || null, descripcion: d.etiqueta + (d.es_de_tercero ? ' (' + d.persona_nombre + ')' : ''), estado: 'diferida', valor_cop: target, cuotaCorte: target, monto_bolsillo: bol, _bolsilloTarget: target, cuota_num: cn, cuotas_total: d.num_cuotas, reprog_total: d.reprog_total || null });
-                                } else { openBolsilloDiferidaModal(d); }
-                              },
-                              title: d.es_de_tercero ? 'Gestionar abono desde la pestaña Terceros' : 'Clic para gestionar bolsillo (cuota del corte)',
-                              style: d.es_de_tercero ? { fontSize: 10, background: 'var(--bg-input)', color: 'var(--text-muted)', cursor: 'not-allowed', border: '1px solid ' + estadoColor(badge) } : { fontSize: 10 }
-                            }, badge.replace(/_/g, ' ')),
-                      !cicloPagadoDif && d.estado !== 'liquidado' && falta > 0 && e('div', { style: { fontSize: 10, color: 'var(--warning)', marginTop: 2 } }, 'Falta: ' + fmtCOP(falta))
-                    );
-                  };
-
-                  // Fila de diferida INDIVIDUAL (sin grupo): editar siempre + borrar con guard de ciclo pagado.
-                  const renderSingleDif = (d) => {
-                    var rowStyleD = { cursor: 'pointer' };
-                    if (cicloPagadoDif) rowStyleD.background = 'rgba(52,211,153,0.10)';
-                    return e('tr', { key: d.id, onClick: () => loadDiferidaDetail(d.id), style: rowStyleD, className: selectedDiferida === d.id ? 'row-highlight' : '' },
-                      e('td', null, fmtDate(d.fecha_compra)),
-                      // Descripción compacta inline (igual que la tabla de Compras): nombre + nota personal.
-                      e('td', null,
-                        e('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                          e('span', { style: { fontWeight: 600 } }, d.etiqueta),
-                          d.nota_personal && e('span', { style: { fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 } }, d.nota_personal)
-                        )
-                      ),
-                      e('td', { style: { fontSize: 12 } },
-                        d.es_de_tercero
-                          ? e('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } }, e('span', { style: { background: d.persona_color || 'var(--accent)', width: 8, height: 8, display: 'inline-block', borderRadius: '50%' } }), e('span', { style: { color: 'var(--text-primary)' } }, d.persona_nombre))
-                          : e('span', { style: { color: 'var(--text-muted)' } }, '—')
-                      ),
-                      e('td', { className: 'text-right text-mono', style: { fontWeight: 700, color: cicloPagadoDif ? 'var(--success)' : 'var(--danger)' } }, fmtCOP(d.cuotaCorte)),
-                      e('td', null, badgeCuotaLabel((d.ciclos ? d.ciclos.indexOf(ciclo) + 1 : (d.num_cuotas - d.cuotasRestantes + 1)), d.num_cuotas, d.reprog_total)),
-                      e('td', { className: 'text-mono' }, (d.tasa_mv * 100).toFixed(2) + '%'),
-                      e('td', { className: 'text-right text-mono', style: { fontWeight: 700, color: d.saldoActual > 0 ? 'var(--danger)' : 'var(--success)' } }, fmtCOP(d.saldoActual)),
-                      bolsilloCellDif(d),
-                      e('td', { style: { whiteSpace: 'nowrap' } },
-                        e('button', { className: 'btn btn-sm', title: 'Editar nombre y nota', onClick: (ev) => { ev.stopPropagation(); setEditDiferida(d); setShowDiferidaModal(true); } }, e(Ico, { name: 'edit', size: 14, color: 'currentColor' })),
-                        ' ',
-                        // "Reprogramar saldo" en la FILA: es la operacion correcta para una diferida que ya
-                        // facturo cuotas, y hasta ahora obligaba a desplegar antes el detalle de amortizacion.
-                        (() => {
-                          const motivo = motivoNoReprogramable(d);
-                          const titulo = motivo || (planEsUniforme(d)
-                            ? 'Cambiar el numero de cuotas de este plan (se regenera desde el inicio)'
-                            : 'Reprogramar el saldo restante a un nuevo numero de cuotas');
-                          return e('button', { className: 'btn btn-sm', disabled: !!motivo, title: titulo, style: motivo ? { opacity: 0.5, cursor: 'not-allowed' } : undefined, onClick: (ev) => { ev.stopPropagation(); if (motivo) return; abrirReprogramar(d.id); } }, e(Ico, { name: 'refresh', size: 14, color: 'currentColor' }));
-                        })(),
-                        !cicloPagadoDif && ' ',
-                        !cicloPagadoDif && e('button', { className: 'btn btn-sm btn-danger', onClick: (ev) => { ev.stopPropagation(); removeDiferida(d.id); } }, e(Ico, { name: 'trash', size: 14, color: 'currentColor' }))
-                      )
-                    );
-                  };
-
-                  // Grupo (compra dividida diferida): madre virtual con totales agregados + hijas indentadas.
-                  const renderGrupoDif = (gid, partes) => {
-                    var primera = partes[0];
-                    var cuotaNumG = primera.ciclos ? primera.ciclos.indexOf(ciclo) + 1 : 1;
-                    var totalCuota = partes.reduce((s, p) => s + (p.cuotaCorte || 0), 0);
-                    var totalSaldo = partes.reduce((s, p) => s + (p.saldoActual || 0), 0);
-                    var totalBol = partes.reduce((s, p) => { var cn = p.ciclos ? p.ciclos.indexOf(ciclo) + 1 : 1; return s + ((p.bolsillo_por_cuota && p.bolsillo_por_cuota[cn]) || 0); }, 0);
-                    var grupoBadge = cicloPagadoDif ? 'pagado' : esFuturoCicloDif ? 'pendiente' : (Math.round(totalBol) >= Math.round(totalCuota) && totalCuota > 0 ? 'bolsillo' : totalBol > 0 ? 'bolsillo_parcial' : 'pendiente');
-                    var madre = e('tr', { key: 'dgrp-' + gid, style: { background: cicloPagadoDif ? 'rgba(52,211,153,0.10)' : 'var(--bg-tertiary)' } },
-                      e('td', null, fmtDate(primera.fecha_compra)),
-                      // Descripción compacta inline: nombre del grupo + nota personal (compartida por las partes).
-                      e('td', null,
-                        e('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                          e('span', { style: { fontWeight: 700 } }, primera.etiqueta),
-                          primera.nota_personal && e('span', { style: { fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 } }, primera.nota_personal)
-                        )
-                      ),
-                      e('td', { style: { fontSize: 12 } },
-                        e('span', { className: 'badge', style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, padding: '3px 8px', background: 'rgba(56,189,248,0.15)', color: '#38bdf8' } }, e(Ico, { name: 'users', size: 10, color: 'currentColor' }), 'Dividida'),
-                        e('span', { style: { fontSize: 10, color: 'var(--text-muted)', marginLeft: 6 } }, partes.length + ' partes')
-                      ),
-                      e('td', { className: 'text-right text-mono', style: { fontWeight: 700, color: cicloPagadoDif ? 'var(--success)' : 'var(--danger)' } }, fmtCOP(totalCuota)),
-                      e('td', null, cuotaNumG + '/' + primera.num_cuotas),
-                      e('td', { className: 'text-mono' }, (primera.tasa_mv * 100).toFixed(2) + '%'),
-                      e('td', { className: 'text-right text-mono', style: { fontWeight: 700, color: totalSaldo > 0 ? 'var(--danger)' : 'var(--success)' } }, fmtCOP(totalSaldo)),
-                      e('td', null, cicloPagadoDif
-                        ? e('span', { className: 'badge badge-pagado', style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, padding: '4px 10px' } }, e(Ico, { name: 'check', size: 12, color: 'currentColor' }), 'Pagado')
-                        : e('span', { className: 'badge badge-' + grupoBadge }, grupoBadge.replace(/_/g, ' '))),
-                      e('td', { style: { whiteSpace: 'nowrap' } },
-                        e('button', { className: 'btn btn-sm', title: 'Editar nombre y nota', onClick: (ev) => { ev.stopPropagation(); setEditDiferida(primera); setShowDiferidaModal(true); } }, e(Ico, { name: 'edit', size: 14, color: 'currentColor' })))
-                    );
-                    var hijas = partes.map(d => e('tr', { key: 'dchild-' + d.id, onClick: () => loadDiferidaDetail(d.id), style: { cursor: 'pointer', background: cicloPagadoDif ? 'rgba(52,211,153,0.08)' : 'rgba(99,102,241,0.04)' }, className: selectedDiferida === d.id ? 'row-highlight' : '' },
-                      e('td', null),
-                      e('td', { style: { paddingLeft: 24, fontSize: 12, color: 'var(--text-muted)' } }, '↳ parte', e('span', { style: { fontSize: 10, marginLeft: 6 } }, 'Cuota ' + (d.ciclos ? d.ciclos.indexOf(ciclo) + 1 : 1) + '/' + d.num_cuotas)),
-                      e('td', { style: { fontSize: 12 } },
-                        // Simetría: tercero y Personal SIEMPRE con punto (Personal en gris --text-muted).
-                        e('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
-                          e('span', { style: { background: d.es_de_tercero ? (d.persona_color || 'var(--accent)') : 'var(--text-muted)', width: 8, height: 8, display: 'inline-block', borderRadius: '50%' } }),
-                          e('span', { style: { color: 'var(--text-primary)' } }, d.es_de_tercero ? d.persona_nombre : 'Personal'))
-                      ),
-                      e('td', { className: 'text-right text-mono', style: { fontSize: 13, fontWeight: 600, color: cicloPagadoDif ? 'var(--success)' : 'var(--danger)' } }, fmtCOP(d.cuotaCorte)),
-                      e('td', null, (d.ciclos ? d.ciclos.indexOf(ciclo) + 1 : 1) + '/' + d.num_cuotas),
-                      e('td', { className: 'text-mono' }, (d.tasa_mv * 100).toFixed(2) + '%'),
-                      e('td', { className: 'text-right text-mono', style: { fontSize: 13, fontWeight: 600, color: d.saldoActual > 0 ? 'var(--danger)' : 'var(--success)' } }, fmtCOP(d.saldoActual)),
-                      bolsilloCellDif(d),
-                      e('td', null)
-                    ));
-                    return [madre].concat(hijas);
-                  };
-
-                  // Fila READ-ONLY de una cuota SELLADA por reprogramacion (historial del plan viejo): sin
-                  // amortizacion, sin bolsillo editable, sin acciones; atenuada, con su badge de cuota (i/M)
-                  // y su estado real (Pagado/Pendiente). Se inyecta desde GET /diferidas al ver su ciclo.
-                  const renderSelladaDif = (s) => {
-                    var pagada = s.estado_sellada === 'pagado';
-                    // Se ve EXACTO a una diferida normal (misma fila que renderSingleDif): sin atenuado,
-                    // sin badge "sellada", con su cuota "i/M" y su estado real.
-                    // Unica diferencia: READ-ONLY (sin acciones editar/borrar) — es historia sellada.
-                    // El saldo sale de saldoActual y NO es un 0 fijo: una sellada de un ciclo impago
-                    // sigue siendo deuda viva, y el 0 quemado afirmaba lo contrario sobre plata que el
-                    // extracto de ese mes si esta cobrando. Pagada, la resta del backend ya da 0.
-                    return e('tr', { key: s.id, style: { background: pagada ? 'rgba(52,211,153,0.10)' : undefined } },
-                      e('td', null, fmtDate(s.fecha_compra)),
-                      e('td', null, e('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                        e('span', { style: { fontWeight: 600 } }, s.etiqueta)
-                      )),
-                      e('td', { style: { fontSize: 12 } }, s.es_de_tercero
-                        ? e('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } }, e('span', { style: { background: s.persona_color || 'var(--accent)', width: 8, height: 8, display: 'inline-block', borderRadius: '50%' } }), e('span', { style: { color: 'var(--text-primary)' } }, s.persona_nombre))
-                        : e('span', { style: { color: 'var(--text-muted)' } }, '—')),
-                      e('td', { className: 'text-right text-mono', style: { fontWeight: 700, color: pagada ? 'var(--success)' : 'var(--danger)' } }, fmtCOP(s.cuotaCorte)),
-                      e('td', null, (s.cuota_num_sellada || 1) + (s.reprog_total_sellada ? '/' + s.reprog_total_sellada : '')),
-                      e('td', { className: 'text-mono' }, '—'),
-                      e('td', { className: 'text-right text-mono', style: { fontWeight: 700, color: (s.saldoActual || 0) > 0 ? 'var(--danger)' : 'var(--success)' } }, fmtCOP(s.saldoActual || 0)),
-                      // Estado + BOLSILLO, como en cualquier compra de 1 cuota. Mientras la cuota siga
-                      // impaga hay que poder apartarle dinero desde aqui: se veia en Diferidas pero solo
-                      // se podia gestionar desde Compras, y para eso hay que saber que la misma fila
-                      // vive en las dos pestañas. Pagada ya no se toca (su bolsillo se consumio).
-                      // El target lleva interes_sellado; el intercept de openBolsilloModal sigue
-                      // desviando a Terceros cuando la cuota es de un tercero (por eso va persona_id).
-                      e('td', null, (() => {
-                        if (pagada) return e('span', { className: 'badge badge-pagado', style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, padding: '4px 10px' } }, e(Ico, { name: 'check', size: 12, color: 'currentColor' }), 'Pagado');
-                        var objetivo = Math.round((s.valor_cop || 0) + (s.interes_sellado || 0));
-                        var bol = Math.round(s.monto_bolsillo || 0);
-                        var est = (objetivo > 0 && bol >= objetivo) ? 'bolsillo' : (bol > 0 ? 'bolsillo_parcial' : 'pendiente');
-                        var falta = Math.max(0, objetivo - bol);
-                        return e('div', null,
-                          e('span', {
-                            className: s.persona_id ? 'badge' : ('badge badge-' + est + ' badge-clickable'),
-                            onClick: () => openBolsilloModal({ id: s.compra_id, persona_id: s.persona_id || null, descripcion: s.etiqueta + ' (cuota ' + (s.cuota_num_sellada || 1) + (s.reprog_total_sellada ? '/' + s.reprog_total_sellada : '') + ')', estado: est, valor_cop: s.valor_cop, monto_bolsillo: bol, _bolsilloTarget: objetivo }),
-                            title: s.persona_id ? 'Gestionar abono desde la pestaña Terceros' : 'Clic para gestionar bolsillo',
-                            style: s.persona_id ? { background: 'var(--bg-input)', color: 'var(--text-muted)', cursor: 'not-allowed', border: '1px solid ' + estadoColor(est) } : undefined
-                          }, est.replace(/_/g, ' ')),
-                          falta > 0 && bol > 0 && e('div', { style: { fontSize: 11, color: 'var(--warning)', marginTop: 2 } }, 'Falta: ' + fmtCOP(falta))
-                        );
-                      })()),
-                      e('td', null)
-                    );
-                  };
-
-                  var out = [];
-                  dSingles.forEach(d => out.push(d._sellada ? renderSelladaDif(d) : renderSingleDif(d)));
-                  Object.keys(dGrupos).forEach(gid => { renderGrupoDif(gid, dGrupos[gid]).forEach(r => out.push(r)); });
-                  return out;
-                })()
-              )
-            )
-          ),
-      // Diferida detail
-      diferidaDetail && e('div', null,
-        e('div', { className: 'toolbar' },
-          e('div', { className: 'section-title', style: { margin: 0 } }, e(Ico, { name: 'clipboard', size: 18, color: 'var(--accent)' }), ' Amortizacion: ' + diferidaDetail.etiqueta),
-          e('div', { className: 'toolbar-spacer' }),
-          (() => {
-            const dd = diferidaDetail;
-            // Ya NO se bloquea por tercero_con_reembolso: reprogramar-saldo preserva el libro del tercero
-            // (cada cuota sellada conserva su reembolso integro + interes_sellado, y la renacida hereda
-            // su persona_id). El flag sigue expuesto por GET /diferidas/:id para otros usos.
-            // El motivo sale del MISMO helper que usa la fila, y se abre por la MISMA via (que releé el
-            // detalle): dos superficies, un solo criterio y un solo origen de datos para el modal.
-            const noElegible = motivoNoReprogramable(dd);
-            const uniforme = planEsUniforme(dd);
-            return e('button', { className: 'btn btn-sm', disabled: !!noElegible, title: noElegible || (uniforme ? 'Regenera el plan completo desde el inicio' : 'Reprogramar el saldo restante a un nuevo numero de cuotas'), style: noElegible ? { opacity: 0.5, cursor: 'not-allowed', marginRight: 6 } : { marginRight: 6 }, onClick: () => { if (noElegible) return; abrirReprogramar(dd.id); } }, e(Ico, { name: 'refresh', size: 14, color: 'currentColor' }), uniforme ? ' Cambiar plan de cuotas' : ' Reprogramar saldo restante');
-          })(),
-          e('button', { className: 'btn btn-sm', onClick: () => { setSelectedDiferida(null); setDiferidaDetail(null); }, style: { fontSize: 18, padding: '4px 10px' } }, '\u{2715}')
-        ),
-        e('div', { className: 'table-wrap', style: { maxHeight: 500, overflowY: 'auto' } },
-          e('table', null,
-            e('thead', null, e('tr', null,
-              e('th', null, '#'), e('th', null, 'Fecha Corte'), e('th', null, 'Dias'),
-              e('th', { className: 'text-right' }, 'Saldo Inicial'), e('th', { className: 'text-right' }, 'Int. Periodo'),
-              e('th', { className: 'text-right' }, 'Int. Diferido'), e('th', { className: 'text-right' }, 'Int. Total'),
-              e('th', { className: 'text-right' }, 'Cuota Capital'), e('th', { className: 'text-right' }, 'Total a Pagar')
-            )),
-            e('tbody', null,
-              diferidaDetail.amortizacion.map(r => {
-                const isCurrent = r.fechaCorte >= hoy && (!diferidaDetail.amortizacion[r.numCuota - 2] || diferidaDetail.amortizacion[r.numCuota - 2].fechaCorte < hoy);
-                return e('tr', { key: r.numCuota, className: isCurrent ? 'row-highlight' : '' },
-                  e('td', null, r.numCuota), e('td', null, fmtDate(r.fechaCorte)), e('td', { className: 'text-center' }, r.dias),
-                  e('td', { className: 'text-right text-mono' }, fmtCOP(r.saldoInicial)),
-                  e('td', { className: 'text-right text-mono' }, fmtCOPDec(r.interesPeriodo)),
-                  e('td', { className: 'text-right text-mono', style: { color: r.interesDiferido > 0 ? 'var(--warning)' : '' } }, r.interesDiferido > 0 ? fmtCOPDec(r.interesDiferido) : '-'),
-                  e('td', { className: 'text-right text-mono' }, fmtCOPDec(r.interesTotal)),
-                  e('td', { className: 'text-right text-mono' }, fmtCOP(r.cuotaCapital)),
-                  e('td', { className: 'text-right text-mono', style: { fontWeight: 700 } }, fmtCOP(r.totalPagar))
-                );
-              })
-            )
-          )
-        ),
-        diferidaDetail.resumen && e('div', { className: 'summary-box' },
-          e('div', { style: { fontWeight: 700, marginBottom: 12 } }, 'Resumen'),
-          e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Cuota Capital Fija'), e('span', { className: 'summary-value' }, fmtCOP(diferidaDetail.resumen.cuotaCapitalFija))),
-          e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Total Intereses'), e('span', { className: 'summary-value negative' }, fmtCOPDec(diferidaDetail.resumen.totalIntereses))),
-          e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Saldo Actual'), e('span', { className: 'summary-value' }, fmtCOP(diferidaDetail.resumen.saldoActual)))
-        )
-      )
-    );
-    })(),
-
-    // ──── AVANCES SECTION ────
-    (() => {
-      const avancesCiclo = avances.filter(a => a.ciclos && a.ciclos.includes(ciclo));
-      const cicloPagado = !!(data.extractoCiclo && data.extractoCiclo.estado === 'pagado');
-      const totalCuotaAvances = cicloPagado
-        ? avancesCiclo.filter(a => a.estado === 'activo' || a.estado === 'liquidado').reduce((s, a) => s + (a.cuotaCorte || 0), 0)
-        : avancesCiclo.filter(a => a.estado === 'activo').reduce((s, a) => s + (a.cuotaCorte || 0), 0);
-      return e('div', { style: { marginTop: 32 } },
-      e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 15, fontWeight: 700, marginBottom: 12 } },
-        e('span', null, e(Ico, { name: 'dollar', size: 16, color: 'var(--danger)' }), ' Avances'),
-        totalCuotaAvances > 0 && e('span', { className: 'text-mono', style: { color: cicloPagado ? 'var(--success)' : 'var(--danger)' } },
-          fmtCOP(totalCuotaAvances) + (cicloPagado ? ' (pagado)' : ''))
-      ),
-      avancesCiclo.length === 0
-        ? e('div', { className: 'empty-state' }, e('div', { className: 'icon' }, e(Ico, { name: 'dollar', size: 48, color: 'var(--text-muted)' })), e('div', null, 'No hay avances en este ciclo'))
-        : e('div', { className: 'table-wrap', style: { marginBottom: 16 } },
-            e('table', null,
-              e('thead', null, e('tr', null,
-                e('th', null, 'Descripcion'), e('th', { className: 'text-right' }, 'Monto'), e('th', null, 'Tasa MV'),
-                e('th', null, 'Plazo'), e('th', null, 'Desembolso'), e('th', { className: 'text-right' }, 'Saldo Actual'),
-                e('th', { className: 'text-right' }, 'Cuota'),
-                e('th', null, 'Estado'),
-                e('th', null, '')
-              )),
-              e('tbody', null,
-                avancesCiclo.map(a => {
-                  // Per-cuota: cuota_num del ciclo navegado (1-indexed sobre la tabla)
-                  var cuotaNumAv = a.ciclos ? a.ciclos.indexOf(ciclo) + 1 : 1;
-                  var avBol = (a.bolsillo_por_cuota && a.bolsillo_por_cuota[cuotaNumAv]) || 0;
-                  var avTarget = a.cuotaCorte || 0;
-                  var avBolBadge = avTarget > 0
-                    ? (Math.round(avBol) >= Math.round(avTarget) ? 'bolsillo' : avBol > 0 ? 'bolsillo_parcial' : 'pendiente')
-                    : null;
-                  var avFalta = avBolBadge === 'bolsillo_parcial' ? Math.round(avTarget - avBol) : 0;
-                  var rowStyle = { cursor: 'pointer' };
-                  if (cicloPagado) rowStyle.background = 'rgba(52,211,153,0.10)';
-                  // Inmutabilidad de avances: solo se puede editar/eliminar si el desembolso es del ciclo actual
-                  // (antigüedad < 1 mes) Y el extracto de ese ciclo aún no está pagado.
-                  // Renombrar/anotar: SIEMPRE permitido (no toca la amortizacion; sirve para ajustar el
-                  // nombre al texto del extracto y mejorar el cruce del Asistente IA). Eliminar: inmutable
-                  // salvo ciclo vigente + extracto no pagado.
-                  var canDeleteAvance = tarjeta && calcCicloLocal(a.fecha_desembolso, tarjeta.dia_corte) === cicloVigente(tarjeta.dia_corte) && !cicloPagado;
-                  return e('tr', { key: a.id, onClick: () => loadAvanceDetail(a.id), style: rowStyle, className: selectedAvance === a.id ? 'row-highlight' : '' },
-                    e('td', { style: { fontWeight: 600 } }, a.etiqueta),
-                    e('td', { className: 'text-right text-mono' }, fmtCOP(a.monto)),
-                    e('td', { className: 'text-mono' }, (a.tasa_mv * 100).toFixed(3) + '%'),
-                    e('td', null, a.plazo + ' meses'),
-                    e('td', null, fmtDate(a.fecha_desembolso)),
-                    e('td', { className: 'text-right text-mono', style: { fontWeight: 700, color: a.saldoActual > 0 ? 'var(--danger)' : 'var(--success)' } }, fmtCOP(a.saldoActual)),
-                    e('td', { className: 'text-right text-mono', style: { color: cicloPagado ? 'var(--success)' : 'var(--danger)' } }, avTarget > 0 ? fmtCOP(avTarget) : '-'),
-                    // Estado: una sola columna que captura ciclo pagado / liquidado / bolsillo / bolsillo_parcial / pendiente.
-                    // (Antes había una columna "Bolsillo" separada + otra "Estado" con "activo" redundante.)
-                    e('td', null,
-                      cicloPagado
-                        ? e('span', { className: 'badge badge-pagado', style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, padding: '4px 10px' } },
-                            e(Ico, { name: 'check', size: 12, color: 'currentColor' }), 'Pagado')
-                        : a.estado === 'liquidado'
-                          ? e('span', { className: 'badge badge-liquidado' }, 'liquidado')
-                          : (avBolBadge
-                              ? e('span', {
-                                  className: 'badge badge-' + avBolBadge + ' badge-clickable',
-                                  onClick: (ev) => { ev.stopPropagation(); openBolsilloAvanceModal(a, { cuota_num: cuotaNumAv, target: avTarget }); },
-                                  title: 'Clic para gestionar bolsillo de esta cuota'
-                                }, avBolBadge.replace(/_/g, ' '))
-                              : null),
-                      !cicloPagado && a.estado !== 'liquidado' && avFalta > 0 && e('div', { style: { fontSize: 11, color: 'var(--warning)', marginTop: 2 } }, 'Falta: ' + fmtCOP(avFalta))
-                    ),
-                    e('td', { style: { whiteSpace: 'nowrap' } },
-                      e('button', { className: 'btn btn-sm', title: 'Editar nombre y nota', onClick: (ev) => { ev.stopPropagation(); setEditAvance(a); setShowAvanceModal(true); } }, e(Ico, { name: 'edit', size: 14, color: 'currentColor' })),
-                      canDeleteAvance && ' ',
-                      canDeleteAvance && e('button', { className: 'btn btn-sm btn-danger', onClick: (ev) => { ev.stopPropagation(); removeAvance(a.id); } }, e(Ico, { name: 'trash', size: 14, color: 'currentColor' }))
-                    )
-                  );
-                })
-              )
-            )
-          ),
-      // Avance detail
-      avanceDetail && e('div', null,
-        e('div', { className: 'toolbar' },
-          e('div', { className: 'section-title', style: { margin: 0 } }, e(Ico, { name: 'clipboard', size: 18, color: 'var(--accent)' }), ' Amortizacion: ' + avanceDetail.etiqueta),
-          e('div', { className: 'toolbar-spacer' }),
-          e('button', { className: 'btn btn-sm', onClick: () => { setSelectedAvance(null); setAvanceDetail(null); }, style: { fontSize: 18, padding: '4px 10px' } }, '\u{2715}')
-        ),
-        avanceDetail.abonos && avanceDetail.abonos.length > 0 && e('div', { style: { marginBottom: 16 } },
-          e('div', { style: { fontSize: 13, fontWeight: 600, marginBottom: 8, color: 'var(--text-secondary)' } }, 'Abonos a Capital:'),
-          e('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-            avanceDetail.abonos.map(ab =>
-              e('div', { key: ab.id, style: { background: 'var(--success-bg)', border: '1px solid var(--success)', borderRadius: 8, padding: '6px 12px', fontSize: 12, display: 'flex', gap: 8, alignItems: 'center' } },
-                e('span', null, fmtDate(ab.fecha) + ' - ' + fmtCOP(ab.monto)),
-                e('button', { className: 'btn btn-sm btn-danger', style: { padding: '2px 6px', fontSize: 10 }, onClick: () => removeAbono(ab.id) }, 'x')
-              )
-            )
-          )
-        ),
-        e('div', { className: 'table-wrap', style: { maxHeight: 500, overflowY: 'auto' } },
-          e('table', null,
-            e('thead', null, e('tr', null,
-              e('th', null, '#'), e('th', null, 'Fecha Corte'), e('th', null, 'Dias'),
-              e('th', { className: 'text-right' }, 'Saldo Inicio'), e('th', { className: 'text-right' }, 'Abonos'),
-              e('th', { className: 'text-right' }, 'Interes'), e('th', { className: 'text-right' }, 'Cuota Capital'),
-              e('th', { className: 'text-right' }, 'Total Extracto'), e('th', { className: 'text-right' }, 'Saldo Final')
-            )),
-            e('tbody', null,
-              avanceDetail.amortizacion.map(r => {
-                const isCurrent = r.fechaCorte >= hoy && (!avanceDetail.amortizacion[r.numCuota - 2] || avanceDetail.amortizacion[r.numCuota - 2].fechaCorte < hoy);
-                return e('tr', { key: r.numCuota, className: isCurrent ? 'row-highlight' : '' },
-                  e('td', null, r.numCuota), e('td', null, fmtDate(r.fechaCorte)), e('td', { className: 'text-center' }, r.dias),
-                  e('td', { className: 'text-right text-mono' }, fmtCOP(r.saldoInicio)),
-                  e('td', { className: 'text-right text-mono', style: { color: r.abonos > 0 ? 'var(--success)' : '' } }, r.abonos > 0 ? fmtCOP(r.abonos) : '-'),
-                  e('td', { className: 'text-right text-mono' }, fmtCOPDec(r.interes)),
-                  e('td', { className: 'text-right text-mono' }, fmtCOP(r.cuotaCapital)),
-                  e('td', { className: 'text-right text-mono', style: { fontWeight: 700 } }, fmtCOP(r.totalExtracto)),
-                  e('td', { className: 'text-right text-mono' }, fmtCOP(r.saldoFinal))
-                );
-              })
-            )
-          )
-        ),
-        avanceDetail.resumen && e('div', { className: 'summary-box' },
-          e('div', { style: { fontWeight: 700, marginBottom: 12, fontSize: 14 } }, 'Resumen del Avance'),
-          e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Cuota Capital Fija'), e('span', { className: 'summary-value' }, fmtCOP(avanceDetail.resumen.cuotaCapitalFija))),
-          e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Intereses Pagados'), e('span', { className: 'summary-value negative' }, fmtCOPDec(avanceDetail.resumen.interesesPagados))),
-          e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Saldo Actual'), e('span', { className: 'summary-value negative' }, fmtCOP(avanceDetail.resumen.saldoActual))),
-          e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Cuotas Restantes'), e('span', { className: 'summary-value' }, avanceDetail.resumen.cuotasRestantes + ' de ' + avanceDetail.amortizacion.length)),
-          avanceDetail.resumen.ahorroIntereses > 0 && e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, e(Ico, { name: 'trending', size: 14, color: 'var(--success)' }), ' Interes Ahorrado'), e('span', { className: 'summary-value', style: { color: 'var(--success)', fontWeight: 700 } }, fmtCOPDec(avanceDetail.resumen.ahorroIntereses)))
-        )
-      )
-    );
-    })(),
 
     // ──── MODALS ────
     // Registrar Movimiento modal (unified)
