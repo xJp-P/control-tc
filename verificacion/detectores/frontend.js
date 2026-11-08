@@ -3334,7 +3334,116 @@ const F18 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18];
+// ─── F19: la pestana Pagos v7 (nov-2026) ─────────────────────────────────────
+//
+// POR QUE EXISTE: la linea de tiempo reemplazo dos cosas que engañaban o sobraban: un contador que
+// tomaba los meses futuros por deuda, y una lista aparte de pagos que era el UNICO sitio para revertir
+// uno. Al quitar esa lista, cualquier pago que no quede bajo su mes se vuelve irreversible sin que nada
+// se rompa a la vista. Escenario sembrado, con fechas muy lejanas para no depender del dia de hoy.
+const F19_BASE = { fecha_pagado: null, monto_pagado: 0, pago_total: 500000, compras: 0, diferidas_total: 0, avances_total: 0, intereses_intl: 0, detalle_compras: [], detalle_avances: [], detalle_diferidas: [], estado_usd: 'no_aplica', dual_extracto: false, pago_minimo_usd: 0, monto_pagado_usd: 0, tiene_oficial: false, oficial_es_ajuste: false, creditos_reverso: [], credito_reverso_total: 0, es_fecha_pago_manual: false, es_corte_adelantado: false };
+const f19Ext = (id, ciclo, estado, corte, limite, minimo, extra) => Object.assign({}, F19_BASE, { id, ciclo, estado, fecha_corte: corte, fecha_pago: limite, pago_minimo: minimo, compras: minimo, detalle_compras: [{ id, fecha: ciclo + '-10', descripcion: 'COMPRA F19 ' + ciclo, total: minimo, interes_intl: 0, grupo_id: null }] }, extra);
+const F19_EXTRACTOS = [
+  f19Ext(1, '2020-02', 'pagado', '2020-02-28', '2020-03-15', 100000, { monto_pagado: 100000, fecha_pagado: '2020-03-10' }),
+  f19Ext(2, '2020-03', 'pagado', '2020-03-30', '2020-04-15', 200000, { monto_pagado: 200000, fecha_pagado: '2020-04-12' }),
+  f19Ext(3, '2020-04', 'pendiente', '2020-04-30', '2020-05-15', 90000, { monto_pagado: 30000 }),
+  f19Ext(4, '2020-05', 'pagado', '2020-05-30', '2020-06-15', 40000, { monto_pagado: 40000, fecha_pagado: '2020-06-10', dual_extracto: true, pago_minimo_usd: 50, monto_pagado_usd: 20, estado_usd: 'pendiente' }),
+  f19Ext(5, '2090-01', 'pendiente', '2090-01-30', '2090-02-15', 11000, {}),
+  f19Ext(6, '2090-02', 'pendiente', '2090-02-28', '2090-03-15', 22000, {}),
+];
+const F19_PAGOS = [
+  { id: 1, ciclo: '2020-02', fecha: '2020-03-10', monto: 100000, tipo: 'pago_minimo', moneda: 'COP' },
+  { id: 2, ciclo: '2020-03', fecha: '2020-04-05', monto: 120000, tipo: 'abono_extracto', moneda: 'COP' },
+  { id: 3, ciclo: '2020-03', fecha: '2020-04-12', monto: 80000, tipo: 'abono_extracto', moneda: 'COP' },
+  { id: 4, ciclo: '2020-03', fecha: '2020-04-13', monto: 9990, tipo: 'abono_capital', moneda: 'COP' },
+  { id: 5, ciclo: '2020-04', fecha: '2020-05-05', monto: 30000, tipo: 'abono_extracto', moneda: 'COP' },
+  { id: 6, ciclo: '2019-01', fecha: '2019-02-05', monto: 7777, tipo: 'abono_extracto', moneda: 'COP' },
+];
+const F19 = {
+  id: 'F19',
+  nombre: 'Pestana Pagos v7: linea de tiempo y cada pago reversible bajo su mes',
+  medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(crudo).join('') : (n.hijos || []).map(crudo).join(''));
+    const texto = n => crudo(n).replace(/\s+/g, ' ').trim();
+    const tieneClase = (n, c) => !!(n.props && typeof n.props.className === 'string' && n.props.className.split(' ').indexOf(c) !== -1);
+    const TJ = { id: 19, nombre: 'T', dia_corte: 30, banco: 'Banco', franquicia: 'Visa', ciclo_vigente: '2090-01' };
+    const dibujar = (vista, abierto, listo) => {
+      const sem = []; sem[0] = F19_EXTRACTOS; sem[1] = F19_PAGOS; sem[8] = abierto == null ? null : abierto; sem[9] = vista; sem[10] = listo !== false;
+      const c = montarConEstado(raiz, sem);
+      const arbol = c.Pagos({ tarjeta: TJ, onDataChange: () => {} });
+      return { arbol, hooks: c.__hooks || [] };
+    };
+    let pag, pp, pr;
+    try { pag = dibujar('pagados'); pp = dibujar('porpagar'); pr = dibujar('proximos'); }
+    catch (e) { return resultado(false, {}, ['FALLO renderizando la pestana Pagos: ' + e.message]); }
+    if (pag.hooks[9] !== 'pagados' || pag.hooks[10] !== false) return resultado(false, {}, ['FALLO de sanidad: las ranuras 9 (vista) y 10 (listo) de Pagos cambiaron de orden -> el escenario sembraria otra variable']);
+    const filasDe = arbol => { const t = nodosConClase(arbol, 'pg-tabla')[0]; const out = []; if (t) recorrerArbol(t, n => { if (n.type === 'tr' && n.props && (tieneClase(n, 'f') || tieneClase(n, 'tb-det'))) out.push(n); }); return out; };
+
+    // [A] Cada mes en su lugar: lo futuro NO es deuda exigible.
+    const barra = {};
+    nodosConClase(pag.arbol, 'tb-tab').forEach(t => { barra[texto(nodosConClase(t, 'l')[0]).replace(/\s*\d+$/, '')] = { v: texto(nodosConClase(t, 'v')[0]), n: parseInt(texto(nodosConClase(t, 'n')[0]), 10) }; });
+    cifras.barra = Object.keys(barra).map(k => k + '=' + barra[k].v + '/' + barra[k].n).join(' ');
+    const espera = { Pagados: ['$300.000', 2], 'Por pagar': ['$60.000+ USD $30.00', 2], 'Próximos': ['$33.000', 2] };
+    Object.keys(espera).forEach(k => {
+      const b = barra[k];
+      if (!b) { F('[A]: falta "' + k + '" en la barra'); return; }
+      if (b.v !== espera[k][0]) F('[A]: "' + k + '" suma "' + b.v + '" y deberia sumar "' + espera[k][0] + '"');
+      if (b.n !== espera[k][1]) F('[A]: "' + k + '" tiene ' + b.n + ' extractos y deberian ser ' + espera[k][1]);
+    });
+
+    // [B] Lo viejo no vuelve.
+    const src = leer(path.join(raiz, 'public', 'js', 'pagos.js'));
+    ['Historial de Pagos', 'Historial de Extractos', 'Extractos Pendientes', 'Total Pagado Historico', 'renderExtractoTable'].forEach(x => { if (src.indexOf(x) !== -1) F('[B]: volvio "' + x + '" a la pestana Pagos'); });
+
+    // [C] Cada pago bajo su mes, y ninguno sin su reversa.
+    const fp = filasDe(pag.arbol);
+    const i = fp.findIndex(n => texto(n).indexOf('Marzo 2020') === 0);
+    if (i === -1) F('[C]: de sanidad, no aparece el mes con varios pagos');
+    else if (!(fp[i + 1] && tieneClase(fp[i + 1], 'hija') && fp[i + 2] && tieneClase(fp[i + 2], 'hija') && fp[i + 3] && tieneClase(fp[i + 3], 'hija'))) F('[C]: los pagos del mes no quedan justo debajo de su mes');
+    const reversas = (arbol) => { const l = []; recorrerArbol(arbol, n => { if (n.type === 'button' && n.props && n.props.title === 'Revertir este pago') l.push(n); }); return l; };
+    const rPag = reversas(pag.arbol), rPP = reversas(pp.arbol);
+    cifras.reversas = rPag.length + '+' + rPP.length;
+    if (rPag.length + rPP.length !== F19_PAGOS.length) F('[C]: hay ' + F19_PAGOS.length + ' pagos y solo ' + (rPag.length + rPP.length) + ' se pueden revertir -> un pago quedo sin salida');
+    if (rPag.concat(rPP).some(b => !tieneClase(b, 'b'))) F('[C]: un boton de revertir queda visible sin el raton encima');
+    if (texto(pag.arbol).indexOf('Pagos sin extracto') === -1) F('[C]: un pago cuyo mes no tiene extracto desaparecio de la pantalla');
+
+    // [D] El boton de pagar: fijo en lo exigible, solo con el raton en lo futuro.
+    const pagar = (arbol) => { const l = []; recorrerArbol(arbol, n => { if (tieneClase(n, 'pg-pagar')) l.push(n); }); return l; };
+    const bPP = pagar(pp.arbol), bPr = pagar(pr.arbol);
+    if (bPP.length !== 2 || bPP.some(b => tieneClase(b, 'b'))) F('[D]: en "Por pagar" el boton tiene que estar siempre visible en cada mes');
+    if (bPr.length !== 2 || bPr.some(b => !tieneClase(b, 'b'))) F('[D]: en "Proximos" el boton solo debe aparecer con el raton sobre la fila');
+
+    // [E] El desglose, debajo de su mes y de sus pagos.
+    let conDet;
+    try { conDet = filasDe(dibujar('pagados', 2).arbol); } catch (e) { F('[E]: el desglose revienta: ' + e.message); }
+    if (conDet) {
+      const k = conDet.findIndex(n => tieneClase(n, 'tb-det'));
+      const j = conDet.findIndex(n => texto(n).indexOf('Marzo 2020') === 0);
+      if (k !== j + 4) F('[E]: el desglose abierto debe ir justo despues de los pagos de su mes (mes en ' + j + ', desglose en ' + k + ')');
+      else if (texto(conDet[k]).indexOf('COMPRA F19 2020-03') === -1) F('[E]: el desglose no muestra lo que compuso ese mes');
+    }
+
+    // [F] Mientras carga no afirma nada.
+    const cargando = texto(dibujar('pagados', null, false).arbol);
+    if (cargando.indexOf('Cargando') === -1 || cargando.indexOf('Al día') !== -1) F('[F]: mientras carga la pantalla afirma "Al dia" en vez de esperar los datos');
+    const fig = nodosConClase(pag.arbol, 'dash-hero-figure')[0];
+    if (!fig || texto(fig).indexOf('60.000') === -1 || texto(fig).indexOf('USD $30.00') === -1) F('[F]: el panel no muestra lo que falta en pesos y dolares ("' + (fig ? texto(fig) : '') + '")');
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'los meses futuros vuelven a contar como deuda por pagar (el contador que decia 35 pendientes)',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'pagos.js');
+    const src = leer(p);
+    const aguja = "x.estado === 'pendiente' && x.ciclo !== cicloAct && x.fecha_corte <= hoy";
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro el criterio de Por pagar en pagos.js');
+    fs.writeFileSync(p, src.replace(aguja, "x.estado === 'pendiente' && x.ciclo !== cicloAct"), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;
