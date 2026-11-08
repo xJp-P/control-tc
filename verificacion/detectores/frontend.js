@@ -844,9 +844,11 @@ function dibujarCardResumen(raiz, over) {
   if (typeof sonda.CardResumen !== 'function') throw new Error('CardResumen no es alcanzable en el ambito global');
   const semilla = [];
   semilla[0] = fixtureDataF8(over && over.data);
-  semilla[1] = COMPRAS_F8;
-  semilla[6] = DIFERIDAS_F8;
+  semilla[1] = (over && over.compras) || COMPRAS_F8;
+  semilla[6] = (over && over.diferidas) || DIFERIDAS_F8;
   if (over && over.ciclo) semilla[4] = over.ciclo;
+  if (over && over.avances) semilla[5] = over.avances;
+  if (over && over.selDiferida != null) { semilla[9] = over.selDiferida; semilla[10] = over.detalleDiferida; }
   const c = montarConEstado(raiz, semilla, over && over.fetch ? { fetch: over.fetch } : undefined);
   const arbol = c.CardResumen({ tarjeta: Object.assign({}, TARJETA_F8, over && over.tarjeta), onDataChange: () => {} });
   // Las ranuras se siembran por posicion, asi que hay que COMPROBAR que se sembro donde se cree:
@@ -910,15 +912,15 @@ const F8 = {
     // Badges de bolsillo: los personales se pueden pulsar, el de un tercero NO (se gestiona en Terceros).
     const badges = [];
     recorrerArbol(r1.arbol, n => {
-      if (n.type === 'span' && n.props && typeof n.props.className === 'string' && n.props.className.indexOf('badge') !== -1 && n.props.onClick) {
-        badges.push({ txt: textoDe(n).trim(), clickable: n.props.className.indexOf('badge-clickable') !== -1, title: n.props.title || '' });
+      if (n.props && typeof n.props.className === 'string' && n.props.className.split(' ').indexOf('tb-est') !== -1 && n.props.onClick) {
+        badges.push({ txt: textoDe(n).trim(), clickable: n.type === 'button', title: n.props.title || '' });
       }
     });
     cifras.badgesBolsillo = badges.length;
     if (!badges.length) notas.push('FALLO: ningun badge de bolsillo quedo pulsable en toda la vista');
     const deTercero = badges.filter(b => /Terceros/i.test(b.title));
     if (!deTercero.length) notas.push('FALLO: el badge de la compra de TERCERO no lleva el aviso de gestionarlo desde Terceros');
-    if (deTercero.some(b => b.clickable)) notas.push('FALLO: el badge de un TERCERO quedo como badge-clickable -> deja editar un reembolso que no es plata propia');
+    if (deTercero.some(b => b.clickable)) notas.push('FALLO: el estado de un TERCERO quedo como boton de bolsillo -> deja editar un reembolso que no es plata propia');
 
     // ── Una compra ANULADA no se lee "Pagado" ────────────────────────────────
     // El endpoint de anular neutraliza la fila (estado 'pagado' + monto_abonado = valor) para que su
@@ -3202,7 +3204,137 @@ const F17 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17];
+// ─── F18: las tablas del Resumen v7 (nov-2026) ───────────────────────────────
+//
+// POR QUE EXISTE: la barra Movimientos/Compras/Diferidas/Avances suma lo que entra al corte, y una
+// compra diferida se ve en dos tablas el mes en que se hizo. Sumarla dos veces infla el corte sin que
+// nada se rompa a la vista, y un plan anulado o liquidado sigue listado aunque el banco ya no lo cobre.
+// Lo demas son decisiones del director que se pierden con un cambio de una linea: los botones de accion
+// solo con el raton encima, y la cuota resaltada del ciclo que se mira. Escenario sembrado.
+const F18_COMPRAS = [
+  { id: 921, fecha: '2026-08-20', descripcion: 'COMPRA NORMAL F18', valor_cop: 100000, estado: 'pendiente', ciclo: '2026-08', notas: null, monto_abonado: 0, monto_bolsillo: 0, persona_id: null },
+  { id: 922, fecha: '2026-08-18', descripcion: 'COMPRA ABONADA F18', valor_cop: 200000, estado: 'pendiente', ciclo: '2026-08', notas: null, monto_abonado: 50000, monto_bolsillo: 0, persona_id: null },
+  { id: 923, fecha: '2026-08-15', descripcion: 'DIFERIDA PRIMER MES F18', valor_cop: 90000, estado: 'diferida', ciclo: '2026-08', notas: null, diferida_id: 811, cuotaCorte: 30000, cuota_num: 1, cuotas_total: 3, monto_abonado: 0, monto_bolsillo: 0, persona_id: null },
+  { id: 924, fecha: '2026-06-10', descripcion: 'SELLADA CUOTA 3 F18', valor_cop: 40000, estado: 'pendiente', ciclo: '2026-08', notas: 'Cuota 3/4 sellada por reprogramacion de saldo (6->4)', monto_abonado: 0, monto_bolsillo: 0, persona_id: null },
+  { id: 925, fecha: '2026-08-12', descripcion: 'COMPRA ANULADA F18', valor_cop: 70000, estado: 'pagado', ciclo: '2026-08', notas: null, anulada: 1, monto_abonado: 70000, monto_bolsillo: 0, persona_id: null },
+];
+const F18_DIFERIDAS = [
+  { id: 811, etiqueta: 'PLAN ACTIVO F18', monto: 90000, tasa_mv: 0.02, num_cuotas: 3, fecha_compra: '2026-08-15', estado: 'activo', saldoActual: 60000, cuotaCorte: 30000, cuotasRestantes: 2,
+    ciclos: ['2026-08', '2026-09', '2026-10'], compra_id: 923, grupo_id: null, es_de_tercero: false, persona_id: null, monto_bolsillo: 0, bolsillo_por_cuota: {}, bloqueo_banco: null, es_usd_pura: false, tiene_abono_parcial: false, tercero_con_reembolso: false, reprog_total: null },
+  { id: 812, etiqueta: 'PLAN ANULADO F18', monto: 55555, tasa_mv: 0, num_cuotas: 3, fecha_compra: '2026-06-02', estado: 'anulado', saldoActual: 0, cuotaCorte: 55555, cuotasRestantes: 0,
+    ciclos: ['2026-08'], compra_id: 926, grupo_id: null, es_de_tercero: false, persona_id: null, monto_bolsillo: 0, bolsillo_por_cuota: {}, bloqueo_banco: null, es_usd_pura: false, tiene_abono_parcial: false, tercero_con_reembolso: false, reprog_total: null },
+  { id: 'sellada-924', _sellada: true, etiqueta: 'SELLADA CUOTA 3 DIF F18', fecha_compra: '2026-06-10', cuotaCorte: 40000, saldoActual: 40000, cuotasRestantes: 0, ciclos: ['2026-08'], cuota_num_sellada: 3, reprog_total_sellada: 4,
+    estado_sellada: 'pendiente', es_de_tercero: false, persona_id: null, compra_id: 924, valor_cop: 40000, interes_sellado: 0, monto_bolsillo: 0, bolsillo_por_cuota: {} },
+];
+const F18_AVANCES = [
+  { id: 701, etiqueta: 'AVANCE ACTIVO F18', monto: 300000, tasa_mv: 0.02, plazo: 12, fecha_desembolso: '2026-05-01', estado: 'activo', saldoActual: 200000, cuotaCorte: 25000, ciclos: ['2026-07', '2026-08'], bolsillo_por_cuota: {} },
+  { id: 702, etiqueta: 'AVANCE LIQUIDADO F18', monto: 99990, tasa_mv: 0.02, plazo: 12, fecha_desembolso: '2026-05-01', estado: 'liquidado', saldoActual: 0, cuotaCorte: 9999, ciclos: ['2026-08'], bolsillo_por_cuota: {} },
+];
+const F18_DETALLE = { id: 811, etiqueta: 'PLAN ACTIVO F18', tasa_mv: 0.02, num_cuotas: 3, fecha_compra: '2026-06-15', reprog_total: null, compra_id: 923, grupo_id: null, es_usd_pura: false,
+  bloqueo_banco: null, tiene_abono_parcial: false, tercero_con_reembolso: false, resumen: { cuotaCapitalFija: 30000, totalIntereses: 300, saldoActual: 60000 },
+  amortizacion: [
+    { numCuota: 1, fechaCorte: '2026-07-30', dias: 30, saldoInicial: 90000, interesPeriodo: 100, interesTotal: 0, cuotaCapital: 30000, totalPagar: 30000 },
+    { numCuota: 2, fechaCorte: '2026-08-30', dias: 31, saldoInicial: 60000, interesPeriodo: 200, interesTotal: 300, cuotaCapital: 30000, totalPagar: 30300 },
+    { numCuota: 3, fechaCorte: '2026-09-30', dias: 30, saldoInicial: 30000, interesPeriodo: 0, interesTotal: 0, cuotaCapital: 30000, totalPagar: 30000 },
+  ] };
+const F18 = {
+  id: 'F18',
+  nombre: 'Tablas del Resumen v7: sumas sin duplicar, hover y amortizacion',
+  medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    // Estas celdas mezclan numeros y listas ([texto, <span>]): se leen enteras, sin perder nada.
+    const crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(crudo).join('') : (n.hijos || []).map(crudo).join(''));
+    const textoPlano = n => crudo(n).replace(/\s+/g, ' ').trim();
+    const esc = { compras: F18_COMPRAS, diferidas: F18_DIFERIDAS, avances: F18_AVANCES };
+    let r;
+    try { r = dibujarCardResumen(raiz, Object.assign({ selDiferida: 811, detalleDiferida: F18_DETALLE }, esc)); }
+    catch (e) { return resultado(false, {}, ['FALLO renderizando CardResumen: ' + e.message]); }
+    const tablas = nodosConClase(r.arbol, 'tb-t');
+    const tabla = etiqueta => tablas.find(t => t.props['aria-label'] === etiqueta);
+    const tCompras = tabla('Compras del ciclo'), tDif = tabla('Diferidas del ciclo'), tAv = tabla('Avances del ciclo');
+    if (!tCompras || !tDif || !tAv) return resultado(false, { tablas: tablas.length }, ['FALLO de sanidad: la vista inicial tiene que mostrar las tres tablas (hay ' + tablas.length + ')']);
+
+    // [A] Una compra diferida sale en Compras SOLO en el ciclo en que se hizo.
+    const c = textoPlano(tCompras), d = textoPlano(tDif);
+    if (c.indexOf('DIFERIDA PRIMER MES F18') === -1) F('[A]: la diferida del mes en que se hizo no aparece en Compras');
+    if (d.indexOf('PLAN ACTIVO F18') === -1) F('[A]: la diferida del primer mes no aparece en Diferidas (se pierde el acceso a su plan)');
+    if (c.indexOf('SELLADA CUOTA 3 F18') !== -1) F('[A]: la cuota sellada de un mes POSTERIOR al de la compra sigue en Compras');
+    if (d.indexOf('SELLADA CUOTA 3 DIF F18') === -1) F('[A]: la cuota sellada de un mes posterior desaparecio tambien de Diferidas');
+    if (c.indexOf('Cuenta en Diferidas') === -1) F('[A]: la diferida del primer mes no avisa que se cuenta en Diferidas');
+
+    // [B] La barra: cada cobro una sola vez, y solo lo que el banco cobra.
+    const barra = {};
+    nodosConClase(r.arbol, 'tb-tab').forEach(t => {
+      const nom = textoPlano(nodosConClase(t, 'l')[0]).replace(/\s*\d+$/, '');
+      barra[nom] = { valor: textoPlano(nodosConClase(t, 'v')[0]), n: parseInt(textoPlano(nodosConClase(t, 'n')[0]), 10) };
+    });
+    cifras.barra = Object.keys(barra).map(k => k + '=' + (barra[k] ? barra[k].valor + '/' + barra[k].n : '?')).join(' ');
+    const espera = { Compras: ['$250.000', 4], Diferidas: ['$70.000', 3], Avances: ['$25.000', 2], Movimientos: ['$345.000', 8] };
+    Object.keys(espera).forEach(k => {
+      const b = barra[k];
+      if (!b) { F('[B]: falta la pestana "' + k + '" en la barra'); return; }
+      if (b.valor !== espera[k][0]) F('[B]: "' + k + '" suma ' + b.valor + ' y deberia sumar ' + espera[k][0]);
+      if (b.n !== espera[k][1]) F('[B]: "' + k + '" cuenta ' + b.n + ' filas y deberian ser ' + espera[k][1]);
+    });
+
+    // [C] Editar, eliminar, reversar y ordenar: solo con el raton sobre su fila, en el dibujo y en el CSS.
+    const titulos = /^Editar|^Eliminar|^Reversar|^Mover |^Reprogramar el saldo|numero de cuotas|no permite cambiar/;
+    let acciones = 0, sueltas = [];
+    (function andar(n, dentro) {
+      if (n == null || typeof n === 'boolean') return;
+      if (Array.isArray(n)) { n.forEach(x => andar(x, dentro)); return; }
+      if (typeof n !== 'object') return;
+      const cl = n.props && typeof n.props.className === 'string' ? n.props.className.split(' ') : [];
+      const es = dentro || cl.indexOf('b') !== -1;
+      if (n.type === 'button' && n.props && typeof n.props.title === 'string' && titulos.test(n.props.title) && cl.indexOf('btn-ghost') === -1) { acciones++; if (!es) sueltas.push(n.props.title); }
+      (n.hijos || []).forEach(h => andar(h, es));
+    })(tablas, false);
+    cifras.acciones = acciones;
+    if (!acciones) F('[C]: de sanidad, no se encontro ningun boton de accion en las tablas');
+    if (sueltas.length) F('[C]: estos botones quedan visibles sin el raton encima: ' + sueltas.slice(0, 4).join(' | '));
+    const css = leer(INDEX(raiz));
+    if (css.indexOf('.tb-t .b { visibility: hidden; }') === -1) F('[C]: el CSS ya no oculta los botones de accion');
+    if (css.indexOf('.tb-t tr.f:hover .b { visibility: visible; }') === -1) F('[C]: el CSS ya no enciende los botones solo con el raton sobre su fila');
+    if (/\.tb-t[^{}]*:focus-within/.test(css)) F('[C]: volvio :focus-within en las tablas (un clic deja los botones encendidos sin el raton)');
+    if (css.indexOf('.tb-t tr.f > td { border-bottom: 1px solid var(--line); }') === -1) F('[C]: se perdio la linea tenue entre filas');
+
+    // [D] Amortizacion: bajo SU fila, con la cuota del ciclo mirado y el interes diferido por resta.
+    const det = nodosConClase(tDif, 'tb-det');
+    cifras.detalles = det.length;
+    if (det.length !== 1) F('[D]: la diferida abierta deberia desplegar exactamente una amortizacion y hay ' + det.length);
+    else {
+      const filas = nodosConClase(det[0], 'actual');
+      if (filas.length !== 1) F('[D]: deberia resaltarse exactamente una cuota y hay ' + filas.length);
+      else if (textoPlano(filas[0]).indexOf('30 ago') === -1) F('[D]: la cuota resaltada no es la del ciclo que se esta viendo (2026-08): "' + textoPlano(filas[0]).slice(0, 50) + '"');
+      if (filas.length === 1) {
+        const dif = nodosConClase(filas[0], 'x-dif')[0];
+        const texto = dif ? textoPlano(dif) : '';
+        if (texto !== '$100,00') F('[D]: el interes diferido de la cuota deberia ser total - periodo ($100,00) y es "' + texto + '"');
+      }
+      const otros = nodosConClase(det[0], 'x-dif').filter(n => n.type === 'td').map(textoPlano).filter(Boolean);
+      if (otros.length !== 1) F('[D]: solo la cuota que cobra por encima de su periodo lleva interes diferido; hay ' + otros.length + ' celdas llenas');
+      if (nodosConClase(det[0], 'ds-seg').length !== 3) F('[D]: el avance del plan deberia tener un segmento por cuota');
+    }
+    const orden = (tDif.hijos || []).reduce((a, h) => a.concat(h), []).filter(h => h && h.type === 'tbody').reduce((a, t) => a.concat(t.hijos), []);
+    const planos = []; (function ap(x) { if (Array.isArray(x)) x.forEach(ap); else if (x) planos.push(x); })(orden);
+    const i = planos.findIndex(n => n.type === 'tr' && textoPlano(n).indexOf('PLAN ACTIVO F18') !== -1 && !(n.props.className || '').includes('tb-det'));
+    if (i === -1 || !planos[i + 1] || (planos[i + 1].props.className || '') !== 'tb-det') F('[D]: la amortizacion no se abre justo debajo de su fila');
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'la barra vuelve a sumar en Compras la cuota de una diferida (se cobra dos veces en el total del corte)',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'resumen.js');
+    const src = leer(p);
+    const aguja = 'if (esCuotaDeDiferida(c)) return;            // su cuota se suma una sola vez, en Diferidas';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro la exclusion de la cuota diferida en resumen.js');
+    fs.writeFileSync(p, src.replace(aguja, ''), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;

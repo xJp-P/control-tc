@@ -144,7 +144,7 @@
     {
       "nombre": "ICONS",
       "tipo": "const",
-      "lineas": 37,
+      "lineas": 38,
       "pieza": "js/iconos.js"
     },
     {
@@ -234,7 +234,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 880,
+      "lineas": 884,
       "pieza": "js/changelog.js"
     },
     {
@@ -276,7 +276,7 @@
     {
       "nombre": "CardResumen",
       "tipo": "function",
-      "lineas": 1978,
+      "lineas": 1730,
       "pieza": "js/resumen.js"
     },
     {
