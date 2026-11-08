@@ -40,10 +40,11 @@ module.exports = {
   // (public/js/ia.js). Este numero se toca A MANO y a proposito: es el contrato que hace que
   // aparecer un simbolo nuevo sea una decision, no un descuido — regenerar el manifiesto por si solo
   // NO lo mueve, y por eso F4/F6 siguen en rojo hasta que alguien viene aqui.
-  EXACTO_SIMBOLOS: 71,
+  // 72 desde v7.0.0: `MisCompras` (public/js/mis_compras.js), la vista global de compras personales.
+  EXACTO_SIMBOLOS: 72,
   // Lo que cuenta F6: declaraciones de nivel superior halladas en el arbol, sin el bootstrap (que
   // es una sentencia, no una declaracion; a ese lo cubre F3 EJECUTANDO la carga).
-  EXACTO_DECLARACIONES: 70,
+  EXACTO_DECLARACIONES: 71,
 
   // Tolerancia de tamano POR SIMBOLO. Un refactor que solo MUEVE cumple esto por definicion;
   // un stub, un borrado o una "mejora" colada, no. Son 2 lineas para absorber el ajuste de

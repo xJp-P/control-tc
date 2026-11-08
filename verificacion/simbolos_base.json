@@ -1,7 +1,7 @@
 {
   "generado": "2026-08-01",
   "nota": "Inventario de simbolos de nivel superior del frontend. F4 comprueba que existen; F5, que conservan su tamano. NO regenerar sin una razon aprobada.",
-  "total": 71,
+  "total": 72,
   "simbolos": [
     {
       "nombre": "e",
@@ -144,7 +144,7 @@
     {
       "nombre": "ICONS",
       "tipo": "const",
-      "lineas": 38,
+      "lineas": 39,
       "pieza": "js/iconos.js"
     },
     {
@@ -228,7 +228,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 893,
+      "lineas": 896,
       "pieza": "js/changelog.js"
     },
     {
@@ -328,6 +328,12 @@
       "pieza": "js/proyecciones.js"
     },
     {
+      "nombre": "MisCompras",
+      "tipo": "function",
+      "lineas": 203,
+      "pieza": "js/mis_compras.js"
+    },
+    {
       "nombre": "Calculadora",
       "tipo": "function",
       "lineas": 237,
@@ -420,7 +426,7 @@
     {
       "nombre": "App",
       "tipo": "function",
-      "lineas": 420,
+      "lineas": 425,
       "pieza": "js/app.js"
     },
     {

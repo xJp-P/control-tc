@@ -3745,7 +3745,185 @@ const F21 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21];
+// ═══ F22 — Mis compras v7 ═══
+// El dinero de esta pantalla sale de dos fuentes que se pisan: una compra a cuotas vive en /compras y en
+// /diferidas. Si se cuenta dos veces, o se cuela la cuota de un tercero, "cuanto gaste" deja de ser cierto.
+const F22_C = (id, extra) => Object.assign({ id, persona_id: null, descripcion: 'COMPRA ' + id, fecha: '2020-03-10', ciclo: '2020-03', valor_cop: 0, valor_usd: 0, estado: 'pendiente', grupo_id: null, notas: null, nota_personal: null, anulada: 0, reversada: 0 }, extra);
+const F22_D = (id, extra) => Object.assign({ id, etiqueta: 'PLAN ' + id, estado: 'activo', es_de_tercero: false, cuotaCorte: 0, monto: 600000, num_cuotas: 6, ciclos: ['2020-03', '2020-04', '2020-05', '2020-06', '2020-07', '2020-08'], fecha_compra: '2020-03-05', grupo_id: null, nota_personal: null, reprog_total: null, sin_gracia_cuota1: 0, es_usd_pura: false }, extra);
+const F22_COMPRAS = [
+  F22_C(1, { descripcion: 'PERSONAL UNO', valor_cop: 100000 }),
+  F22_C(2, { descripcion: 'DIVIDIDA MIA', valor_cop: 50000, grupo_id: 'g' }),
+  F22_C(3, { descripcion: 'DIVIDIDA AJENA', valor_cop: 30000, grupo_id: 'g', persona_id: 9 }),
+  F22_C(4, { descripcion: 'DE TERCERO', valor_cop: 999000, persona_id: 9 }),
+  F22_C(5, { descripcion: 'ANULADA', valor_cop: 7000, anulada: 1 }),
+  F22_C(6, { descripcion: 'REVERSADA', valor_cop: 8000, reversada: 1 }),
+  F22_C(7, { descripcion: 'EN DOLARES', valor_usd: 12.5, fecha: '2020-03-02' }),
+  F22_C(8, { descripcion: 'A CUOTAS', valor_cop: 600000, estado: 'diferida', diferida_id: 11, fecha: '2020-03-05' }),
+  F22_C(9, { descripcion: 'SELLADA EN COMPRAS', valor_cop: 40000, notas: 'Cuota 2/12 sellada por reprogramacion' }),
+  F22_C(10, { descripcion: 'RENACIDA', valor_cop: 30000, sin_gracia_cuota1: 1 }),
+];
+const F22_DIFERIDAS = [
+  F22_D(11, { etiqueta: 'PLAN NUEVO', cuotaCorte: 110000 }),
+  F22_D(12, { etiqueta: 'PLAN VIEJO', cuotaCorte: 70000, monto: 1200000, num_cuotas: 12, ciclos: ['2020-01', '2020-02', '2020-03'] }),
+  F22_D(13, { etiqueta: 'PLAN DE TERCERO', cuotaCorte: 55000, es_de_tercero: true, persona_id: 9 }),
+  F22_D(14, { etiqueta: 'PLAN ANULADO', cuotaCorte: 15000, estado: 'anulado' }),
+  F22_D(15, { etiqueta: 'PLAN LIQUIDADO', cuotaCorte: 25000, estado: 'liquidado', ciclos: ['2020-02', '2020-03'] }),
+  F22_D(16, { etiqueta: 'PLAN SIN CUOTA', cuotaCorte: 0, ciclos: ['2020-04'] }),
+  F22_D(17, { etiqueta: 'PLAN HIJO', cuotaCorte: 30000, sin_gracia_cuota1: 1, num_cuotas: 4, reprog_total: 12 }),
+  F22_D('sellada-1', { etiqueta: 'PLAN SELLADO', _sellada: true, cuotaCorte: 40000, fecha_compra: '2020-01-10', cuota_num_sellada: 2, reprog_total_sellada: 12, ciclos: ['2020-03'] }),
+  F22_D('sellada-2', { etiqueta: 'SELLADO DE TERCERO', _sellada: true, cuotaCorte: 45000, es_de_tercero: true, fecha_compra: '2020-01-10', cuota_num_sellada: 2, ciclos: ['2020-03'] }),
+];
+const F22 = {
+  id: 'F22',
+  nombre: 'Mis compras v7: solo lo personal, cada cuota una vez y subtotales que cuadran',
+  medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(crudo).join('') : (n.hijos || []).map(crudo).join(''));
+    const texto = n => crudo(n).replace(/\s+/g, ' ').trim();
+    const num = s => { const m = /\$([\d.]+)/.exec(String(s)); return m ? parseInt(m[1].replace(/\./g, ''), 10) : 0; };
+    const T1 = { id: 1, nombre: 'TARJETA UNO', estado: 'activa', dia_corte: 30, color: '#111111', ciclo_vigente: '2020-03' };
+    const T2 = { id: 2, nombre: 'TARJETA DOS', estado: 'activa', dia_corte: 20, color: '#222222', ciclo_vigente: '2020-04' };
+    const T3 = { id: 3, nombre: 'TARJETA INACTIVA', estado: 'inactiva', dia_corte: 15, color: '#333333', ciclo_vigente: '2020-03' };
+    const TARJETAS = [T1, T2, T3];
+    const fila = (t, compras, diferidas, pagado) => ({ t, compras, diferidas, pagado: !!pagado, cortes: {} });
+    const paquete = (ciclo, pagado) => ({ clave: ciclo + '|1,2', filas: [fila(T1, F22_COMPRAS, F22_DIFERIDAS, pagado), fila(T2, [], [], false)] });
+    const dibujar = (datos, elegido, abiertas, tarjetas) => {
+      const sem = []; sem[0] = elegido === undefined ? null : elegido; sem[1] = datos; sem[2] = abiertas === undefined ? null : abiertas;
+      const c = montarConEstado(raiz, sem);
+      return { arbol: c.MisCompras({ tarjetas: tarjetas || TARJETAS }), c };
+    };
+    const hero = (v, c) => num(texto(nodosConClase(v.arbol, c)[0]));
+    let base;
+    try { base = dibujar(paquete('2020-03')); }
+    catch (e) { return resultado(false, {}, ['FALLO renderizando Mis compras: ' + e.message]); }
+    if (base.c.__hooks[0] !== null || base.c.__hooks[1] !== null || base.c.__hooks[2] !== null) return resultado(false, {}, ['FALLO de sanidad: las ranuras 0 (elegido), 1 (datos) y 2 (abiertas) cambiaron']);
+    if (!nodosConClase(base.arbol, 'mc-compras').length) return resultado(false, {}, ['FALLO de sanidad: la pantalla no llego a dibujar el panel: "' + texto(base.arbol).slice(0, 80) + '"']);
+
+    // [A] Los tres numeros que pidio el director.
+    const A = hero(base, 'mc-compras'), B = hero(base, 'mc-cuotas'), C = hero(base, 'mc-total');
+    cifras.compras = A; cifras.cuotas = B; cifras.total = C;
+    if (A !== 260000) F('[A]: "Compras de este mes" debe ser 260000 (100000 + 50000 + la cuota nueva 110000) y dice ' + A);
+    if (B !== 140000) F('[A]: "Cuotas de meses anteriores" debe ser 140000 (70000 + 30000 + 40000) y dice ' + B);
+    if (C !== 400000 || A + B !== C) F('[A]: el total debe ser la suma de ambos (400000) y dice ' + C);
+    if (texto(nodosConClase(base.arbol, 'ds-panel-title')[0]) !== 'Compras de este mes') F('[A]: el panel debe preguntar por "Compras de este mes"');
+    if (texto(nodosConClase(base.arbol, 'ds-usd-pill')[0]) !== '+ ' + base.c.fmtUsd(12.5)) F('[A]: los dolares van aparte del total en pesos');
+
+    // [B] Lo que no debe aparecer.
+    const todo = texto(base.arbol);
+    ['DIVIDIDA AJENA', 'DE TERCERO', 'ANULADA', 'REVERSADA', 'SELLADA EN COMPRAS', 'RENACIDA', 'PLAN DE TERCERO', 'PLAN ANULADO', 'PLAN LIQUIDADO', 'PLAN SIN CUOTA', 'SELLADO DE TERCERO', 'TARJETA INACTIVA'].forEach(n => { if (todo.indexOf(n) !== -1) F('[B]: aparece "' + n + '"'); });
+    if ((todo.match(/A CUOTAS/g) || []).length) F('[B]: la compra a cuotas se cuenta tambien como compra directa');
+
+    // [C] Filas, subtotales por tarjeta y panel.
+    const tarjetasF = nodosConClase(base.arbol, 'mc-tarjeta');
+    if (tarjetasF.length !== 2) return resultado(false, cifras, ['FALLO de sanidad: se esperaban 2 tarjetas y hay ' + tarjetasF.length]);
+    const celda = (f, c, v) => num(texto(nodosConClase(nodosConClase(f, c)[0], v)[0]));
+    const t1 = tarjetasF[0];
+    if (celda(t1, 'mc-c-nuevas', 'm2') !== A || celda(t1, 'mc-c-ant', 'm2') !== B || celda(t1, 'mc-c-tot', 'm') !== C) F('[C]: los subtotales de la tarjeta no son los del panel');
+    const libro = nodosConClase(base.arbol, 'mc-libro')[0];
+    if (!libro) return resultado(false, cifras, ['FALLO de sanidad: no hay tabla abierta']);
+    const cuerpo = libro.hijos.find(h => h && h.type === 'tbody');
+    const filas = [];
+    recorrerArbol(cuerpo, n => { if (n.type === 'tr') filas.push(n); });
+    const clase = (n, c) => typeof n.props.className === 'string' && n.props.className.split(' ').indexOf(c) !== -1;
+    const grupos = filas.filter(f => clase(f, 'mc-g'));
+    if (grupos.length !== 2 || texto(grupos[0]).indexOf('Compras de este mes') === -1 || texto(grupos[1]).indexOf('Cuotas de meses anteriores') === -1) F('[C]: faltan los dos subtotales dentro de la tarjeta');
+    else {
+      let actual = null; const s = {};
+      filas.forEach(f => { if (clase(f, 'mc-g')) { actual = f; s[filas.indexOf(f)] = 0; return; } s[filas.indexOf(actual)] += num(texto(nodosConClase(f, 'm')[0]).replace(/USD.*/, '')); });
+      grupos.forEach(g => { const v = num(texto(nodosConClase(g, 'mc-g-tot')[0])); if (v !== s[filas.indexOf(g)]) F('[C]: un subtotal dice ' + v + ' y sus filas suman ' + s[filas.indexOf(g)]); });
+    }
+    const barra = nodosConClase(base.arbol, 'ds-seg').reduce((s, n) => s + parseInt(n.props.style.flex, 10), 0);
+    if (barra !== C) F('[C/PARTICION]: la barra reparte ' + barra + ' de ' + C);
+    const leyenda = nodosConClase(base.arbol, 'val').reduce((s, n) => s + num(texto(n)), 0);
+    if (leyenda !== C) F('[C/PARTICION]: la leyenda suma ' + leyenda + ' y el total es ' + C);
+
+    // [D] Cada cuota dice que es una cuota, y la fecha va una vez por dia.
+    const filaDe = n => filas.find(f => texto(f).indexOf(n) !== -1);
+    [['PLAN NUEVO', 'Cuota 1/6'], ['PLAN VIEJO', 'Cuota 3/12'], ['PLAN HIJO', 'Cuota 9/12'], ['PLAN SELLADO', 'Cuota 2/12'], ['DIVIDIDA MIA', 'Tu parte de $80.000']].forEach(([n, t]) => { const f = filaDe(n); if (!f || texto(f).indexOf(t) === -1) F('[D]: "' + n + '" debe decir "' + t + '" y dice "' + (f ? texto(f) : 'nada') + '"'); });
+    const fechaDe = n => texto(nodosConClase(filaDe(n), 'fe')[0]);
+    if (filas.indexOf(filaDe('DIVIDIDA MIA')) < filas.indexOf(filaDe('PERSONAL UNO')) ? fechaDe('PERSONAL UNO') !== '' : fechaDe('DIVIDIDA MIA') !== '') F('[D]: la fecha se repite en dos compras del mismo dia');
+    if (filas.indexOf(filaDe('PLAN VIEJO')) < filas.indexOf(grupos[1])) F('[D]: una cuota vieja quedo entre las compras del mes');
+    if (filas.indexOf(filaDe('PLAN NUEVO')) > filas.indexOf(grupos[1])) F('[D]: la cuota de una diferida hecha en el ciclo no cuenta como compra del mes');
+
+    // [E] El ciclo: abre en el mas antiguo abierto, tope hacia adelante y enlace al anterior.
+    const selector = (v) => { let s = null; recorrerArbol(v.arbol, n => { if (!s && typeof n.type === 'function' && n.props && n.props.max !== undefined) s = n; }); return s; };
+    const sel = selector(base);
+    if (!sel || sel.props.value !== '2020-03' || sel.props.max !== '2020-04') F('[E]: el ciclo debe abrir en 2020-03 con tope 2020-04 y abre en ' + (sel && sel.props.value) + ' con tope ' + (sel && sel.props.max));
+    const ver = nodosConClase(base.arbol, 'mc-ver')[0];
+    if (!ver || texto(ver) !== 'Ver febrero') F('[E]: falta el enlace "Ver febrero"');
+    else { ver.props.onClick(); const ll = base.c.__setState.filter(x => x.ranura === 0).pop(); if (!ll || ll.valor !== '2020-02') F('[E]: "Ver febrero" no cambia de ciclo'); }
+    const feb = dibujar(paquete('2020-02'), '2020-02');
+    if (texto(nodosConClase(feb.arbol, 'ds-panel-title')[0]) !== 'Compras de febrero') F('[E]: un ciclo cerrado debe nombrar su mes');
+    if (nodosConClase(feb.arbol, 'mc-ver').length) F('[E]: el enlace al mes anterior es solo del ciclo en curso');
+
+    // [F] Lo que se pide al backend.
+    const urls = [];
+    base.c.api = u => { urls.push(u); return Promise.resolve([]); };
+    base.c.__efectos[0].fn();
+    cifras.peticiones = urls.length;
+    const pidio = s => urls.some(u => u.indexOf(s) === 0);
+    if (urls.length !== 8 || !pidio('/compras?tarjeta_id=1&ciclo=2020-03') || !pidio('/diferidas?tarjeta_id=2&ciclo=2020-03') || !pidio('/dashboard?tarjeta_id=1&ciclo=2020-03') || !pidio('/tarjetas/2')) F('[F]: las peticiones no son las de las 2 tarjetas activas en el ciclo visto: ' + urls.join(' '));
+    if (urls.some(u => /tarjeta_id=3|tarjetas\/3|extractos/.test(u))) F('[F]: pide datos de una inactiva, o toca /extractos, que escribe en la BD');
+    if (base.c.__efectos[0].deps[0] !== '2020-03|1,2') F('[F]: el efecto no depende del ciclo y las tarjetas: ' + base.c.__efectos[0].deps);
+
+    // [G] Lo que no debe afirmar nada, y el plan liquidado de un ciclo ya pagado.
+    const carg = texto(dibujar(null).arbol);
+    if (carg.indexOf('Cargando') === -1 || carg.indexOf('$') !== -1) F('[G]: mientras carga dibuja cifras: "' + carg.slice(0, 120) + '"');
+    if (texto(dibujar(paquete('2020-02')).arbol).indexOf('Cargando') === -1) F('[G]: muestra los datos de otro ciclo mientras llegan los suyos');
+    if (texto(dibujar({ clave: '2020-03|1,2', error: true }).arbol).indexOf('No se pudieron') === -1) F('[G]: un error del backend no se dice');
+    if (texto(dibujar(null, null, null, [T3]).arbol).indexOf('No hay tarjetas activas') === -1) F('[G]: sin tarjetas activas debe decirlo');
+    if (hero(dibujar(paquete('2020-03', true)), 'mc-cuotas') !== 165000) F('[G]: en un ciclo pagado, la cuota de un plan luego liquidado si se cobro (debe dar 165000)');
+    const vacia = dibujar({ clave: '2020-03|1,2', filas: [fila(T1, [], []), fila(T2, [], [])] });
+    if (texto(vacia.arbol).indexOf('Aún no hay compras ni cuotas') === -1 || nodosConClase(vacia.arbol, 'ds-segbar').length) F('[G]: el ciclo vacio debe decirlo, sin barra');
+    if (texto(nodosConClase(vacia.arbol, 'mc-ver')[0]) !== 'Ver febrero') F('[G]: el ciclo vacio debe invitar al mes anterior');
+
+    // [H] Acordeon.
+    if (nodosConClase(base.arbol, 'tb-det').length !== 1) F('[H]: por defecto debe abrirse solo la primera tarjeta con movimientos');
+    if (nodosConClase(tarjetasF[1], 'tb-chev').length || tarjetasF[1].props.onClick) F('[H]: una tarjeta sin movimientos no debe desplegarse');
+    if (nodosConClase(dibujar(paquete('2020-03'), undefined, {}).arbol, 'tb-det').length) F('[H]: con todas cerradas sigue mostrando una tabla');
+    t1.props.onClick();
+    const al = base.c.__setState.filter(x => x.ranura === 2).pop();
+    const nuevoEstado = al && typeof al.valor === 'function' ? al.valor(null) : null;
+    if (!nuevoEstado || nuevoEstado[1] !== false) F('[H]: clic en la tarjeta abierta debe cerrarla');
+
+    // [I] Lo que comparte con el resto de la app: selector, ruta, panel del Dashboard y CSS.
+    const picker = (max, value) => { const c = montarConEstado(raiz, []); const a = c.CicloPicker({ value, onChange: () => {}, max }); return a.hijos[2]; };
+    if (!picker('2020-04', '2020-04').props.disabled) F('[I]: en el tope, "Ciclo siguiente" debe estar deshabilitado');
+    if (picker('2020-04', '2020-03').props.disabled) F('[I]: antes del tope, "Ciclo siguiente" debe funcionar');
+    if (picker(undefined, '2030-01').props.disabled) F('[I]: sin tope (el Resumen), el selector debe seguir igual');
+    const app = leer(path.join(raiz, 'public', 'js', 'app.js'));
+    if (app.indexOf("view === 'compras' && e(MisCompras") === -1 || app.indexOf('onMisCompras: irAMisCompras') === -1 || app.indexOf("'Mis compras'") === -1) F('[I]: se perdio la ruta, el enlace o la entrada de la barra lateral');
+    const dash = montarConEstado(raiz, [{ comprasCiclo: 1000, comprasPorCiclo: [], deudaTotal: 0, cupoTotal: 0, intereses: 0 }, {}, true]);
+    let abre = 0, arbolD = null;
+    try { arbolD = dash.GlobalDashboard({ tarjetas: [], onSelectCard: () => {}, onNewCard: () => {}, onMisCompras: () => { abre++; } }); }
+    catch (e) { F('[I]: el Dashboard no dibuja: ' + e.message); }
+    if (arbolD) {
+      const tile = nodosConClase(arbolD, 'dash-tile-ir')[0];
+      if (!tile || texto(tile).indexOf('incluye terceros') === -1) F('[I]: el panel "Compras del ciclo" debe decir "incluye terceros"');
+      if (tile) { if (tile.props.onClick) tile.props.onClick(); nodosConClase(tile, 'dash-tile-link')[0].props.onClick({ stopPropagation: () => {} }); if (abre !== 2) F('[I]: el panel no lleva a Mis compras (' + abre + ')'); }
+    }
+    const css = leer(INDEX(raiz));
+    if (css.indexOf('.mc-libro tr.sd > td.fe') === -1 || css.indexOf('.res-ciclo button:disabled') === -1) F('[I]: se perdio el CSS de la tabla o del selector');
+    let conX = 0, ruido = 0;
+    recorrerArbol(base.arbol, n => { const cl = n.props && n.props.className, st = n.props && n.props.style; if (typeof cl === 'string' && /(^| )x-/.test(cl)) conX++; if ((typeof cl === 'string' && /text-mono|badge/.test(cl)) || (st && st.fontFamily)) ruido++; });
+    if (conX) F('[I]: ' + conX + ' celdas usan clases x-*, que se ocultan en ancho reducido');
+    if (ruido) F('[I]: volvio la monoespaciada o las etiquetas de color (' + ruido + ')');
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'la cuota de la diferida de un tercero se cuela en el gasto personal del mes',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'mis_compras.js');
+    const src = leer(p);
+    const aguja = 'if (d.es_de_tercero || !(d.cuotaCorte > 0)) return;';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro el filtro de terceros en mis_compras.js');
+    fs.writeFileSync(p, src.replace(aguja, 'if (!(d.cuotaCorte > 0)) return;'), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;
