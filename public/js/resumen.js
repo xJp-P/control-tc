@@ -625,6 +625,8 @@ function CardResumen({ tarjeta, onDataChange }) {
   // aqui porque purchaseRows lo necesita para decidir si una cuota sellada es historial o deuda viva.
   const cicloEstaPagado = !!(data.extractoCiclo && data.extractoCiclo.estado === 'pagado');
 
+  const esSellada = c => !!(c.notas && c.notas.indexOf('sellada por reprogramacion') !== -1);
+
   // Group split compras by grupo_id, singles stay individual
   const purchaseRows = (() => {
     const grupos = {};
@@ -633,13 +635,14 @@ function CardResumen({ tarjeta, onDataChange }) {
       // (a) La compra RENACIDA (diferida HIJA) nunca va aqui: no es una compra real, es el saldo vivo
       // del plan, y se gestiona desde Diferidas.
       if (c.sin_gracia_cuota1) return;
-      // (b) Las cuotas SELLADAS solo se ocultan si su ciclo YA ESTA PAGADO. Ahi son historial cerrado y
-      // la fila read-only de Diferidas basta. Si el ciclo sigue abierto o impago son DEUDA VIVA: hay que
-      // poder apartarles bolsillo y verlas al cuadrar el mes, asi que se renderizan como cualquier otra
-      // compra. Ocultarlas siempre (v5.5.3) se decidio cuando toda sellada venia de un mes pagado; desde
-      // que v5.8.0 permite reprogramar un ciclo cerrado impago, esa premisa dejo de ser cierta y la
-      // cuota desaparecia de las dos pestañas a la vez.
-      if (c.notas && c.notas.indexOf('sellada por reprogramacion') !== -1 && cicloEstaPagado) return;
+      // (b) Las cuotas SELLADAS de un ciclo YA PAGADO son historial cerrado: basta la fila read-only de
+      // Diferidas. Si el ciclo sigue abierto o impago son DEUDA VIVA y hay que poder verlas al cuadrar el mes.
+      if (esSellada(c) && cicloEstaPagado) return;
+      // (c) Regla de negocio: una compra diferida sale en Compras SOLO en el ciclo en que se hizo. Las
+      // diferidas normales lo cumplen solas (tienen un unico ciclo); una sellada, en cambio, es una fila por
+      // cuota con el ciclo de ESA cuota, asi que de la segunda en adelante vive unicamente en Diferidas, que
+      // tambien le permite apartar bolsillo mientras siga impaga.
+      if (esSellada(c) && calcCicloLocal(c.fecha, tarjeta.dia_corte) !== c.ciclo) return;
       if (c.grupo_id) {
         if (!grupos[c.grupo_id]) grupos[c.grupo_id] = [];
         grupos[c.grupo_id].push(c);
