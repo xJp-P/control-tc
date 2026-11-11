@@ -497,7 +497,7 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
     e('div', { className: 'form-group' },
       e('label', { className: 'form-label' }, 'Nombre en el extracto'),
       // Wrapper RELATIVE que envuelve SOLO el input + el dropdown: el menu se ancla al borde del input.
-      e('div', { style: { position: 'relative' } },
+      e('div', { className: 'mf-auto' },
         // Autocompletado: dropdown custom (no <datalist> nativo, que ignora el tema). autoComplete='off'
         // evita que el navegador encime su propio historial del PC.
         e('input', { type: 'text', className: 'form-input', value: descripcion,

@@ -246,7 +246,7 @@ function GlobalDashboard({ tarjetas, onSelectCard, onNewCard, onMisCompras }) {
         t.imagen
           ? e('span', { className: 'ds-glyph img', style: { backgroundImage: 'url("' + t.imagen + '")' } })
           : e('span', { className: 'ds-glyph', style: { background: 'linear-gradient(135deg, ' + t.color + ', color-mix(in srgb, ' + t.color + ' 55%, #000))' } }),
-        e('div', { style: { minWidth: 0 } },
+        e('div', { className: 'dash-tcard-txt' },
           e('div', { className: 'dash-tcard-name' }, t.nombre),
           e('div', { className: 'dash-tcard-bank' }, [t.banco, t.franquicia].filter(Boolean).join(' · '))),
         e('span', { className: 'chev' }, e(Ico, { name: 'chevron-right', size: 18 }))

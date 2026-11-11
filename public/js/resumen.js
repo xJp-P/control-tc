@@ -804,7 +804,7 @@ function CardResumen({ tarjeta, onDataChange }) {
             onClick: () => { setFechaPagoInput(fp.fecha || ''); setShowFechaPagoModal(true); } }, e(Ico, { name: 'edit', size: 14 }))),
         e('div', { className: 'res-fecha' }, fechaCorta(fp.fecha)),
         e('div', { className: 'res-fecha-sub' }, fechaLarga(fp.fecha)),
-        e('div', { style: { marginTop: 10 } }, chip(estadoPago.k, estadoPago.icon, estadoPago.t))),
+        e('div', { className: 'res-fecha-chip' }, chip(estadoPago.k, estadoPago.icon, estadoPago.t))),
       e('div', { className: 'res-bloque' },
         e('span', { className: 'k' }, 'Próximo corte'),
         e('div', { className: 'res-fecha sm' }, fechaCorta(data.proximoCorte.fecha)),
@@ -913,7 +913,7 @@ function CardResumen({ tarjeta, onDataChange }) {
         e('div', null, e('div', { className: 'dash-tile-value' }, fmtCOP(corte.total || 0), (corte.totalUsd || 0) > 0 && pillUsd(corte.totalUsd)), e('p', { className: 'dash-tile-sub' }, 'En este corte')),
         e('div', null, e('div', { className: 'dash-tile-value res-segunda' }, fmtCOP(total.total || 0), (total.totalUsd || 0) > 0 && pillUsd(total.totalUsd)), e('p', { className: 'dash-tile-sub' }, 'Total pendiente en esta tarjeta'))),
       personas.length === 0
-        ? e('p', { className: 'dash-tile-sub', style: { marginTop: 16 } }, 'Nadie te debe en esta tarjeta')
+        ? e('p', { className: 'dash-tile-sub res-nadie' }, 'Nadie te debe en esta tarjeta')
         : e('div', { className: 'res-tabla', role: 'table', 'aria-label': 'Lo que te debe cada persona' },
             e('div', { className: 'res-tabla-fila cab', role: 'row' }, e('span', { role: 'columnheader' }, 'Persona'), e('span', { role: 'columnheader' }, 'Este corte'), e('span', { role: 'columnheader' }, 'Total')),
             personas.map(p => e('div', { key: p.nombre, className: 'res-tabla-fila', role: 'row' },
