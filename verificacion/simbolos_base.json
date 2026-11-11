@@ -144,7 +144,7 @@
     {
       "nombre": "ICONS",
       "tipo": "const",
-      "lineas": 39,
+      "lineas": 40,
       "pieza": "js/iconos.js"
     },
     {
@@ -156,7 +156,7 @@
     {
       "nombre": "MoneyInput",
       "tipo": "function",
-      "lineas": 31,
+      "lineas": 34,
       "pieza": "js/ui.js"
     },
     {
@@ -174,7 +174,7 @@
     {
       "nombre": "Modal",
       "tipo": "function",
-      "lineas": 11,
+      "lineas": 13,
       "pieza": "js/ui.js"
     },
     {
@@ -264,19 +264,19 @@
     {
       "nombre": "TarjetaForm",
       "tipo": "function",
-      "lineas": 300,
+      "lineas": 301,
       "pieza": "js/tarjetas.js"
     },
     {
       "nombre": "CardResumen",
       "tipo": "function",
-      "lineas": 1728,
+      "lineas": 1725,
       "pieza": "js/resumen.js"
     },
     {
       "nombre": "CompraForm",
       "tipo": "function",
-      "lineas": 737,
+      "lineas": 692,
       "pieza": "js/formularios.js"
     },
     {

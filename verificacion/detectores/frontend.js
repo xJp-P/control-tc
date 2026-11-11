@@ -4099,7 +4099,152 @@ const F23 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23];
+// ═══ F24 — Modal base y formularios v7 ═══
+// Lo que se vigila: el modal base que consumen los 20 modales, el campo de dinero con su moneda y, en el
+// formulario de compra, que "Asignar restante" conserve el dinero (lo que falta va entero a las filas sin
+// monto) y que el rediseno no esconda la nota ni vuelva a los avisos en colores saturados.
+const F24 = {
+  id: 'F24',
+  nombre: 'Modal base y formularios v7: estructura, "Asignar restante" sin perder pesos y nota a la vista',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(crudo).join('') : (n.hijos || []).map(crudo).join(''));
+    const texto = n => crudo(n).replace(/\s+/g, ' ').trim();
+    const clase = (n, c) => !!(n && n.props && typeof n.props.className === 'string' && n.props.className.split(' ').indexOf(c) !== -1);
+
+    // [A] El modal base.
+    let m;
+    try { const c = montarConEstado(raiz, []); const cerrar = () => {}; m = { c, cerrar, arbol: c.Modal({ show: true, onClose: cerrar, title: 'TITULO F24', subtitulo: 'CONTEXTO F24', children: 'CUERPO F24' }) }; }
+    catch (e) { return resultado(false, {}, ['FALLO renderizando Modal: ' + e.message]); }
+    const caja = nodosConClase(m.arbol, 'modal')[0];
+    if (!clase(m.arbol, 'modal-overlay') || !caja || !clase(caja, 'v7')) F('[A]: el modal no usa el velo y la caja v7');
+    if (texto(nodosConClase(m.arbol, 'modal-title')[0]) !== 'TITULO F24' || texto(nodosConClase(m.arbol, 'modal-sub')[0]) !== 'CONTEXTO F24') F('[A]: falta el titulo o el contexto de la cabecera');
+    if (texto(nodosConClase(m.arbol, 'modal-cuerpo')[0]) !== 'CUERPO F24') F('[A]: el contenido no va en el cuerpo que se desplaza');
+    const x = nodosConClase(m.arbol, 'modal-close-btn')[0];
+    if (!x || x.props.onClick !== m.cerrar || x.props['aria-label'] !== 'Cerrar' || /✕/.test(texto(x))) F('[A]: el boton de cerrar no es el icono accesible que llama a onClose');
+    if (nodosConClase(m.arbol, 'modal-handle').length) F('[A]: volvio el asa decorativa');
+    if (m.c.Modal({ show: false, onClose: () => {}, title: 'T' }) !== null) F('[A]: un modal oculto dibuja algo');
+
+    // [B] El campo de dinero lleva la moneda dentro.
+    const dinero = (p) => montarConEstado(raiz, []).MoneyInput(Object.assign({ value: '1500', onChange: () => {} }, p));
+    const pre = a => texto(nodosConClase(a, 'pre')[0]);
+    const d1 = dinero({});
+    if (!clase(d1, 'mf-dinero') || pre(d1) !== '$') F('[B]: el campo de dinero no muestra el $ dentro');
+    if (nodosConClase(dinero({ prefijo: '' }), 'pre').length) F('[B]: prefijo vacio deberia quitar la moneda');
+    if (pre(dinero({ prefijo: 'USD' })) !== 'USD') F('[B]: el prefijo de moneda no se puede cambiar');
+
+    // [C] El formulario de compra.
+    const personas = [{ id: 7, nombre: 'PERSONA F24 A' }, { id: 8, nombre: 'PERSONA F24 B' }];
+    const tarjeta = { id: 24, nombre: 'TARJETA F24', banco: 'Banco X', franquicia: 'Visa', dia_corte: 30, tasa_mv_diferidas: 0.018, tasa_mv_avances: 0.02, ciclo_vigente: '2029-06' };
+    const montar = (campos, props) => {
+      const c = montarConEstado(raiz, semillaF12(campos));
+      const avisos = [], guardado = [];
+      c.window.__addToast = (msg, tipo) => avisos.push({ msg: String(msg), tipo });
+      const arbol = c.CompraForm(Object.assign({ item: null, personas, ciclo: '2029-06', tarjeta, onSave: p => guardado.push(p), onCancel: () => {} }, props || {}));
+      return { c, arbol, avisos, guardado };
+    };
+    let f;
+    try { f = montar({}); } catch (e) { return resultado(false, cifras, ['FALLO renderizando CompraForm: ' + e.message]); }
+    const segDuenio = a => { const s = buscarNodo(a, n => clase(n, 'mf-seg') && n.props['aria-label'] === '¿De quién es?'); return s ? (s.hijos[0] || []) : []; };
+    const bD = segDuenio(f.arbol);
+    if (bD.map(texto).join('|') !== 'Mía|De otra persona|Dividida') F('[C]: "¿De quién es?" debe ofrecer Mía, De otra persona y Dividida: ' + bD.map(texto).join('|'));
+    else {
+      if (!clase(bD[0], 'activa')) F('[C]: por defecto la compra debe ser "Mía"');
+      bD[2].props.onClick();
+      if (!f.c.__setState.some(x => x.ranura === IDX.dividir && x.valor === true)) F('[C]: "Dividida" no activa la division');
+      const g = montar({});
+      segDuenio(g.arbol)[1].props.onClick();
+      if (!g.c.__setState.some(x => x.ranura === IDX.personaId && x.valor === '7') || !g.c.__setState.some(x => x.ranura === IDX.dividir && x.valor === false)) F('[C]: "De otra persona" no elige a una persona');
+      const h = montar({ personaId: '8' });
+      segDuenio(h.arbol)[0].props.onClick();
+      if (!h.c.__setState.some(x => x.ranura === IDX.personaId && x.valor === '')) F('[C]: "Mía" no quita a la persona');
+    }
+    const grupo = montar({ dividir: true }, { item: { _isGrupo: true, _grupoId: 'g', _partes: [{ persona_id: 7, valor_cop: 1 }], fecha: '2029-06-01', descripcion: 'X', valor_cop: 1 } });
+    if (segDuenio(grupo.arbol).some(b => texto(b) === 'De otra persona')) F('[C]: una compra dividida existente no puede pasar a ser de otra persona');
+    if (montar({}, { personas: [] }).arbol && !segDuenio(montar({}, { personas: [] }).arbol)[1].props.disabled) F('[C]: sin personas, "De otra persona" debe estar deshabilitado');
+    // La nota personal va a la vista; ciclo y notas del sistema, plegados.
+    const mas = nodosConClase(f.arbol, 'mf-mas')[0];
+    let notaInput = null, notaPlegada = false;
+    recorrerArbol(f.arbol, n => { if (n.type === 'input' && n.props.value === '' && /recordatorio/.test(n.props.placeholder || '')) notaInput = n; });
+    if (mas) recorrerArbol(mas, n => { if (n === notaInput) notaPlegada = true; });
+    if (!notaInput) F('[C]: falta el campo de la nota personal');
+    else if (notaPlegada) F('[C]: la nota personal quedo escondida en "Más opciones"');
+    if (!mas || mas.type !== 'details' || texto(mas).indexOf('Notas del sistema') === -1) F('[C]: las notas del sistema deben quedar plegadas en "Más opciones"');
+    const ed = montar({}, { item: { id: 1, fecha: '2029-06-01', descripcion: 'X', valor_cop: 1000, estado: 'pendiente' } });
+    const masEd = nodosConClase(ed.arbol, 'mf-mas')[0];
+    let cicloEnMas = false; if (masEd) recorrerArbol(masEd, n => { if (n.type === 'input' && n.props.type === 'month') cicloEnMas = true; });
+    if (!cicloEnMas) F('[C]: el ciclo manual debe ir en "Más opciones"');
+    // Interruptores, sin colores saturados.
+    const sw = nodosConClase(f.arbol, 'mf-opcion');
+    if (sw.length < 2 || sw.some(l => !buscarNodo(l, n => n.type === 'input' && n.props.type === 'checkbox'))) F('[C]: las opciones de si o no deben ser interruptores');
+    const conColor = [];
+    // Tambien un formulario con avisos: convertir una compra de contado a cuotas muestra uno.
+    const conAviso = montar({ numCuotas: 3 }, { item: { id: 1, fecha: '2029-06-01', descripcion: 'X', valor_cop: 1000, estado: 'pendiente', cuotas_facturadas: 0 } });
+    if (!nodosConClase(conAviso.arbol, 'aviso').length) F('[C]: convertir a cuotas debe mostrar su aviso con icono');
+    [f, conAviso, montar({ dividir: true, valorCop: '100000', esInternacional: true })].forEach(v => recorrerArbol(v.arbol, n => { const st = n.props && n.props.style; if (st && /#fb923c|#4FC3F7|var\(--(warning|danger|success|accent)\)/i.test(JSON.stringify(st))) conColor.push(JSON.stringify(st).slice(0, 40)); }));
+    if (conColor.length) F('[C]: volvieron los colores saturados en linea: ' + conColor.slice(0, 2).join(' '));
+
+    // [D] Asignar restante: lo que falta va a las filas sin monto, sin perder ni un peso.
+    const asignar = (total, splits) => {
+      const v = montar({ dividir: true, valorCop: total, splits });
+      const b = buscarNodo(v.arbol, n => n.type === 'button' && /Asignar restante/.test(texto(n)));
+      if (!b) return { v, boton: null };
+      b.props.onClick();
+      const ll = v.c.__setState.filter(x => x.ranura === IDX.splits).pop();
+      const nuevo = ll && typeof ll.valor === 'function' ? ll.valor(splits) : (ll && ll.valor);
+      return { v, boton: b, nuevo };
+    };
+    const montos = s => (s || []).map(x => x.monto);
+    const suma = s => (s || []).reduce((t, x) => t + (Math.round(parseFloat(x.monto) || 0)), 0);
+    const r1 = asignar('500000', [{ persona_id: '7', monto: '300000' }, { persona_id: '8', monto: '' }]);
+    if (!r1.boton) F('[D]: con una fila sin monto y $200.000 por asignar no aparece "Asignar restante"');
+    else {
+      if (texto(r1.boton).indexOf('$200.000') === -1) F('[D]: el boton debe decir cuanto asigna ($200.000): ' + texto(r1.boton));
+      if (montos(r1.nuevo).join('|') !== '300000|200000') F('[D]: con una fila libre debe llevarse todo lo que falta: ' + montos(r1.nuevo).join('|'));
+    }
+    const r2 = asignar('500000', [{ persona_id: '7', monto: '300000' }, { persona_id: '8', monto: '' }, { persona_id: 'personal', monto: '0' }]);
+    if (!r2.boton || montos(r2.nuevo).join('|') !== '300000|100000|100000') F('[D]: con dos filas libres debe repartir en partes iguales: ' + montos(r2.nuevo).join('|'));
+    const r3 = asignar('500001', [{ persona_id: '7', monto: '300000' }, { persona_id: '8', monto: '' }, { persona_id: 'personal', monto: '' }]);
+    cifras.impar = montos(r3.nuevo).join('|');
+    if (!r3.boton || suma(r3.nuevo) !== 500001 || montos(r3.nuevo).join('|') !== '300000|100001|100000') F('[D/CONSERVACION]: con un total impar se pierde o se mueve un peso: ' + montos(r3.nuevo).join('|'));
+    const r4 = asignar('900000', [{ persona_id: '7', monto: '' }, { persona_id: '8', monto: '' }, { persona_id: 'personal', monto: '' }]);
+    if (!r4.boton || montos(r4.nuevo).join('|') !== '300000|300000|300000') F('[D]: sin montos debe repartir todo en partes iguales: ' + montos(r4.nuevo).join('|'));
+    if (asignar('500000', [{ persona_id: '7', monto: '300000' }, { persona_id: '8', monto: '100000' }]).boton) F('[D]: sin filas libres no hay a quien asignar: el boton sobra');
+    if (asignar('500000', [{ persona_id: '7', monto: '300000' }, { persona_id: '8', monto: '200000' }]).boton) F('[D]: con el total cuadrado el boton sobra');
+    if (asignar('500000', [{ persona_id: '7', monto: '600000' }, { persona_id: '8', monto: '' }]).boton) F('[D]: con las partes pasadas del total no hay restante que asignar');
+    // Y lo asignado pasa la validacion del guardado y llega completo al payload.
+    if (r3.nuevo) {
+      const env = montar({ dividir: true, valorCop: '500001', descripcion: 'COMPRA F24', splits: r3.nuevo });
+      await enviarForm(env.arbol);
+      const lote = env.guardado[0];
+      const totalLote = Array.isArray(lote) ? lote.reduce((t, x) => t + x.valor_cop, 0) : null;
+      cifras.guardado = totalLote;
+      if (env.avisos.some(a => a.tipo === 'error')) F('[D]: el guardado rechaza lo asignado: ' + env.avisos.map(a => a.msg).join(' | ').slice(0, 120));
+      if (totalLote !== 500001) F('[D/CONSERVACION]: el guardado lleva ' + totalLote + ' de 500001');
+    }
+
+    // [E] Lo que comparten las demas pantallas: el selector de movimiento, el icono y el CSS.
+    if (leer(path.join(raiz, 'public', 'js', 'resumen.js')).indexOf("className: 'mf-seg mf-movimiento'") === -1) F('[E]: "Registrar movimiento" volvio a los botones de colores');
+    const iconos = leer(path.join(raiz, 'public', 'js', 'iconos.js'));
+    if (iconos.indexOf("calculator: 'M4 2h16a2 2 0 012 2v16a2 2 0 01-2 2H4a2 2 0 01-2-2V4a2 2 0 012-2z M8 8h8v3H8z") !== -1 || !/calculator: '[^']*h\.01/.test(iconos)) F('[E]: volvio el icono viejo de la Calculadora');
+    const css = leer(INDEX(raiz));
+    ['.modal.v7 .modal-actions { position: sticky', '.modal input[type="checkbox"] { appearance: none', '.modal-overlay { z-index: 1000', '.mf-dinero > .pre'].forEach(r => { if (css.indexOf(r) === -1) F('[E]: falta en el CSS: ' + r); });
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: '"Asignar restante" deja de darle a la primera fila el peso que sobra del redondeo y la compra no cuadra',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'formularios.js');
+    const src = leer(p);
+    const aguja = "monto: String(parte + (k === 0 ? sobra : 0))";
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro el reparto del restante en formularios.js');
+    fs.writeFileSync(p, src.replace(aguja, 'monto: String(parte)'), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;
