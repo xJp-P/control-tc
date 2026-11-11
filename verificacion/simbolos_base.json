@@ -144,7 +144,7 @@
     {
       "nombre": "ICONS",
       "tipo": "const",
-      "lineas": 40,
+      "lineas": 48,
       "pieza": "js/iconos.js"
     },
     {
@@ -228,7 +228,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 905,
+      "lineas": 906,
       "pieza": "js/changelog.js"
     },
     {
@@ -390,13 +390,13 @@
     {
       "nombre": "IaResultado",
       "tipo": "function",
-      "lineas": 715,
+      "lineas": 791,
       "pieza": "js/ia.js"
     },
     {
       "nombre": "IaAsistente",
       "tipo": "function",
-      "lineas": 342,
+      "lineas": 428,
       "pieza": "js/ia.js"
     },
     {
@@ -426,7 +426,7 @@
     {
       "nombre": "App",
       "tipo": "function",
-      "lineas": 423,
+      "lineas": 421,
       "pieza": "js/app.js"
     },
     {

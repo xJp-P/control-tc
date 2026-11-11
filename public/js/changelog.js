@@ -13,6 +13,7 @@
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
   '7.0.0': [
+    'EL ASISTENTE DE IA, RENOVADO. La conciliación va en tres pasos siempre visibles: Documento, Revisión y Conciliación. Sueltas el PDF en una zona amplia (si tiene contraseña, se pide ahí mismo); "Leer extracto" trabaja en tu equipo y solo "Analizar con IA" envía datos, con un aviso que dice qué se envía y a quién. El texto extraído queda plegado, con tus datos ocultos marcados. El resultado muestra la diferencia del pago mínimo en grande y las diferencias ordenadas por cuánto mueven ese pago, cada una con su acción y "Descartar"; lo resuelto se pliega abajo. Fijar la cifra del extracto es ahora el cierre: se habilita cuando la lista queda resuelta.',
     'EL HISTORIAL, RENOVADO. Se lee como una línea de tiempo agrupada por día (Hoy, Ayer, fecha). Cada acción muestra su tarjeta y su hora, y "Ver más antiguos" agrega los registros anteriores sin perder lo que ya estabas viendo.',
     'LA CONFIGURACIÓN, RENOVADA. Seis secciones claras: personas, tasas de los bancos, asistente de IA, privacidad, tus datos y acerca de. En cada banco, "Dirección oficial" es un interruptor; las palabras a ocultar son etiquetas que agregas con Enter o una coma; y si cambias algo sin guardar, la pantalla te lo avisa.',
     'VENTANAS Y FORMULARIOS, RENOVADOS. Todas las ventanas comparten un diseño: el fondo se oscurece y se desenfoca, el título dice de qué tarjeta y ciclo se trata, y los botones de guardar y cancelar quedan siempre a la vista abajo.',
