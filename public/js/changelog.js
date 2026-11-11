@@ -13,6 +13,8 @@
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
   '7.0.0': [
+    'EL HISTORIAL, RENOVADO. Se lee como una línea de tiempo agrupada por día (Hoy, Ayer, fecha). Cada acción muestra su tarjeta y su hora, y "Ver más antiguos" agrega los registros anteriores sin perder lo que ya estabas viendo.',
+    'LA CONFIGURACIÓN, RENOVADA. Seis secciones claras: personas, tasas de los bancos, asistente de IA, privacidad, tus datos y acerca de. En cada banco, "Dirección oficial" es un interruptor; las palabras a ocultar son etiquetas que agregas con Enter o una coma; y si cambias algo sin guardar, la pantalla te lo avisa.',
     'VENTANAS Y FORMULARIOS, RENOVADOS. Todas las ventanas comparten un diseño: el fondo se oscurece y se desenfoca, el título dice de qué tarjeta y ciclo se trata, y los botones de guardar y cancelar quedan siempre a la vista abajo.',
     'Registrar una compra es más directo: "¿De quién es?" (Mía, De otra persona o Dividida) reemplaza al selector de persona y la casilla de dividir, y las casillas pasan a ser interruptores. La nota personal sigue a la vista; el ciclo manual y las notas del sistema quedan en "Más opciones".',
     'NUEVO: en una compra dividida, "Asignar restante" reparte lo que falta entre las filas sin monto. Si queda una, se lo lleva todo; si quedan varias, se divide en partes iguales. La suma siempre cuadra con el valor de la compra.',
