@@ -13,6 +13,10 @@
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
   '7.0.0': [
+    'VENTANAS Y FORMULARIOS, RENOVADOS. Todas las ventanas comparten un diseño: el fondo se oscurece y se desenfoca, el título dice de qué tarjeta y ciclo se trata, y los botones de guardar y cancelar quedan siempre a la vista abajo.',
+    'Registrar una compra es más directo: "¿De quién es?" (Mía, De otra persona o Dividida) reemplaza al selector de persona y la casilla de dividir, y las casillas pasan a ser interruptores. La nota personal sigue a la vista; el ciclo manual y las notas del sistema quedan en "Más opciones".',
+    'NUEVO: en una compra dividida, "Asignar restante" reparte lo que falta entre las filas sin monto. Si queda una, se lo lleva todo; si quedan varias, se divide en partes iguales. La suma siempre cuadra con el valor de la compra.',
+    'Los campos de dinero muestran la moneda ($ o USD) y los avisos ya no usan amarillo ni rojo saturado. Nuevo icono para la Calculadora.',
     'LA CALCULADORA, RENOVADA. Tres bloques: los datos, el resultado y el plan de pagos. Ya no hay botón "Calcular": el resultado se actualiza mientras escribes.',
     'La cifra principal es la cuota más alta. La primera suele ser menor porque cubre menos días, y mostrarla hacía creer que pagarías menos. Debajo ves el total, los intereses y de qué se compone lo que pagas.',
     'Si falta un dato, la pantalla te dice cuál en lugar de mostrar cifras a medias.',

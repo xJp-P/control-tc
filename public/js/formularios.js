@@ -454,54 +454,58 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
   // del checkbox (que ya está gated a crear/1-cuota/no-dividida). null si falta la fecha o es edición.
   const cicloSpilloverDestino = (!item && tarjeta && fecha) ? cicloSiguiente(cicloConCorteFront(fecha, tarjeta.dia_corte, tarjeta.cortes_custom || {})) : null;
 
-  return e('form', { onSubmit: submit },
-    // v5.8.0: se retiraron el modal de confirmación y el aviso ámbar de "ciclo cerrado". Ambos nacían
-    // del calendario: mientras el extracto no esté pagado no se está alterando ningún cierre real, así
-    // que advertirlo era ruido en el flujo normal de registrar lo del mes que acaba de cortar.
-    e('div', { className: 'form-row' },
-      e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Fecha'),
-        e('input', { type: 'date', className: 'form-input', value: fecha, onChange: ev => setFecha(ev.target.value), required: true, disabled: isCicloCerrado, style: lockStyle })
-      ),
-      !dividir && !(item && item._isGrupo) && e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Persona'),
-        e('select', { className: 'form-select', value: personaId, onChange: ev => setPersonaId(ev.target.value), disabled: isCicloCerrado, style: lockStyle },
-          e('option', { value: '' }, 'Personal'),
-          personas.map(p => e('option', { key: p.id, value: p.id }, p.nombre))
-        )
-      )
-    ),
-    // Canje retrasado / spillover: checkbox opcional al CREAR (Fase 2: 1 cuota, DIFERIDAS y DIVIDIDAS)
-    // para cuando el banco factura una compra cercana al corte en el extracto del mes siguiente. Al
-    // marcarlo, la compra (y las cuotas de su diferida) se registran en el ciclo destino (siguiente)
-    // conservando su fecha real → esquiva el candado del ciclo natural cerrado (el backend valida el destino).
-    !item && e('div', { className: 'form-group' },
-      e('label', { style: { cursor: 'pointer', fontSize: 13 } },
-        e('input', { type: 'checkbox', checked: facturaSiguienteCorte, onChange: ev => setFacturaSiguienteCorte(ev.target.checked), style: { marginRight: 6, cursor: 'pointer' } }),
-        'El banco facturó esta compra en el siguiente corte'
-      ),
-      facturaSiguienteCorte && cicloSpilloverDestino && e('div', { className: 'form-hint', style: { color: 'var(--warning)' } },
-        'Se registrará en el ciclo ' + cicloSpilloverDestino + ' (conserva su fecha real). Úsalo cuando compras cerca del cierre y el banco la factura en el extracto del mes siguiente.'
-      ),
-      facturaSiguienteCorte && !cicloSpilloverDestino && e('div', { className: 'form-hint', style: { color: 'var(--text-muted)' } },
-        'Ingresa la fecha de la compra para calcular el ciclo destino.'
-      )
-    ),
+  // ─── v7: piezas del formulario (prototipo de modales y formularios aprobado el 11-nov) ───
+  // "¿De quién es?" sale de dos estados que ya existían: dividir y personaId ('' = mía). No hay estado nuevo.
+  const duenio = dividir ? 'dividida' : (personaId ? 'tercero' : 'mia');
+  const elegirDuenio = d => {
+    if (d === 'dividida') { setDividir(true); return; }
+    setDividir(false);
+    if (d === 'mia') setPersonaId('');
+    else if (!personaId && personas.length) setPersonaId(String(personas[0].id));
+  };
+  // Al editar una compra dividida solo se puede seguir dividida o fusionarla en una compra tuya.
+  const opcionesDuenio = [['mia', 'Mía'], ['tercero', 'De otra persona'], ['dividida', 'Dividida']].filter(([d]) => !(item && item._isGrupo && d === 'tercero'));
+  const nota = (texto, tono) => e('span', { className: 'mf-nota' + (tono ? ' ' + tono : '') }, tono === 'aviso' && e(Ico, { name: 'alert', size: 13, color: 'var(--warn)' }), texto);
+  const interruptor = (titulo, detalle, marcado, alCambiar, deshabilitado) => e('label', { className: 'mf-opcion' + (deshabilitado ? ' off' : '') },
+    e('span', { className: 'mf-opcion-txt' }, e('span', { className: 't' }, titulo), detalle && e('span', { className: 's' }, detalle)),
+    e('input', { type: 'checkbox', checked: marcado, onChange: ev => alCambiar(ev.target.checked), disabled: deshabilitado }));
+  const nombreCiclo = c => DS.capital(DS.mesLargo(c)) + ' ' + String(c).slice(0, 4);
+  // Asignar restante: lo que falta para el Valor COP va a las filas que aun no tienen monto. Una sola:
+  // se lleva todo; varias: partes iguales, y el peso que sobra del redondeo va a la primera. Las filas
+  // con monto no se tocan, asi que el total queda cuadrado por construccion.
+  const montoFila = sp => Math.round(parseFloat(sp.monto) || 0);
+  const filasLibres = splits.filter(sp => montoFila(sp) <= 0).length;
+  const puedeAsignarRestante = dividir && !isCicloCerrado && cuadreDiff > 0 && filasLibres > 0;
+  const asignarRestante = () => setSplits(prev => {
+    const resto = Math.round(totalCopNum) - prev.reduce((s, sp) => s + montoFila(sp), 0);
+    const libres = prev.map((sp, i) => (montoFila(sp) > 0 ? -1 : i)).filter(i => i >= 0);
+    if (resto <= 0 || !libres.length) return prev;
+    const parte = Math.floor(resto / libres.length), sobra = resto - parte * libres.length;
+    return prev.map((sp, i) => { const k = libres.indexOf(i); return k === -1 ? sp : { ...sp, monto: String(parte + (k === 0 ? sobra : 0)) }; });
+  });
+  const isDualIntl = _dualForm && esInternacional;
+  const enDolares = (props) => e('span', { className: 'mf-dinero usd' }, e('span', { className: 'pre', 'aria-hidden': 'true' }, 'USD'), e('input', props));
+  const campoFecha = e('div', { className: 'form-group' },
+    e('label', { className: 'form-label' }, 'Fecha'),
+    e('input', { type: 'date', className: 'form-input', value: fecha, onChange: ev => setFecha(ev.target.value), required: true, disabled: isCicloCerrado, style: lockStyle }));
+  const pistaTrm = !tasaUsd && trmInfo && trmInfo.trm && nota('Si lo dejas vacío se usa la TRM ' + (trmInfo.de_fecha_compra ? 'de la fecha de la compra' : 'del día') + ': $' + new Intl.NumberFormat('es-CO').format(Math.round(trmInfo.trm)) +
+    (trmInfo.fecha ? ' (' + trmInfo.fecha + ')' : '') + (trmInfo.ok === false ? ', valor guardado: sin conexión' : '') +
+    (!trmInfo.de_fecha_compra && fecha && fecha < todayISO() ? '. No se encontró la TRM de esa fecha: revisa el valor' : ''));
+
+  return e('form', { onSubmit: submit, className: 'mf-form' },
+    // ── Lo esencial: como llega al banco, tu nota, cuanto y cuando ──
     e('div', { className: 'form-group' },
-      e('label', { className: 'form-label' }, 'Nombre en el Extracto'),
-      // Wrapper RELATIVE que envuelve SOLO el input + el dropdown → el menú (absolute, top:100%)
-      // se ancla al borde inferior del INPUT, no del form-group completo (que también contiene la
-      // "Nota personal"; por eso antes el dropdown caía debajo de la nota).
+      e('label', { className: 'form-label' }, 'Nombre en el extracto'),
+      // Wrapper RELATIVE que envuelve SOLO el input + el dropdown: el menu se ancla al borde del input.
       e('div', { style: { position: 'relative' } },
-        // Autocompletado: dropdown custom (no <datalist> nativo, que ignora el tema). Filtra los
-        // nombres ya usados por substring; solo aparece con foco + coincidencias. autoComplete='off'
+        // Autocompletado: dropdown custom (no <datalist> nativo, que ignora el tema). autoComplete='off'
         // evita que el navegador encime su propio historial del PC.
         e('input', { type: 'text', className: 'form-input', value: descripcion,
           onChange: ev => { setDescripcion(ev.target.value); setDescSugAbierto(true); },
           onFocus: () => setDescSugAbierto(true),
           // setTimeout en el blur: deja que el onMouseDown de una opción registre antes de cerrar.
           onBlur: () => setTimeout(() => setDescSugAbierto(false), 150),
-          required: true, placeholder: 'Tal como llega al banco/correo (ej. APPLE.COM/BILL)', autoComplete: 'off' }),
+          required: true, placeholder: 'Tal como llega al banco, por ejemplo APPLE.COM/BILL', autoComplete: 'off' }),
         (function() {
           const q = (descripcion || '').trim().toLowerCase();
           const matches = q.length >= 1
@@ -511,231 +515,182 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
           return e('div', { className: 'autocomplete-dropdown' },
             matches.map(n => e('div', {
               key: n, className: 'autocomplete-option', title: n,
-              // onMouseDown + preventDefault: aplica la sugerencia sin que el input pierda el foco
-              // (el blur se dispararía antes de un onClick y cerraría el dropdown primero).
+              // onMouseDown + preventDefault: aplica la sugerencia sin que el input pierda el foco.
               onMouseDown: (ev) => { ev.preventDefault(); setDescripcion(n); setDescSugAbierto(false); }
             }, n))
           );
         })()
       ),
-      e('div', { className: 'form-hint', style: { color: 'var(--text-muted)' } }, 'Regístralo exactamente como aparece en el extracto: así la IA puede cruzarlo bien.'),
-      e('label', { className: 'form-label', style: { marginTop: 10, display: 'block' } }, 'Nota personal (opcional)'),
-      e('input', { type: 'text', className: 'form-input', value: notaPersonal, onChange: ev => setNotaPersonal(ev.target.value), placeholder: 'Tu nota privada (ej. iCloud). No se usa para cruzar con el banco.' }),
-      // Asistente INTL: aviso proactivo cuando estamos en Bancolombia Visa y la descripción coincide con histórico intl.
-      showIntlHint && e('div', {
-        style: { fontSize: 12, color: '#fb923c', marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', background: 'rgba(251,146,60,0.08)', border: '1px solid rgba(251,146,60,0.25)', borderRadius: 6 }
-      },
-        e('span', { style: { flexShrink: 0, display: 'inline-flex' } }, e(Ico, { name: 'bulb', size: 14, color: 'currentColor' })),
-        e('span', null, 'Compras anteriores con este nombre cobraron interés internacional. Considera marcar el check abajo.')
-      )
+      nota('Escríbelo como aparece en el extracto: así la IA lo cruza bien.')
     ),
-    e('div', { style: { marginBottom: 12 } },
-      e('label', { style: { cursor: isCicloCerrado ? 'not-allowed' : 'pointer', fontSize: 13, opacity: isCicloCerrado ? 0.6 : 1 } },
-        e('input', { type: 'checkbox', checked: esInternacional, onChange: ev => setEsInternacional(ev.target.checked), style: { marginRight: 6, cursor: isCicloCerrado ? 'not-allowed' : 'pointer' }, disabled: isCicloCerrado }),
-        intlCheckboxLabel
-      ),
-      esInternacional && e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 2, marginLeft: 20 } },
-        aplicaIntlForm
-          ? 'El banco cobra interés sobre el saldo. Si la compra fue en USD, puedes registrar valor y tasa abajo (opcional).'
-          : 'Esta tarjeta no genera intereses internacionales en este sistema, pero puedes registrar el valor en USD y la tasa abajo (opcional).'
-      ),
-      esInternacional && aplicaIntlForm && e('div', { style: { marginTop: 8, marginLeft: 20 } },
-        e('label', { className: 'form-label', style: { fontSize: 12 } }, 'Tasa de interés del extracto (% mensual)'),
-        e('input', { type: 'number', step: '0.0001', className: 'form-input', value: tasaIntl, onChange: ev => setTasaIntl(ev.target.value), disabled: isCicloCerrado, style: lockStyle,
-          placeholder: tarjeta && tarjeta.tasa_mv_avances ? (tarjeta.tasa_mv_avances * 100).toFixed(4) + '  (tasa actual)' : 'Ej: 2.0849' }),
-        e('div', { className: 'form-hint', style: { color: 'var(--text-muted)' } },
-          'Congela la tasa que el banco aplicó a ESTA compra (la imprime el extracto, ej. 2,0849). Así su interés no cambia si la tasa de la tarjeta fluctúa después. Si lo dejas vacío, la app busca la tasa que regía en la FECHA de la compra.')
-      )
-    ),
-    // ── Inputs de valores según moneda ──────────────────────────────
-    // Para tarjetas duales (Mastercard/Amex Bancolombia) + compra internacional:
-    // el VALOR USD es la moneda nativa de la deuda → obligatorio. Valor COP queda
-    // opcional (default 0, ya que el banco no convierte a pesos).
-    // Para no-duales (Visa, etc.): comportamiento original — COP obligatorio,
-    // USD/Tasa opcionales con auto-cálculo recíproco.
-    (function() {
-      const isDualIntl = _dualForm && esInternacional;
-      // Si es dual+intl, mostramos USD primero (obligatorio), tasa al lado, COP al final opcional.
-      if (isDualIntl) {
-        return [
-          e('div', { key: 'usd-row', className: 'form-row' },
-            e('div', { className: 'form-group' },
-              e('label', { className: 'form-label' }, 'Valor USD ',
-                e('span', { style: { color: '#4FC3F7', fontWeight: 700, fontSize: 10, letterSpacing: 0.5 } }, '(obligatorio)')
-              ),
-              e('input', { type: 'number', step: '0.01', className: 'form-input', value: valorUsd, onChange: ev => onUsdChange(ev.target.value), placeholder: 'Ej: 9.99', required: true, disabled: isCicloCerrado, style: isCicloCerrado ? { borderColor: '#4FC3F7', opacity: 0.6, cursor: 'not-allowed' } : { borderColor: '#4FC3F7' } })
-            ),
-            e('div', { className: 'form-group' },
-              e('label', { className: 'form-label' }, 'Tasa USD ',
-                e('span', { style: { color: 'var(--text-muted)', fontWeight: 400 } }, '(recomendado)')
-              ),
-              e(MoneyInput, { value: tasaUsd, onChange: val => onTasaChange(val), disabled: isCicloCerrado, style: lockStyle, placeholder: trmInfo && trmInfo.trm ? (trmInfo.de_fecha_compra ? 'TRM del ' + trmInfo.fecha + ': ' : 'TRM día: ') + new Intl.NumberFormat('es-CO').format(Math.round(trmInfo.trm)) : 'Ej: 4.150' }),
-              !tasaUsd && trmInfo && trmInfo.trm && e('div', { className: 'form-hint', style: { color: '#4FC3F7' } },
-                'Si lo dejas vacío, se usará la TRM ' + (trmInfo.de_fecha_compra ? 'de la fecha de la compra' : 'del día') + ': $' + new Intl.NumberFormat('es-CO').format(Math.round(trmInfo.trm)) +
-                (trmInfo.fecha ? ' (' + trmInfo.fecha + ')' : '') +
-                (trmInfo.ok === false ? ' [valor de caché — sin conexión]' : '') +
-                (!trmInfo.de_fecha_compra && fecha && fecha < todayISO() ? ' — no se encontró la TRM de esa fecha, revisa el valor' : '')
-              )
-            )
-          ),
-          e('div', { key: 'cop-row', className: 'form-group' },
-            e('label', { className: 'form-label' }, 'Valor COP ',
-              e('span', { style: { color: 'var(--text-muted)', fontWeight: 400 } }, '(opcional — el banco facturará en USD)')
-            ),
-            e(MoneyInput, { value: valorCop, onChange: val => setValorCop(val), placeholder: '0', disabled: isCicloCerrado, style: lockStyle })
-          )
-        ];
-      }
-      // Caso no-dual o no internacional: COP obligatorio + USD/Tasa opcionales si aplica.
-      return [
-        e('div', { key: 'cop-row', className: 'form-group' },
-          e('label', { className: 'form-label' }, 'Valor COP'),
-          e(MoneyInput, { value: valorCop, onChange: val => esInternacional ? onCopUsdChange(val) : setValorCop(val), required: true, disabled: isCicloCerrado, style: lockStyle }),
-          esInternacional && lastUsdField.current === 'cop' && tasaUsd && e('div', { className: 'form-hint' }, 'Tasa calculada: ' + fmtCOP(tasaUsd) + ' por USD')
-        ),
+    // Asistente INTL: aviso proactivo cuando la descripción coincide con compras que cobraron interés intl.
+    showIntlHint && e('div', { className: 'mf-aviso' },
+      e(Ico, { name: 'bulb', size: 15, color: 'var(--warn)' }),
+      e('span', null, 'Compras anteriores con este nombre cobraron interés internacional. Considera marcar «Compra internacional».')),
+    // La nota va siempre a la vista: se usa en casi todas las compras para reconocerlas.
+    e('div', { className: 'form-group' },
+      e('label', { className: 'form-label' }, 'Nota personal ', e('span', { className: 'mf-opc' }, '(opcional)')),
+      e('input', { type: 'text', className: 'form-input', value: notaPersonal, onChange: ev => setNotaPersonal(ev.target.value), placeholder: 'Tu recordatorio, por ejemplo iCloud. No se usa para cruzar con el banco.' })),
+    // Para tarjetas duales (Mastercard/Amex Bancolombia) + internacional, el VALOR USD es la moneda de la
+    // deuda: va primero y es obligatorio; el COP queda opcional. Para las demas, COP obligatorio y USD
+    // y tasa opcionales con calculo reciproco.
+    isDualIntl
+      ? [
+        e('div', { key: 'usd-row', className: 'form-row' },
+          e('div', { className: 'form-group' },
+            e('label', { className: 'form-label' }, 'Valor en dólares'),
+            enDolares({ type: 'number', step: '0.01', className: 'form-input', value: valorUsd, onChange: ev => onUsdChange(ev.target.value), placeholder: 'Ej: 9.99', required: true, disabled: isCicloCerrado, style: lockStyle })),
+          campoFecha),
+        e('div', { key: 'cop-row', className: 'form-row' },
+          e('div', { className: 'form-group' },
+            e('label', { className: 'form-label' }, 'Tasa del dólar ', e('span', { className: 'mf-opc' }, '(recomendado)')),
+            e(MoneyInput, { value: tasaUsd, onChange: val => onTasaChange(val), disabled: isCicloCerrado, style: lockStyle, placeholder: trmInfo && trmInfo.trm ? (trmInfo.de_fecha_compra ? 'TRM del ' + trmInfo.fecha + ': ' : 'TRM día: ') + new Intl.NumberFormat('es-CO').format(Math.round(trmInfo.trm)) : 'Ej: 4.150' }),
+            pistaTrm),
+          e('div', { className: 'form-group' },
+            e('label', { className: 'form-label' }, 'Valor en pesos ', e('span', { className: 'mf-opc' }, '(opcional)')),
+            e(MoneyInput, { value: valorCop, onChange: val => setValorCop(val), placeholder: '0', disabled: isCicloCerrado, style: lockStyle }),
+            nota('El banco la factura en dólares.')))
+      ]
+      : [
+        e('div', { key: 'cop-row', className: 'form-row' },
+          e('div', { className: 'form-group' },
+            e('label', { className: 'form-label' }, 'Valor'),
+            e(MoneyInput, { value: valorCop, onChange: val => esInternacional ? onCopUsdChange(val) : setValorCop(val), required: true, disabled: isCicloCerrado, style: lockStyle }),
+            esInternacional && lastUsdField.current === 'cop' && tasaUsd && nota('Tasa calculada: ' + fmtCOP(tasaUsd) + ' por dólar')),
+          campoFecha),
         esInternacional && e('div', { key: 'usd-row', className: 'form-row' },
           e('div', { className: 'form-group' },
-            e('label', { className: 'form-label' }, 'Valor USD ',
-              e('span', { style: { color: 'var(--text-muted)', fontWeight: 400 } }, '(opcional)')
-            ),
-            e('input', { type: 'number', step: '0.01', className: 'form-input', value: valorUsd, onChange: ev => onUsdChange(ev.target.value), placeholder: 'Ej: 9.99', disabled: isCicloCerrado, style: lockStyle })
-          ),
+            e('label', { className: 'form-label' }, 'Valor en dólares ', e('span', { className: 'mf-opc' }, '(opcional)')),
+            enDolares({ type: 'number', step: '0.01', className: 'form-input', value: valorUsd, onChange: ev => onUsdChange(ev.target.value), placeholder: 'Ej: 9.99', disabled: isCicloCerrado, style: lockStyle })),
           e('div', { className: 'form-group' },
-            e('label', { className: 'form-label' }, 'Tasa USD ',
-              e('span', { style: { color: 'var(--text-muted)', fontWeight: 400 } }, '(opcional)')
-            ),
-            e(MoneyInput, { value: tasaUsd, onChange: val => onTasaChange(val), placeholder: 'Ej: 4.150', disabled: isCicloCerrado, style: lockStyle })
-          )
-        )
-      ];
-    })(),
-    e('div', { style: { marginBottom: dividir ? 6 : 12 } },
-      e('label', { style: { cursor: isCicloCerrado ? 'not-allowed' : 'pointer', fontSize: 13, opacity: isCicloCerrado ? 0.6 : 1 } },
-        e('input', { type: 'checkbox', checked: dividir, onChange: ev => setDividir(ev.target.checked), style: { marginRight: 6, cursor: isCicloCerrado ? 'not-allowed' : 'pointer' }, disabled: isCicloCerrado }),
-        'Dividir entre personas'
-      ),
-      dividir && e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 4, marginLeft: 20 } },
-        item && item._isGrupo
-          ? 'Edita los montos o agrega/quita filas; tu porción es la fila "Mi parte (Yo)" de la lista. Las filas deben sumar el total exacto. Cuotas no se modifican.'
-          : 'Agrega una fila por cada parte y elige quién la asume — tu porción es la opción "Mi parte (Yo)". Las filas deben sumar el Valor COP exacto; si no asumes nada, simplemente no agregues tu fila.'
-      ),
-      // Aviso de conversión: grupo dividido con el check desmarcado.
-      item && item._isGrupo && !dividir && e('div', {
-        style: { fontSize: 11, color: '#fb923c', marginTop: 6, marginLeft: 20, padding: '6px 10px', background: 'rgba(251,146,60,0.08)', border: '1px solid rgba(251,146,60,0.25)', borderRadius: 6 }
-      }, 'Al guardar, esta compra dividida se fusionará en una sola compra 100% personal. Las partes de terceros desaparecerán.')
-    ),
-    dividir && e('div', { style: { background: 'var(--bg-tertiary)', borderRadius: 8, padding: '12px', marginBottom: 12 } },
-      // División "first-class": una fila por parte. El titular es una fila más ("Mi parte (Yo)",
-      // valor 'personal' en el mismo dropdown); las opciones ya usadas en OTRAS filas se excluyen
-      // de los demás selects. Todas las filas se borran con el mismo botón — si el titular no
-      // asume nada, simplemente borra su fila (el faltante bloquea el guardado, no se le asigna).
-      splits.map((sp, i) => {
-        // Responsables ya elegidos en OTRAS filas: se excluyen de este dropdown (la selecci\u00F3n
-        // propia de la fila siempre queda visible para no romper el select controlado).
-        const usadas = new Set(splits.filter((s, j) => j !== i).map(s => String(s.persona_id)));
-        return e('div', { key: i, style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 } },
-          e('div', { style: { flex: 2 } },
-            e('select', { className: 'form-select', value: sp.persona_id, disabled: isCicloCerrado, style: lockStyle,
+            e('label', { className: 'form-label' }, 'Tasa del dólar ', e('span', { className: 'mf-opc' }, '(opcional)')),
+            e(MoneyInput, { value: tasaUsd, onChange: val => onTasaChange(val), placeholder: 'Ej: 4.150', disabled: isCicloCerrado, style: lockStyle })))
+      ],
+
+    // ── De quien es: mia, de una persona o dividida ──
+    e('div', { className: 'form-group' },
+      e('span', { className: 'form-label' }, '¿De quién es?'),
+      e('div', { className: 'mf-seg', role: 'group', 'aria-label': '¿De quién es?' },
+        opcionesDuenio.map(([d, t]) => {
+          const sinPersonas = d === 'tercero' && !personas.length;
+          return e('button', { key: d, type: 'button', className: duenio === d ? 'activa' : '', 'aria-pressed': duenio === d, disabled: isCicloCerrado || sinPersonas,
+            title: sinPersonas ? 'Agrega personas en Configuración' : undefined, onClick: () => elegirDuenio(d) },
+            d === 'dividida' && e(Ico, { name: 'users', size: 14 }), t);
+        })),
+      duenio === 'tercero' && e('div', { className: 'mf-sub' },
+        e('label', { className: 'form-label' }, 'Persona'),
+        e('select', { className: 'form-select', value: personaId, onChange: ev => setPersonaId(ev.target.value), disabled: isCicloCerrado, style: lockStyle },
+          personas.map(p => e('option', { key: p.id, value: p.id }, p.nombre))),
+        nota('Queda en Terceros como deuda de esa persona.')),
+      // Conversion: una compra dividida a la que se le quita la division se fusiona en una compra tuya.
+      item && item._isGrupo && !dividir && e('div', { className: 'mf-aviso mf-sub' },
+        e(Ico, { name: 'alert', size: 15, color: 'var(--warn)' }),
+        e('span', null, 'Al guardar, esta compra dividida se fusiona en una sola compra tuya. Las partes de terceros desaparecen.')),
+      dividir && e('div', { className: 'mf-sub mf-partes' },
+        // Una fila por parte. El titular es una fila mas ("Mi parte (Yo)"); lo ya elegido en OTRAS filas
+        // se excluye de los demas selectores. Si el titular no asume nada, simplemente borra su fila.
+        splits.map((sp, i) => {
+          const usadas = new Set(splits.filter((s, j) => j !== i).map(s => String(s.persona_id)));
+          return e('div', { key: i, className: 'mf-parte' },
+            e('select', { className: 'form-select', value: sp.persona_id, disabled: isCicloCerrado, style: lockStyle, 'aria-label': 'Quién asume esta parte',
               onChange: ev => setSplits(prev => prev.map((s, j) => j === i ? { ...s, persona_id: ev.target.value } : s)) },
-              e('option', { value: '' }, 'Seleccionar'),
+              e('option', { value: '' }, 'Elegir persona'),
               !usadas.has('personal') && e('option', { value: 'personal' }, 'Mi parte (Yo)'),
-              personas.filter(p => !usadas.has(String(p.id))).map(p => e('option', { key: p.id, value: p.id }, p.nombre))
-            )
-          ),
-          e('div', { style: { flex: 1 } },
+              personas.filter(p => !usadas.has(String(p.id))).map(p => e('option', { key: p.id, value: p.id }, p.nombre))),
             e(MoneyInput, { value: sp.monto, placeholder: '0', disabled: isCicloCerrado, style: lockStyle,
-              onChange: val => setSplits(prev => prev.map((s, j) => j === i ? { ...s, monto: val } : s)) })
-          ),
-          splits.length > 1 && !isCicloCerrado && e('button', { type: 'button', className: 'btn btn-sm btn-danger',
-            onClick: () => setSplits(prev => prev.filter((_, j) => j !== i)) }, '\u00D7')
-        );
-      }),
-      !isCicloCerrado && e('div', { style: { display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' } },
-        e('button', { type: 'button', className: 'btn btn-sm',
-          onClick: () => setSplits(prev => [...prev, { persona_id: '', monto: '' }]) }, '+ Agregar persona'),
-        totalCopNum > 0 && splits.length > 0 && e('button', { type: 'button', className: 'btn btn-sm',
-          onClick: () => {
-            // Reparte el Valor COP en partes iguales entre las filas actuales; el residuo del
-            // redondeo lo absorbe la primera fila (el total queda cuadrado por construcci\u00F3n).
-            const n = splits.length;
-            const cuota = Math.floor(Math.round(totalCopNum) / n);
-            const resto = Math.round(totalCopNum) - cuota * n;
-            setSplits(prev => prev.map((s, i) => ({ ...s, monto: String(i === 0 ? cuota + resto : cuota) })));
-          },
-          title: 'Divide el Valor COP en partes iguales entre las filas actuales (la primera absorbe el redondeo)'
-        }, '\u00F7 Repartir en partes iguales')
-      ),
-      totalCopNum > 0 && e('div', { style: { fontSize: 12, marginTop: 4 } },
-        e('span', { style: { color: cuadreDiff !== 0 ? 'var(--danger)' : miParteNum === 0 ? 'var(--success)' : 'var(--text-secondary)' } },
+              onChange: val => setSplits(prev => prev.map((s, j) => j === i ? { ...s, monto: val } : s)) }),
+            splits.length > 1 && !isCicloCerrado
+              ? e('button', { type: 'button', className: 'mf-quitar', title: 'Quitar esta fila', 'aria-label': 'Quitar esta fila', onClick: () => setSplits(prev => prev.filter((_, j) => j !== i)) }, e(Ico, { name: 'trash', size: 15 }))
+              : e('span', null));
+        }),
+        !isCicloCerrado && e('div', { className: 'mf-acciones' },
+          e('button', { type: 'button', className: 'mf-link', onClick: () => setSplits(prev => [...prev, { persona_id: '', monto: '' }]) }, e(Ico, { name: 'plus', size: 14 }), 'Agregar persona'),
+          totalCopNum > 0 && splits.length > 0 && e('button', { type: 'button', className: 'mf-link',
+            onClick: () => {
+              // Reparte el Valor COP en partes iguales entre las filas actuales; el residuo del
+              // redondeo lo absorbe la primera fila (el total queda cuadrado por construccion).
+              const n = splits.length;
+              const cuota = Math.floor(Math.round(totalCopNum) / n);
+              const resto = Math.round(totalCopNum) - cuota * n;
+              setSplits(prev => prev.map((s, i) => ({ ...s, monto: String(i === 0 ? cuota + resto : cuota) })));
+            },
+            title: 'Divide el valor en partes iguales entre las filas actuales (la primera absorbe el redondeo)'
+          }, 'Repartir en partes iguales'),
+          puedeAsignarRestante && e('button', { type: 'button', className: 'mf-link mf-restante', onClick: asignarRestante,
+            title: filasLibres === 1 ? 'Le asigna lo que falta a la fila sin monto' : 'Divide lo que falta en partes iguales entre las ' + filasLibres + ' filas sin monto'
+          }, 'Asignar restante (' + fmtCOP(cuadreDiff) + ')')),
+        totalCopNum > 0 && e('div', { className: 'mf-reparto' + (cuadreDiff < 0 ? ' mal' : cuadreDiff > 0 ? ' falta' : ' ok') },
+          cuadreDiff === 0 && e(Ico, { name: 'check-circle', size: 14, color: 'var(--good)' }),
           cuadreDiff < 0 ? 'Las partes exceden el total en ' + fmtCOP(Math.abs(cuadreDiff))
             : cuadreDiff > 0 ? 'Falta asignar ' + fmtCOP(cuadreDiff) + ' entre las partes'
-            : miParteNum === 0 ? 'Dividido 100% entre terceros \u2014 tu parte queda en $0'
-            : 'Cuadra exacto \u2014 tu parte: ' + fmtCOP(miParteNum)
-        )
-      )
-    ),
-    e('div', { className: 'form-row' },
-      !(item && item._isGrupo) && e('div', { className: 'form-group' },
-        // El nombre desambigua de entrada: este campo rehace el PLAN COMPLETO. La otra operacion
-        // -"Reprogramar saldo restante"- vive en Diferidas y solo toca el saldo no facturado.
-        e('label', { className: 'form-label' }, (item && cuotasOriginales > 1) ? 'Cuotas (plan completo, desde el inicio)' : 'Cuotas'),
-        // Libertad total: 1→N convierte, N→M reprograma, N→1 revierte (endpoints dedicados tras el
-        // PUT; la fila original queda intacta). Bloqueado solo para grupos, USD o con abono parcial.
-        e('input', { type: 'number', className: 'form-input', value: numCuotas, onChange: ev => setNumCuotas(ev.target.value), min: 1, max: 60, disabled: !!item && !cuotasEditables, style: (item && !cuotasEditables) ? { opacity: 0.6, cursor: 'not-allowed' } : undefined }),
-        // Dos motivos distintos, dos mensajes: el de "ya facturó" no es un no, es un desvío — dice a
-        // dónde ir. El genérico dejó de mencionar el ciclo cerrado, que ya no bloquea desde v5.8.0.
-        item && !cuotasEditables && yaFacturoCuotas && e('div', { className: 'form-hint', style: { color: 'var(--warning)' } },
-          'El banco ya facturó ' + cuotasFacturadas + ' cuota' + (cuotasFacturadas === 1 ? '' : 's') + ' de este plan. Cambiarlas aquí reharía el plan desde el inicio y borraría lo ya cobrado. Para cambiar el plan usa "Reprogramar saldo restante" en la pestaña Diferidas: sella lo facturado y reprograma solo el saldo.'
-        ),
-        item && !cuotasEditables && !yaFacturoCuotas && e('div', { className: 'form-hint', style: { color: 'var(--text-muted)' } },
-          'Las cuotas no se pueden cambiar aquí: la compra es dividida, tiene un abono parcial o es una compra solo en dólares (sin valor en pesos).'
-        ),
-        item && cuotasEditables && (parseInt(numCuotas, 10) || 1) !== cuotasOriginales && e('div', { className: 'form-hint', style: { color: 'var(--warning)' } },
-          cuotasOriginales === 1
-            ? 'Esta compra se convertirá en diferida a ' + numCuotas + ' cuotas conservando su fecha original.'
-            : (parseInt(numCuotas, 10) || 1) === 1
-              ? 'Esta compra volverá a ser de 1 cuota: se elimina su plan de cuotas y el dinero apartado por cuota se consolida en el bolsillo de la compra.'
-              : 'Cambiar plan completo (desde el inicio): el plan pasa de ' + cuotasOriginales + ' a ' + numCuotas + ' cuotas y la proyección se regenera entera con la misma tasa. Si el banco ya te facturó cuotas, lo que necesitas es "Reprogramar saldo restante" en Diferidas.'
-        ),
-        ((!item && numCuotas > 1) || (item && cuotasEditables && cuotasOriginales === 1 && numCuotas > 1)) && e('div', null,
-          e('div', { style: { marginTop: 6, marginBottom: 4 } },
-            e('label', { style: { cursor: 'pointer', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 } },
-              e('input', { type: 'checkbox', checked: cobrarIntereses, onChange: ev => setCobrarIntereses(ev.target.checked) }),
-              'Cobrar intereses'
-            )
-          ),
-          e('div', { className: 'form-hint', style: { color: cobrarIntereses ? 'var(--accent)' : 'var(--success)' } },
-            cobrarIntereses
-              ? 'Tasa: ' + (tarjeta ? (tarjeta.tasa_mv_diferidas * 100).toFixed(4) : '?') + '% MV'
-              : 'Sin intereses (0% MV)'
-          )
-        )
-      ),
-      e('div', { className: 'form-group' },
-        e('label', { className: 'form-label', style: { color: 'var(--text-muted)' } }, 'Notas del Sistema (Legado/Automático)'),
-        e('input', { type: 'text', className: 'form-input', value: notas, onChange: ev => setNotas(ev.target.value), style: { opacity: 0.6, color: 'var(--text-muted)' } }),
-        e('div', { className: 'form-hint', style: { color: 'var(--text-muted)' } }, 'Campo automático del sistema (ej. marca de diferida). Para tus descripciones usa "Nota personal" arriba.')
-      )
-    ),
-    // Ciclo manual (avanzado): al editar una compra de 1 cuota, sea individual o DIVIDIDA. Antes se
-    // excluían los grupos (!item._isGrupo) y no había forma de mover una compra dividida de ciclo:
-    // el caso real es una compra partida entre personas hecha el día del corte, que el banco factura
-    // en el ciclo siguiente. Crear ya lo soportaba (el checkbox de spillover cubre divididas desde
-    // v5.0.0); editar no, y esa asimetría dejaba el caso sin salida por la interfaz.
-    item && numCuotas <= 1 && e('div', { className: 'form-group', style: { marginTop: 4 } },
-      e('label', { className: 'form-label' }, 'Ciclo (avanzado)'),
-      e('input', { type: 'month', className: 'form-input', value: cicloManualVal, onChange: ev => setCicloManualVal(ev.target.value), disabled: isCicloCerrado, style: lockStyle }),
-      e('div', { className: 'form-hint', style: { color: cicloManualVal ? 'var(--warning)' : 'var(--text-muted)' } },
-        isCicloCerrado
+            : miParteNum === 0 ? 'Repartido completo: todo lo asumen terceros'
+            : 'Repartido completo · tu parte: ' + fmtCOP(miParteNum)),
+        nota(item && item._isGrupo
+          ? 'Edita los montos o agrega y quita filas. Tu porción es la fila "Mi parte (Yo)". Las cuotas no se modifican aquí.'
+          : 'Tu porción es la fila "Mi parte (Yo)"; si no asumes nada, no la agregues. Las filas deben sumar el valor exacto.'))),
+
+    // ── Cuotas ──
+    !(item && item._isGrupo) && e('div', { className: 'form-group' },
+      // El nombre desambigua de entrada: este campo rehace el PLAN COMPLETO. La otra operacion
+      // -"Reprogramar saldo restante"- vive en Diferidas y solo toca el saldo no facturado.
+      e('label', { className: 'form-label' }, (item && cuotasOriginales > 1) ? 'Cuotas (plan completo, desde el inicio)' : 'Cuotas'),
+      // Libertad total: 1→N convierte, N→M reprograma, N→1 revierte (endpoints dedicados tras el
+      // PUT; la fila original queda intacta). Bloqueado solo para grupos, USD o con abono parcial.
+      e('div', { className: 'mf-sufijo' },
+        e('input', { type: 'number', className: 'form-input', value: numCuotas, onChange: ev => setNumCuotas(ev.target.value), min: 1, max: 60, disabled: !!item && !cuotasEditables }),
+        e('span', { className: 'suf', 'aria-hidden': 'true' }, 'cuotas')),
+      !item && nota('1 cuota es de contado. Con más, la compra se difiere con la tasa de la tarjeta.'),
+      item && !cuotasEditables && yaFacturoCuotas && nota('El banco ya facturó ' + cuotasFacturadas + ' cuota' + (cuotasFacturadas === 1 ? '' : 's') + ' de este plan. Cambiarlas aquí reharía el plan desde el inicio y borraría lo ya cobrado. Para cambiar el plan usa "Reprogramar saldo restante" en la pestaña Diferidas: sella lo facturado y reprograma solo el saldo.', 'aviso'),
+      item && !cuotasEditables && !yaFacturoCuotas && nota('Las cuotas no se pueden cambiar aquí: la compra es dividida, tiene un abono parcial o es solo en dólares (sin valor en pesos).'),
+      item && cuotasEditables && (parseInt(numCuotas, 10) || 1) !== cuotasOriginales && nota(
+        cuotasOriginales === 1
+          ? 'Esta compra se convertirá en diferida a ' + numCuotas + ' cuotas conservando su fecha original.'
+          : (parseInt(numCuotas, 10) || 1) === 1
+            ? 'Esta compra volverá a ser de 1 cuota: se elimina su plan de cuotas y el dinero apartado por cuota se consolida en el bolsillo de la compra.'
+            : 'Cambiar plan completo (desde el inicio): el plan pasa de ' + cuotasOriginales + ' a ' + numCuotas + ' cuotas y la proyección se regenera entera con la misma tasa. Si el banco ya te facturó cuotas, lo que necesitas es "Reprogramar saldo restante" en Diferidas.', 'aviso'),
+      ((!item && numCuotas > 1) || (item && cuotasEditables && cuotasOriginales === 1 && numCuotas > 1)) && e('div', { className: 'mf-opciones mf-dentro' },
+        interruptor('Cobrar intereses', cobrarIntereses ? 'Tasa de compras a cuotas: ' + (tarjeta ? (tarjeta.tasa_mv_diferidas * 100).toFixed(4).replace('.', ',') : '?') + ' % MV' : 'Sin intereses (0 % MV)', cobrarIntereses, setCobrarIntereses))),
+
+    // ── Opciones de si o no ──
+    e('div', { className: 'mf-opciones' },
+      interruptor(intlCheckboxLabel, aplicaIntlForm
+        ? 'El banco cobra interés sobre el saldo. Puedes registrar el valor en dólares y la tasa.'
+        : 'Esta tarjeta no genera intereses internacionales; puedes registrar el valor en dólares.', esInternacional, setEsInternacional, isCicloCerrado),
+      esInternacional && aplicaIntlForm && e('div', { className: 'form-group mf-dentro' },
+        e('label', { className: 'form-label' }, 'Tasa de interés del extracto ', e('span', { className: 'mf-opc' }, '(% mensual, opcional)')),
+        e('div', { className: 'mf-sufijo' },
+          e('input', { type: 'number', step: '0.0001', className: 'form-input', value: tasaIntl, onChange: ev => setTasaIntl(ev.target.value), disabled: isCicloCerrado, style: lockStyle,
+            placeholder: tarjeta && tarjeta.tasa_mv_avances ? (tarjeta.tasa_mv_avances * 100).toFixed(4) + ' (tasa actual)' : 'Ej: 2.0849' }),
+          e('span', { className: 'suf', 'aria-hidden': 'true' }, '% MV')),
+        nota('Congela la tasa que el banco aplicó a esta compra (la imprime el extracto). Si la dejas vacía, se usa la que regía en la fecha de la compra.')),
+      // Canje retrasado / spillover: al CREAR, para cuando el banco factura una compra cercana al corte en el
+      // extracto del mes siguiente. Se registra en el ciclo destino conservando su fecha real.
+      !item && interruptor('Facturar en el siguiente corte',
+        facturaSiguienteCorte && cicloSpilloverDestino ? 'Se registra en el ciclo de ' + nombreCiclo(cicloSpilloverDestino) + ' y conserva su fecha real.'
+          : facturaSiguienteCorte ? 'Ingresa la fecha de la compra para calcular el ciclo destino.'
+          : 'Si el banco la cobra en el extracto del mes siguiente al de su fecha.', facturaSiguienteCorte, setFacturaSiguienteCorte)),
+
+    // ── Lo raro, plegado: ciclo fijado a mano y las notas automaticas del sistema ──
+    e('details', { className: 'mf-mas', open: !!cicloManualVal },
+      e('summary', null, e(Ico, { name: 'chevron-right', size: 14 }), 'Más opciones'),
+      // Ciclo manual: al editar una compra de 1 cuota, individual o DIVIDIDA (caso real: una compra partida
+      // hecha el dia del corte que el banco factura en el ciclo siguiente).
+      item && numCuotas <= 1 && e('div', { className: 'form-group' },
+        e('label', { className: 'form-label' }, 'Ciclo ', e('span', { className: 'mf-opc' }, '(avanzado)')),
+        e('input', { type: 'month', className: 'form-input', value: cicloManualVal, onChange: ev => setCicloManualVal(ev.target.value), disabled: isCicloCerrado, style: lockStyle }),
+        nota(isCicloCerrado
           ? 'El ciclo no se puede cambiar: la compra pertenece a un extracto que el banco ya generó.'
           : cicloManualVal
-            ? 'Ciclo fijado a mano: esta compra contará en ' + cicloManualVal + ' sin importar su fecha. Útil para cuotas que el banco reprogramó a otro mes.'
-            : 'Vacío = el ciclo se calcula solo según la fecha. Llénalo solo si el banco factura esta compra en un mes distinto al de su fecha.'
-      )
-    ),
+            ? 'Ciclo fijado a mano: esta compra cuenta en ' + nombreCiclo(cicloManualVal) + ' sin importar su fecha.'
+            : 'Vacío = el ciclo se calcula solo según la fecha. Llénalo solo si el banco factura esta compra en un mes distinto.', cicloManualVal ? 'aviso' : null)),
+      e('div', { className: 'form-group' },
+        e('label', { className: 'form-label' }, 'Notas del sistema'),
+        e('input', { type: 'text', className: 'form-input', value: notas, onChange: ev => setNotas(ev.target.value) }),
+        nota('Campo automático (por ejemplo, la marca de una diferida). Para tus descripciones usa la nota personal.'))),
+
     e('div', { className: 'modal-actions' },
       e('button', { type: 'button', className: 'btn', onClick: onCancel }, 'Cancelar'),
-      e('button', { type: 'submit', className: 'btn btn-primary' }, 'Guardar')
+      e('button', { type: 'submit', className: 'btn btn-primary' }, item ? 'Guardar cambios' : 'Guardar compra')
     )
   );
 }
