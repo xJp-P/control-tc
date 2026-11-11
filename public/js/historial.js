@@ -1,62 +1,108 @@
-// public/js/historial.js — Log paginado de acciones.
+// public/js/historial.js — Historial v7: lo que se registro o cambio, como linea de tiempo por dia.
+// Diseno aprobado en docs/prototipos/historial_prototype.html. Carga de a PAGINA y "Ver mas antiguos"
+// agrega los siguientes al final, sin repetir los que ya estan.
 
 
 // ═══════════════════════════════════════════════════════════════════
 // HISTORIAL (Log de acciones)
 // ═══════════════════════════════════════════════════════════════════
-function Historial() {
+function Historial({ tarjetas }) {
+  const PAGINA = 40;
   const [logs, setLogs] = useState([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
-  const pageSize = 30;
+  const [estado, setEstado] = useState('cargando');
 
-  function loadLogs(p) {
-    api('/log?limit=' + pageSize + '&offset=' + (p * pageSize)).then(data => {
-      setLogs(data.rows);
-      setTotal(data.total);
-    });
+  function cargar(desde) {
+    setEstado(desde ? 'mas' : 'cargando');
+    return api('/log?limit=' + PAGINA + '&offset=' + desde).then(data => {
+      if (!data || !Array.isArray(data.rows)) { setEstado('error'); return; }
+      // Si entraron registros nuevos entre una carga y otra, el desplazamiento repite algunos: se descartan.
+      setLogs(prev => {
+        if (!desde) return data.rows;
+        const vistos = new Set(prev.map(l => l.id));
+        return prev.concat(data.rows.filter(l => !vistos.has(l.id)));
+      });
+      setTotal(data.total || 0);
+      setEstado('listo');
+    }).catch(() => setEstado('error'));
   }
+  useEffect(() => { cargar(0); }, []);
 
-  useEffect(() => { loadLogs(page); }, [page]);
-
-  async function clearLog() {
-    const ok = await confirmDialog('Eliminar todo el historial?');
+  async function limpiar() {
+    const ok = await confirmDialog('¿Borrar todo el historial? No se puede deshacer.', { confirmText: 'Borrar historial' });
     if (!ok) return;
-    api('/log', { method: 'DELETE' }).then(() => { setLogs([]); setTotal(0); setPage(0); toast('Historial limpiado'); });
+    api('/log', { method: 'DELETE' }).then(() => { setLogs([]); setTotal(0); toast('Historial borrado'); });
   }
 
-  const accionIcons = { crear: 'plus', editar: 'edit', eliminar: 'trash', pago: 'dollar', revertir: 'refresh' };
-  const totalPages = Math.ceil(total / pageSize);
+  const cabeza = e('div', { className: 'res-head' },
+    e('div', { className: 'res-title' },
+      e('h1', null, 'Historial'),
+      e('p', null, 'Todo lo que se registró o cambió en la app, de lo más reciente a lo más antiguo.')),
+    total > 0 && e('div', { className: 'hi-cab-acc' },
+      e('span', { className: 'hi-total' }, total.toLocaleString('es-CO') + (total === 1 ? ' registro' : ' registros')),
+      e('button', { type: 'button', className: 'btn-ghost peligro', onClick: limpiar }, e(Ico, { name: 'trash', size: 15 }), e('span', { className: 'lbl' }, 'Limpiar historial'))));
 
-  return e('div', null,
-    e('div', { className: 'section-title', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-      e('span', null, e(Ico, { name: 'activity', size: 18, color: 'var(--accent)' }), ' Historial de Acciones'),
-      e('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
-        e('span', { style: { fontSize: 12, color: 'var(--text-muted)', fontWeight: 400 } }, total + ' registro' + (total !== 1 ? 's' : '')),
-        total > 0 && e('button', { onClick: clearLog, className: 'btn btn-sm btn-danger', style: { fontSize: 11, padding: '4px 10px' } }, 'Limpiar')
-      )
-    ),
-    logs.length === 0
-      ? e('div', { style: { textAlign: 'center', padding: 40, color: 'var(--text-muted)' } }, 'No hay registros aun')
-      : e('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
-          logs.map(l =>
-            e('div', { key: l.id, style: { display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', background: 'var(--bg-card)', borderRadius: 8, fontSize: 13 } },
-              e('span', { style: { width: 22, textAlign: 'center', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' } }, e(Ico, { name: accionIcons[l.accion] || 'clipboard', size: 14, color: l.accion === 'crear' ? 'var(--success)' : l.accion === 'eliminar' ? 'var(--danger)' : 'var(--text-secondary)' })),
-              e('div', { style: { flex: 1, minWidth: 0 } },
-                e('div', { style: { color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, l.descripcion),
-                l.detalles && e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 2 } }, l.detalles)
-              ),
-              e('div', { style: { fontSize: 11, color: 'var(--text-muted)', flexShrink: 0, textAlign: 'right', minWidth: 110 } },
-                e('div', null, l.fecha.slice(0, 10)),
-                e('div', null, l.fecha.slice(11, 16))
-              )
-            )
-          ),
-          totalPages > 1 && e('div', { style: { display: 'flex', justifyContent: 'center', gap: 8, marginTop: 12 } },
-            e('button', { disabled: page <= 0, onClick: () => setPage(p => p - 1), style: { padding: '4px 12px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: page <= 0 ? 'default' : 'pointer', opacity: page <= 0 ? 0.4 : 1, fontFamily: 'inherit' } }, '\u2190'),
-            e('span', { style: { fontSize: 12, color: 'var(--text-muted)', alignSelf: 'center' } }, (page + 1) + ' / ' + totalPages),
-            e('button', { disabled: page >= totalPages - 1, onClick: () => setPage(p => p + 1), style: { padding: '4px 12px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: page >= totalPages - 1 ? 'default' : 'pointer', opacity: page >= totalPages - 1 ? 0.4 : 1, fontFamily: 'inherit' } }, '\u2192')
-          )
-        )
-  );
+  if (estado === 'cargando') return e('div', { className: 'res' }, cabeza, e('div', { className: 'loading' }, 'Cargando…'));
+  if (estado === 'error' && !logs.length) return e('div', { className: 'res' }, cabeza, e('div', { className: 'loading' }, 'No se pudo cargar el historial.'));
+  if (!logs.length) {
+    return e('div', { className: 'res' }, cabeza,
+      e('div', { className: 'hi-vacio' }, e('article', { className: 'ds-panel dash-hero' },
+        e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Aún no hay actividad')),
+        e('p', null, 'Aquí aparecerá cada compra, pago o cambio que registres, agrupado por día.'))));
+  }
+
+  // ─── Agrupar por dia (la lista ya llega ordenada de lo mas nuevo a lo mas viejo) ───
+  const hoy = todayISO();
+  const ayer = (() => { const d = new Date(hoy + 'T12:00:00'); d.setDate(d.getDate() - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+  const dias = [];
+  logs.forEach(l => {
+    const dia = String(l.fecha).slice(0, 10);
+    let g = dias[dias.length - 1];
+    if (!g || g.dia !== dia) dias.push(g = { dia, items: [] });
+    g.items.push(l);
+  });
+  const nombreDia = dia => {
+    const f = new Date(dia + 'T12:00:00');
+    const largo = f.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '');
+    if (dia === hoy) return ['Hoy', largo];
+    if (dia === ayer) return ['Ayer', largo];
+    return [DS.capital(largo) + (dia.slice(0, 4) !== hoy.slice(0, 4) ? ' de ' + dia.slice(0, 4) : ''), null];
+  };
+  const ICONO = { crear: 'plus', editar: 'edit', eliminar: 'trash', pago: 'dollar', revertir: 'undo', actualizar: 'refresh' };
+  // El backend antepone "[Tarjeta] " a la descripcion: aqui va en una linea propia, con su glifo.
+  const partir = desc => { const m = /^\[([^\]]+)\] ([\s\S]*)$/.exec(String(desc || '')); return m ? { tarjeta: m[1], texto: m[2] } : { tarjeta: null, texto: String(desc || '') }; };
+  const titulo = texto => { const i = texto.indexOf(': '); return i > 0 ? [texto.slice(0, i + 1) + ' ', e('b', { key: 'b' }, texto.slice(i + 2))] : texto; };
+  const glifo = nombre => {
+    const t = (tarjetas || []).find(x => x.nombre === nombre);
+    if (t && t.imagen) return e('span', { className: 'ds-glyph sm img', style: { backgroundImage: 'url("' + t.imagen + '")' } });
+    return e('span', { className: 'ds-glyph sm', style: { background: (t && t.color) || 'var(--surface-3)' } });
+  };
+  const hayMas = logs.length < total;
+
+  return e('div', { className: 'res' }, cabeza,
+    dias.map((g, gi) => {
+      const [nombre, fecha] = nombreDia(g.dia);
+      // El ultimo dia cargado puede estar a medias: su conteo esperaria a "Ver mas antiguos".
+      const completo = !(hayMas && gi === dias.length - 1);
+      return e('section', { key: g.dia, className: 'hi-dia', 'aria-label': nombre },
+        e('div', { className: 'hi-dia-cab' },
+          e('h2', null, nombre, fecha && e('span', null, fecha)),
+          completo && e('span', { className: 'n' }, g.items.length + (g.items.length === 1 ? ' acción' : ' acciones'))),
+        e('ol', { className: 'hi-lista' },
+          g.items.map(l => {
+            const p = partir(l.descripcion);
+            return e('li', { key: l.id, className: 'hi-item' },
+              e('span', { className: 'hi-ico ' + l.accion, title: l.accion }, e(Ico, { name: ICONO[l.accion] || 'clipboard', size: 14 })),
+              e('div', { className: 'hi-txt' },
+                e('div', { className: 'hi-tit' }, titulo(p.texto)),
+                l.detalles && e('div', { className: 'hi-det' }, l.detalles),
+                p.tarjeta && e('div', { className: 'hi-meta' }, glifo(p.tarjeta), p.tarjeta)),
+              e('span', { className: 'hi-hora' }, String(l.fecha).slice(11, 16)));
+          })));
+    }),
+    e('div', { className: 'hi-mas' },
+      hayMas && e('button', { type: 'button', className: 'btn-ghost', onClick: () => cargar(logs.length), disabled: estado === 'mas' },
+        e(Ico, { name: 'clock', size: 15 }), e('span', { className: 'lbl' }, estado === 'mas' ? 'Cargando…' : 'Ver más antiguos')),
+      e('p', null, hayMas ? 'Mostrando ' + logs.length.toLocaleString('es-CO') + ' de ' + total.toLocaleString('es-CO') : 'No hay registros más antiguos'),
+      estado === 'error' && e('p', null, 'No se pudieron cargar más registros.')));
 }

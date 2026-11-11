@@ -291,8 +291,7 @@ function App() {
   // v7: titulo en texto plano (los iconos ya estan en la barra lateral) y, debajo, la fecha de hoy.
   const headerTitle = view === 'dashboard' ? 'Dashboard' :
                       view === 'ia' ? 'IA Asistente' :
-                      view === 'config' ? 'Configuracion' :
-                      view === 'historial' ? 'Historial' : '';
+                      '';
   const hoyHeader = new Date(todayISO() + 'T00:00:00');
   const fechaHeader = (s => s.charAt(0).toUpperCase() + s.slice(1))(hoyHeader.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))
     + (view === 'dashboard' ? ' · ciclo de ' + hoyHeader.toLocaleDateString('es-CO', { month: 'long' }) : '');
@@ -427,7 +426,7 @@ function App() {
         view === 'compras' && e(MisCompras, { tarjetas }),
         view === 'card' && selectedCardId && e(CardView, { tarjetaId: selectedCardId, initialTab, onBack: goToDashboard, onRefreshTarjetas: loadTarjetas }),
         view === 'calculadora' && e(Calculadora, { tarjetas }),
-        view === 'historial' && e(Historial),
+        view === 'historial' && e(Historial, { tarjetas }),
         iaMontado && e('div', { key: 'ia-wrap', style: { display: view === 'ia' ? 'block' : 'none' } }, e(IaAsistente, { iaConfig, onIaConfigChange: reloadIaConfig, tarjetas, onGoConfig: () => setView('config'), demoMode: iaDemo, onActivarDemo: () => { setIaDemo(true); toast('Modo Demo activado (solo esta sesion)'); }, onSalirDemo: () => setIaDemo(false), onRefrescarTarjetas: loadTarjetas })),
         view === 'config' && e(Configuracion, { iaConfig, onIaConfigChange: reloadIaConfig })
       )
