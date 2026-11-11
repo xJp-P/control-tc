@@ -5,7 +5,6 @@
 // la otra, el frontend y el backend discrepan sobre a que mes pertenece una compra.
 
 
-function cicloActual() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); }
 function todayISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 function calcCicloLocal(fechaStr, diaCorte) { var d = new Date(fechaStr + 'T12:00:00'); var year = d.getFullYear(); var month = d.getMonth(); if (d.getDate() > (diaCorte || 30)) { month += 1; if (month > 11) { month = 0; year += 1; } } return year + '-' + String(month + 1).padStart(2, '0'); }
 // Ciclo VIGENTE de una tarjeta según su día de corte: el ciclo que está corriendo hoy.

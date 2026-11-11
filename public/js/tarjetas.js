@@ -32,13 +32,6 @@ const BANCOS_PRESETS = [
   { nombre: 'RappiCard',   url: DEFAULT_BANCO_URLS['RappiCard'],   color: DEFAULT_BANCO_COLORS['RappiCard'] },
 ];
 
-// Helper: devuelve la URL efectiva de un banco preset (su URL actual o la default canónica).
-function getBancoUrl(nombre) {
-  const preset = BANCOS_PRESETS.find(b => b.nombre === nombre);
-  if (preset && preset.url) return preset.url;
-  return DEFAULT_BANCO_URLS[nombre] || '';
-}
-
 function TarjetaForm({ item, onSave, onCancel }) {
   const [nombre, setNombre] = useState(item ? item.nombre : '');
   const [banco, setBanco] = useState(item ? (item.banco || '') : '');

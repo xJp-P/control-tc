@@ -41,10 +41,13 @@ module.exports = {
   // aparecer un simbolo nuevo sea una decision, no un descuido — regenerar el manifiesto por si solo
   // NO lo mueve, y por eso F4/F6 siguen en rojo hasta que alguien viene aqui.
   // 72 desde v7.0.0: `MisCompras` (public/js/mis_compras.js), la vista global de compras personales.
-  EXACTO_SIMBOLOS: 72,
+  // 68 con la limpieza del rediseno v7: salen cuatro funciones sin ninguna llamada, `cicloActual`
+  // (ciclos.js), `tasaIntlTd` y `estadoColor` (formato.js, de las tablas y colores viejos) y
+  // `getBancoUrl` (tarjetas.js).
+  EXACTO_SIMBOLOS: 68,
   // Lo que cuenta F6: declaraciones de nivel superior halladas en el arbol, sin el bootstrap (que
   // es una sentencia, no una declaracion; a ese lo cubre F3 EJECUTANDO la carga).
-  EXACTO_DECLARACIONES: 71,
+  EXACTO_DECLARACIONES: 67,
 
   // Tolerancia de tamano POR SIMBOLO. Un refactor que solo MUEVE cumple esto por definicion;
   // un stub, un borrado o una "mejora" colada, no. Son 2 lineas para absorber el ajuste de

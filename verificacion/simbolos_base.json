@@ -1,7 +1,7 @@
 {
   "generado": "2026-08-01",
   "nota": "Inventario de simbolos de nivel superior del frontend. F4 comprueba que existen; F5, que conservan su tamano. NO regenerar sin una razon aprobada.",
-  "total": 72,
+  "total": 68,
   "simbolos": [
     {
       "nombre": "e",
@@ -80,24 +80,6 @@
       "tipo": "function",
       "lineas": 3,
       "pieza": "js/formato.js"
-    },
-    {
-      "nombre": "tasaIntlTd",
-      "tipo": "function",
-      "lineas": 14,
-      "pieza": "js/formato.js"
-    },
-    {
-      "nombre": "estadoColor",
-      "tipo": "function",
-      "lineas": 8,
-      "pieza": "js/formato.js"
-    },
-    {
-      "nombre": "cicloActual",
-      "tipo": "function",
-      "lineas": 1,
-      "pieza": "js/ciclos.js"
     },
     {
       "nombre": "todayISO",
@@ -252,12 +234,6 @@
     {
       "nombre": "BANCOS_PRESETS",
       "tipo": "const",
-      "lineas": 5,
-      "pieza": "js/tarjetas.js"
-    },
-    {
-      "nombre": "getBancoUrl",
-      "tipo": "function",
       "lineas": 5,
       "pieza": "js/tarjetas.js"
     },
