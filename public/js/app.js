@@ -33,7 +33,8 @@ function CardView({ tarjetaId, initialTab, onBack, onRefreshTarjetas }) {
   }
 
   async function deleteTarjeta() {
-    if (!await confirmDialog('ATENCION: Esto eliminara la tarjeta y TODOS sus registros (compras, avances, diferidas, pagos). Continuar?', { confirmText: 'Eliminar', title: 'Eliminar Tarjeta' })) return;
+    if (!await confirmDialog('Se borran la tarjeta y todos sus registros: compras, avances, diferidas y pagos. No se puede deshacer.',
+      { title: '¿Eliminar esta tarjeta?', confirmText: 'Eliminar tarjeta', resumen: tarjeta ? { nombre: tarjeta.nombre, detalle: [tarjeta.banco, tarjeta.franquicia].filter(Boolean).join(' · ') } : null })) return;
     api('/tarjetas/' + tarjetaId, { method: 'DELETE' }).then(() => {
       toast('Tarjeta eliminada');
       if (onRefreshTarjetas) onRefreshTarjetas();
@@ -125,8 +126,18 @@ function App() {
   }, []);
   useEffect(() => { reloadIaConfig(); }, [reloadIaConfig]);
 
-  // Expose restart setter globally so Configuracion can trigger it
+  // Expose restart setter globally so Configuracion can trigger it. Recibe el MOTIVO para decir lo
+  // correcto en cada caso: { motivo: 'mover' | 'restaurar' | 'original', ruta }. Con true, un texto general.
   window.__setNeedsRestart = setNeedsRestart;
+  // Una entrada del changelog que empieza con un titulo en MAYUSCULAS ("EL HISTORIAL, RENOVADO. ...")
+  // se muestra con ese titulo en negrita y en tipo oracion; las siglas se respetan.
+  const SIGLAS = { IA: 'IA', PDF: 'PDF', USD: 'USD', COP: 'COP', TRM: 'TRM', API: 'API', BD: 'BD', URL: 'URL', URLS: 'URLs' };
+  const partirNovedad = (item) => {
+    const m = /^([A-ZÁÉÍÓÚÑÜ0-9][A-ZÁÉÍÓÚÑÜ0-9 ,"«»¿?¡!()'-]{3,}?)\.\s+(.+)$/.exec(String(item));
+    if (!m || m[1].split(' ').length < 2) return { titulo: null, texto: String(item) };
+    const t = m[1].toLowerCase().split(' ').map(w => { const k = w.replace(/[^a-záéíóúñü]/g, '').toUpperCase(); return SIGLAS[k] ? w.replace(new RegExp(k, 'i'), SIGLAS[k]) : w; }).join(' ');
+    return { titulo: t.charAt(0).toUpperCase() + t.slice(1) + '.', texto: m[2] };
+  };
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -196,8 +207,10 @@ function App() {
     const already = localStorage.getItem('franquicia_notice_shown');
     if (already) return;
     localStorage.setItem('franquicia_notice_shown', '1');
-    const nombres = sinFranquicia.map(t => '• ' + t.nombre).join('\n');
-    infoDialog('Las siguientes tarjetas Bancolombia no tienen franquicia asignada:\n\n' + nombres + '\n\nPor favor ve a editar cada tarjeta y selecciona su franquicia (Visa, Mastercard o American Express).\n\nCada franquicia maneja las compras internacionales de forma diferente.', 'Franquicia requerida');
+    const nombres = sinFranquicia.map(t => '· ' + t.nombre).join('\n');
+    const n = sinFranquicia.length;
+    confirmDialog('Para calcular bien estas tarjetas la app necesita saber si son Visa, Mastercard o American Express: cada franquicia maneja distinto las compras internacionales. Edita cada una y elige su franquicia.\n\n' + nombres,
+      { mode: 'info', title: 'Faltan datos en ' + n + (n === 1 ? ' tarjeta' : ' tarjetas'), subtitulo: n === 1 ? 'Tarjeta Bancolombia sin franquicia' : 'Tarjetas Bancolombia sin franquicia' });
   }, [tarjetas]);
 
   // Data sync on startup
@@ -229,14 +242,19 @@ function App() {
     if (savingBancolombia) return;
     const todas = bancolombiaPendientes.every(t => bancolombiaSelections[t.id] === 0 || bancolombiaSelections[t.id] === 1);
     if (!todas) {
-      toastErr('Debés elegir una opción para cada tarjeta');
+      toastErr('Elige una opción para cada tarjeta.');
       return;
     }
     setSavingBancolombia(true);
     try {
-      await Promise.all(bancolombiaPendientes.map(t =>
+      const resps = await Promise.all(bancolombiaPendientes.map(t =>
         api('/tarjetas/' + t.id + '/difiere-intereses', { method: 'PUT', body: { difiere: bancolombiaSelections[t.id] } })
       ));
+      // api() no lanza en un 4xx: devuelve { error }. Un rechazo no puede cerrar el modal anunciando que
+      // se guardo: el modal se queda (es bloqueante a proposito) y dice por que. Reintentar es seguro,
+      // el PUT solo fija el valor.
+      const fallo = resps.find(r => r && r.error);
+      if (fallo) { toastErr('No se pudo guardar: ' + fallo.error); setSavingBancolombia(false); return; }
       setBancolombiaPendientes([]);
       setBancolombiaSelections({});
       loadTarjetas();
@@ -269,7 +287,7 @@ function App() {
       const updated = results.filter(r => r.status === 'fulfilled' && r.value && r.value.ok && r.value.found).length;
       if (updated > 0) {
         loadTarjetas();
-        toast('Tasas actualizadas para ' + updated + ' tarjeta(s)');
+        toast('Tasas actualizadas en ' + updated + (updated === 1 ? ' tarjeta' : ' tarjetas'));
       }
     });
   }, [tarjetas]);
@@ -391,33 +409,25 @@ function App() {
             e(Ico, { name: 'plus', size: 16 }), e('span', { className: 'lbl' }, 'Nueva tarjeta'))
         )
       ),
-      // Update banner
-      updateStatus && updateStatus.status === 'available' && e('div', { style: { background: 'var(--success-bg)', border: '1px solid var(--success)', padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexShrink: 0 } },
-        e('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-          e(Ico, { name: 'download', size: 16, color: 'var(--success)' }),
-          e('span', { style: { fontSize: 12, color: 'var(--success)', fontWeight: 600 } }, 'Nueva version v' + updateStatus.version + ' disponible')
-        ),
-        e('div', { style: { display: 'flex', gap: 8 } },
-          e('button', { onClick: () => { if (window.electronAPI) window.electronAPI.downloadUpdate(); }, style: { background: 'var(--success)', color: '#fff', border: 'none', borderRadius: 8, padding: '6px 14px', fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' } }, 'Descargar'),
-          e('button', { onClick: () => setUpdateStatus(null), style: { background: 'none', border: 'none', cursor: 'pointer', padding: 4, color: 'var(--success)', fontSize: 16 } }, '\u2715')
-        )
-      ),
-      updateStatus && updateStatus.status === 'downloading' && e('div', { style: { background: 'var(--accent-bg)', border: '1px solid var(--accent)', padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 } },
-        e(Ico, { name: 'download', size: 16, color: 'var(--accent)' }),
-        e('div', { style: { flex: 1 } },
-          e('div', { style: { fontSize: 12, color: 'var(--accent)', fontWeight: 600, marginBottom: 4 } }, 'Descargando actualizacion... ' + (updateStatus.percent || 0) + '%'),
-          e('div', { style: { background: 'var(--border)', borderRadius: 6, height: 5, overflow: 'hidden' } },
-            e('div', { style: { width: (updateStatus.percent || 0) + '%', height: '100%', background: 'linear-gradient(90deg,#2ea043,#3fb950)', borderRadius: 6, transition: 'width 0.3s' } })
-          )
-        )
-      ),
-      updateStatus && updateStatus.status === 'downloaded' && e('div', { style: { background: 'var(--success-bg)', border: '1px solid var(--success)', padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexShrink: 0 } },
-        e('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-          e(Ico, { name: 'check', size: 16, color: 'var(--success)' }),
-          e('span', { style: { fontSize: 12, color: 'var(--success)', fontWeight: 600 } }, 'v' + (updateStatus.version || '') + ' lista para instalar')
-        ),
-        e('button', { onClick: () => { if (window.electronAPI) window.electronAPI.installUpdate(); }, style: { background: 'var(--success)', color: '#fff', border: 'none', borderRadius: 8, padding: '6px 14px', fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' } }, 'Reiniciar e instalar')
-      ),
+      // Actualizacion (v7): una franja tenue bajo el encabezado, sin verdes ni degradados.
+      updateStatus && updateStatus.status === 'available' && e('div', { className: 'av-franja', role: 'status' },
+        e(Ico, { name: 'download', size: 16 }),
+        e('span', { className: 't' }, 'Hay una versión nueva: ', e('b', null, updateStatus.version), '. Se descarga en segundo plano y la instalas cuando quieras.'),
+        e('span', { className: 'acc' },
+          e('button', { type: 'button', className: 'btn-ghost av-mini', onClick: () => { if (window.electronAPI) window.electronAPI.downloadUpdate(); } }, 'Descargar'),
+          e('button', { type: 'button', className: 'av-x', title: 'Ahora no', 'aria-label': 'Ahora no', onClick: () => setUpdateStatus(null) }, e(Ico, { name: 'x', size: 15 })))),
+      updateStatus && updateStatus.status === 'downloading' && e('div', { className: 'av-franja', role: 'status' },
+        e(Ico, { name: 'download', size: 16 }),
+        e('span', { className: 'av-progreso' },
+          e('span', { className: 't' }, 'Descargando la versión ', e('b', null, updateStatus.version)),
+          e('span', { className: 'barra', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': updateStatus.percent || 0 }, e('i', { style: { width: (updateStatus.percent || 0) + '%' } })),
+          e('span', { className: 'pct' }, (updateStatus.percent || 0) + ' %'))),
+      updateStatus && updateStatus.status === 'downloaded' && e('div', { className: 'av-franja', role: 'status' },
+        e(Ico, { name: 'check-circle', size: 16, color: 'var(--good)' }),
+        e('span', { className: 't' }, updateStatus.version ? ['La versión ', e('b', { key: 'v' }, updateStatus.version), ' está lista.'] : 'La versión nueva está lista.', ' Se instala al reiniciar la app.'),
+        e('span', { className: 'acc' },
+          e('button', { type: 'button', className: 'btn-v7 av-mini', onClick: () => { if (window.electronAPI) window.electronAPI.installUpdate(); } }, 'Reiniciar e instalar'),
+          e('button', { type: 'button', className: 'av-x', title: 'Después', 'aria-label': 'Después', onClick: () => setUpdateStatus(null) }, e(Ico, { name: 'x', size: 15 })))),
 
       e('div', { className: 'content' },
         view === 'dashboard' && e(GlobalDashboard, { tarjetas, onSelectCard: selectCard, onNewCard: () => setShowNewCardModal(true), onMisCompras: irAMisCompras }),
@@ -425,91 +435,70 @@ function App() {
         view === 'card' && selectedCardId && e(CardView, { tarjetaId: selectedCardId, initialTab, onBack: goToDashboard, onRefreshTarjetas: loadTarjetas }),
         view === 'calculadora' && e(Calculadora, { tarjetas }),
         view === 'historial' && e(Historial, { tarjetas }),
-        iaMontado && e('div', { key: 'ia-wrap', style: { display: view === 'ia' ? 'block' : 'none' } }, e(IaAsistente, { iaConfig, onIaConfigChange: reloadIaConfig, tarjetas, onGoConfig: () => setView('config'), demoMode: iaDemo, onActivarDemo: () => { setIaDemo(true); toast('Modo demo activado (solo esta sesión)'); }, onSalirDemo: () => setIaDemo(false), onRefrescarTarjetas: loadTarjetas })),
+        iaMontado && e('div', { key: 'ia-wrap', style: { display: view === 'ia' ? 'block' : 'none' } }, e(IaAsistente, { iaConfig, onIaConfigChange: reloadIaConfig, tarjetas, onGoConfig: () => setView('config'), demoMode: iaDemo, onActivarDemo: () => { setIaDemo(true); toast('Modo demo activado (solo esta sesión)', 'info'); }, onSalirDemo: () => setIaDemo(false), onRefrescarTarjetas: loadTarjetas })),
         view === 'config' && e(Configuracion, { iaConfig, onIaConfigChange: reloadIaConfig })
       )
     ),
 
-    // Modal bloqueante: configurar comportamiento de intereses para tarjetas Bancolombia
-    bancolombiaPendientes.length > 0 && e('div', { style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 998, backdropFilter: 'blur(8px)', padding: 20, overflow: 'auto' } },
-      e('div', { style: { background: 'var(--bg-secondary)', borderRadius: 14, padding: 28, maxWidth: 560, width: '100%', maxHeight: '90vh', overflow: 'auto', border: '1px solid var(--border)' } },
-        e('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 } },
-          e(Ico, { name: 'alert-circle', size: 22, color: 'var(--warning)' }),
-          e('div', { style: { fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' } }, 'Configuración requerida')
-        ),
-        e('div', { style: { fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20, lineHeight: 1.5 } },
-          'No todas las tarjetas Bancolombia cobran los intereses de las diferidas igual. ',
-          'Algunas cobran desde la cuota 1, otras difieren los intereses de la cuota 1 a la cuota 2. ',
-          e('br'), e('br'),
-          e('strong', null, 'Verificá esta info en la página oficial de tu tarjeta Bancolombia '),
-          'y elegí el comportamiento correcto para cada una. Sin esto, tus diferidas pueden calcularse mal.'
-        ),
-        bancolombiaPendientes.map(t =>
-          e('div', { key: t.id, style: { background: 'var(--bg-tertiary)', borderRadius: 10, padding: 14, marginBottom: 12, border: '1px solid var(--border)' } },
-            e('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 } },
-              t.imagen
-                ? e('img', { src: t.imagen, style: { width: 44, height: 28, objectFit: 'cover', borderRadius: 4 } })
-                : e('span', { style: { width: 14, height: 14, borderRadius: '50%', background: t.color || '#666' } }),
-              e('div', { style: { fontWeight: 600, fontSize: 14, color: 'var(--text-primary)' } }, t.nombre),
-              e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginLeft: 'auto' } }, t.banco)
-            ),
-            e('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-              e('label', { style: { display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 10px', borderRadius: 6, border: '1px solid var(--border)', cursor: 'pointer', background: bancolombiaSelections[t.id] === 1 ? 'var(--bg-secondary)' : 'transparent' } },
-                e('input', { type: 'radio', name: 'bcol-' + t.id, checked: bancolombiaSelections[t.id] === 1, onChange: () => selectBancolombia(t.id, 1), style: { marginTop: 2 } }),
-                e('div', null,
-                  e('div', { style: { fontWeight: 600, fontSize: 13 } }, 'Sí, difiere intereses'),
-                  e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 2 } }, 'Cuota 1 acumula · cuota 2 cobra interés_1 + interés_2')
-                )
-              ),
-              e('label', { style: { display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 10px', borderRadius: 6, border: '1px solid var(--border)', cursor: 'pointer', background: bancolombiaSelections[t.id] === 0 ? 'var(--bg-secondary)' : 'transparent' } },
-                e('input', { type: 'radio', name: 'bcol-' + t.id, checked: bancolombiaSelections[t.id] === 0, onChange: () => selectBancolombia(t.id, 0), style: { marginTop: 2 } }),
-                e('div', null,
-                  e('div', { style: { fontWeight: 600, fontSize: 13 } }, 'No, cobra desde cuota 1'),
-                  e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 2 } }, 'Cada cuota cobra su propio interés desde la primera')
-                )
-              )
-            )
-          )
-        ),
-        e('button', {
-          onClick: saveBancolombiaConfig,
-          disabled: savingBancolombia || !bancolombiaPendientes.every(t => bancolombiaSelections[t.id] === 0 || bancolombiaSelections[t.id] === 1),
-          style: { width: '100%', padding: '12px 0', background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', marginTop: 8, opacity: (savingBancolombia || !bancolombiaPendientes.every(t => bancolombiaSelections[t.id] === 0 || bancolombiaSelections[t.id] === 1)) ? 0.5 : 1 }
-        }, savingBancolombia ? 'Guardando...' : 'Guardar configuración')
-      )
-    ),
+    // Modal bloqueante (v7): el modal base SIN X, porque no se puede saltar. Un control segmentado por
+    // tarjeta; guardar se habilita solo cuando TODAS tienen su eleccion (1 = pasa el interes de la cuota 1
+    // a la 2, 0 = cobra desde la cuota 1: los mismos valores de siempre en difiere_intereses_cuota1).
+    bancolombiaPendientes.length > 0 && (function () {
+      const faltan = bancolombiaPendientes.filter(t => bancolombiaSelections[t.id] !== 0 && bancolombiaSelections[t.id] !== 1).length;
+      return e('div', { className: 'modal-overlay av-bloqueo' },
+        e('div', { className: 'modal v7', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Configura tus tarjetas Bancolombia' },
+          e('div', { className: 'modal-cab' }, e('div', { className: 'modal-cab-txt' },
+            e('div', { className: 'modal-title' }, 'Configura tus tarjetas Bancolombia'),
+            e('div', { className: 'modal-sub' }, 'Un dato que cambia el cálculo de las compras a cuotas'))),
+          e('div', { className: 'modal-cuerpo' },
+            e('p', { className: 'av-texto' }, 'No todas las tarjetas Bancolombia cobran igual el interés de la primera cuota: unas lo cobran desde la cuota 1 y otras lo pasan a la cuota 2. Revísalo en la ',
+              e('b', null, 'página oficial de tu tarjeta'), ' y elige para cada una.'),
+            e('div', { className: 'av-tarjetas' }, bancolombiaPendientes.map(t => {
+              const sel = bancolombiaSelections[t.id];
+              return e('div', { key: t.id, className: 'av-tarjeta' },
+                e('div', { className: 'av-tarjeta-cab' },
+                  t.imagen ? e('img', { className: 'av-tarjeta-img', src: t.imagen, alt: '' }) : e('span', { className: 'ds-glyph sm', style: { background: t.color || '#666' } }),
+                  e('span', { className: 'n' }, t.nombre),
+                  e('span', { className: 's' }, [t.banco, t.franquicia].filter(Boolean).join(' · '))),
+                e('div', { className: 'mf-seg', role: 'radiogroup', 'aria-label': 'Intereses de la cuota 1 de ' + t.nombre },
+                  e('button', { type: 'button', role: 'radio', 'aria-checked': sel === 0, className: sel === 0 ? 'activa' : '', onClick: () => selectBancolombia(t.id, 0) }, 'Cobra desde la cuota 1'),
+                  e('button', { type: 'button', role: 'radio', 'aria-checked': sel === 1, className: sel === 1 ? 'activa' : '', onClick: () => selectBancolombia(t.id, 1) }, 'Pasa el interés a la cuota 2')),
+                e('p', { className: 'av-que' }, sel === 0 ? 'Cada cuota cobra su propio interés desde la primera.'
+                  : sel === 1 ? 'La cuota 1 no cobra interés: la cuota 2 cobra el de la 1 y el suyo.' : 'Elige cómo lo hace esta tarjeta.'));
+            })),
+            e('div', { className: 'modal-actions' },
+              e('span', { className: 'av-izq' }, faltan > 0 ? 'Falta elegir en ' + faltan + (faltan === 1 ? ' tarjeta' : ' tarjetas') : 'Puedes cambiarlo después al editar la tarjeta'),
+              e('button', { type: 'button', className: 'btn btn-primary', disabled: savingBancolombia || faltan > 0, onClick: saveBancolombiaConfig },
+                savingBancolombia ? 'Guardando…' : 'Guardar configuración')))));
+    })(),
 
-    // Restart overlay (after DB move)
-    needsRestart && e('div', { style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.92)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', zIndex: 999, backdropFilter: 'blur(8px)' } },
-      e('div', null, e(Ico, { name: 'refresh', size: 40, color: 'var(--accent)' })),
-      e('div', { style: { fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', marginTop: 16, marginBottom: 8 } }, 'Ruta actualizada'),
-      e('div', { style: { fontSize: 13, color: 'var(--text-secondary)', marginBottom: 24, textAlign: 'center', padding: '0 40px' } }, 'Debes reiniciar la app para usar la nueva ubicacion de la base de datos.'),
-      e('button', { onClick: () => { if (window.electronAPI) window.electronAPI.relaunchApp(); }, style: { background: 'var(--success)', color: '#fff', border: 'none', borderRadius: 12, padding: '14px 48px', fontSize: 15, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' } }, 'Reiniciar')
-    ),
+    // Reinicio (v7): pantalla neutra que dice POR QUE hay que reiniciar y, si aplica, donde queda la base.
+    needsRestart && (function () {
+      const m = typeof needsRestart === 'object' ? needsRestart : {};
+      const TEXTO = {
+        mover: ['La base de datos ya está en su nueva ubicación. La app tiene que reiniciarse para empezar a usarla.', 'Al reiniciar, la app abre la base de datos de esa carpeta.'],
+        restaurar: ['Se restauró la copia de seguridad. La app tiene que reiniciarse para cargarla.', null],
+        original: ['La base de datos vuelve a su ubicación original. La app tiene que reiniciarse para empezar a usarla.', null],
+      };
+      const t = TEXTO[m.motivo] || ['La app tiene que reiniciarse para aplicar los cambios.', null];
+      return e('div', { className: 'av-reinicio', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'av-reinicio-t' },
+        e('div', { className: 'av-reinicio-caja' },
+          e('div', { className: 'circ' }, e(Ico, { name: 'refresh', size: 24 })),
+          e('h2', { id: 'av-reinicio-t' }, 'Reinicia para terminar'),
+          e('p', null, t[0]),
+          m.ruta && e('span', { className: 'ruta' }, m.ruta),
+          e('div', null, e('button', { type: 'button', className: 'btn-v7', onClick: () => { if (window.electronAPI) window.electronAPI.relaunchApp(); } },
+            e(Ico, { name: 'refresh', size: 15 }), 'Reiniciar ahora')),
+          t[1] && e('p', { className: 'nota' }, t[1])));
+    })(),
 
-    // Changelog dialog
-    // Layout flex-column con maxHeight 70vh: header y botón quedan fijos,
-    // solo la lista de items hace scroll cuando hay muchos cambios. Override
-    // de .modal { overflow-y: auto } via overflow:hidden en el contenedor.
-    changelogDlg && e('div', { className: 'modal-overlay', onClick: () => setChangelogDlg(null) },
-      e('div', { className: 'modal', onClick: (ev) => ev.stopPropagation(), style: { maxWidth: 380, maxHeight: '70vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
-        e('div', { className: 'modal-handle', style: { flexShrink: 0 } }),
-        e('div', { style: { textAlign: 'center', marginBottom: 14, flexShrink: 0 } },
-          e('div', { style: { marginBottom: 6 } }, e(Ico, { name: 'check', size: 28, color: 'var(--success)' })),
-          e('div', { style: { fontWeight: 700, fontSize: 17, color: 'var(--text-primary)' } }, 'Actualizado a v' + changelogDlg.version)
-        ),
-        e('div', { style: { marginBottom: 16, overflowY: 'auto', flex: '1 1 auto', minHeight: 0, paddingRight: 6 } },
-          changelogDlg.items.map((item, i) =>
-            e('div', { key: i, style: { display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0', fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.45 } },
-              // Icono más grande y con un poco de margen superior para alinear con la primera línea del texto.
-              e('span', { style: { flexShrink: 0, marginTop: 2 } }, e(Ico, { name: 'check', size: 18, color: 'var(--success)' })),
-              e('span', null, item)
-            )
-          )
-        ),
-        e('button', { onClick: () => setChangelogDlg(null), style: { width: '100%', padding: '10px 0', background: 'var(--success)', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0 } }, 'Entendido')
-      )
-    ),
+    // Novedades de la version (v7): el modal base, sin asa ni check verde gigante.
+    changelogDlg && e(Modal, { show: true, onClose: () => setChangelogDlg(null), title: 'Novedades de la versión ' + changelogDlg.version, subtitulo: 'Ya está instalada' },
+      e('ul', { className: 'av-novedades' }, changelogDlg.items.map((item, i) => {
+        const nv = partirNovedad(item);
+        return e('li', { key: i }, e(Ico, { name: 'check', size: 16 }), e('span', null, nv.titulo && e('b', null, nv.titulo), nv.texto));
+      })),
+      e('div', { className: 'modal-actions' }, e('button', { type: 'button', className: 'btn btn-primary', onClick: () => setChangelogDlg(null) }, 'Entendido'))),
 
     e(ToastContainer),
     e(ConfirmDialog),

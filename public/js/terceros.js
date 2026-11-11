@@ -339,73 +339,54 @@ function Terceros({ tarjeta }) {
                 e('th', { scope: 'col', className: 'r' }, 'Debe'), e('th', { scope: 'col', className: 'r' }, 'A favor'), e('th', { scope: 'col' }, e('span', { className: 'sr-only' }, 'Abrir')))),
               e('tbody', null, personas.flatMap(filaPersona)))))),
 
-    // Modal bolsillo (diferidas y compras normales de terceros)
+    // Modal bolsillo (diferidas y compras normales de terceros). v7: el modal base, con lo que se debe,
+    // lo apartado y cuanto falta en una sola pieza; sin cajas de colores.
     bolsilloModal && (() => {
       const { compra, target } = bolsilloModal;
       const actualMb = compra.monto_bolsillo || 0;  // monto ya guardado en BD
       const bState = actualMb >= target ? 'bolsillo' : actualMb > 0 ? 'bolsillo_parcial' : 'pendiente';
-      const modalTitle = bState === 'pendiente' ? 'Apartar en Bolsillo' : bState === 'bolsillo' ? 'Retirar de Bolsillo' : 'Gestionar Bolsillo';
-      return e('div', { className: 'modal-overlay', onClick: () => setBolsilloModal(null) },
-        e('div', { className: 'modal', onClick: ev => ev.stopPropagation() },
-          e('div', { className: 'modal-header' },
-            e('div', { className: 'modal-title' }, modalTitle),
-            e('button', { type: 'button', className: 'modal-close-btn', onClick: () => setBolsilloModal(null), title: 'Cerrar' }, '\u2715')
-          ),
-          e('div', { style: { padding: '16px 20px' } },
-            e('div', { style: { marginBottom: 16, padding: '12px 16px', background: 'var(--bg-tertiary)', borderRadius: 8 } },
-              e('div', { style: { fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 } }, compra.descripcion),
-              compra.persona_nombre && e('div', { style: { fontSize: 12, color: 'var(--accent)', marginBottom: 4 } }, compra.persona_nombre),
-              e('div', { style: { fontSize: 18, fontWeight: 700 } }, compra.es_diferida ? 'Cuota' + (compra._cuota_num ? ' ' + compra._cuota_num : '') + ': ' : 'Total: ', fmtCOP(target)),
-              compra.monto_bolsillo > 0 && e('div', { style: { fontSize: 13, color: 'var(--success)', marginTop: 4 } }, 'Apartado actualmente: ', fmtCOP(compra.monto_bolsillo))
-            ),
-            bState === 'pendiente' && e('div', null,
-              e('button', { type: 'button', className: 'btn btn-success', style: { width: '100%', marginBottom: 12, marginTop: 12 }, onClick: () => {
-                var bodyApartar = { monto_bolsillo: target, desde_terceros: true };
-                if (compra._cuota_num != null) bodyApartar.cuota_num = compra._cuota_num;
-                api('/compras/' + compra.id + '/bolsillo', { method: 'PUT', body: bodyApartar })
-                  .then(r => { if (r && r.error) { toastErr(r.error); return; } setBolsilloModal(null); loadData(); toast('Apartado en bolsillo'); });
-              } }, 'Apartar todo (' + fmtCOP(target) + ')'),
-              e('div', { style: { textAlign: 'center', fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 } }, 'o apartar un monto parcial:')
-            ),
-            bState === 'bolsillo' && e('div', { style: { marginTop: 12, marginBottom: 12, fontSize: 13, color: 'var(--text-secondary)' } },
-              'Ingresa el nuevo monto apartado (menor al total para parcial, 0 para quitar):'
-            ),
-            bState === 'bolsillo_parcial' && e('button', { type: 'button', className: 'btn btn-success', style: { width: '100%', marginBottom: 12, marginTop: 12 }, onClick: () => {
-                var bodyRest = { monto_bolsillo: target, desde_terceros: true };
-                if (compra._cuota_num != null) bodyRest.cuota_num = compra._cuota_num;
-                api('/compras/' + compra.id + '/bolsillo', { method: 'PUT', body: bodyRest })
-                  .then(r => { if (r && r.error) { toastErr(r.error); return; } setBolsilloModal(null); loadData(); toast('Apartado en bolsillo'); });
-              } }, 'Apartar restante (' + fmtCOP(target - actualMb) + ')'),
-            e('div', { className: 'form-group' },
-              e('label', { className: 'form-label' }, bState === 'bolsillo_parcial' ? 'Monto a agregar' : 'Monto apartado'),
-              e(MoneyInput, { value: bolsilloModal.monto, onChange: val => setBolsilloModal(prev => ({ ...prev, monto: val })), placeholder: 'Ej: 50.000' }),
-              (() => {
-                var val = parseFloat(bolsilloModal.monto) || 0;
-                if (!val) return null;
-                if (bState === 'bolsillo_parcial') {
-                  var totalR = actualMb + val;
-                  return totalR >= target
-                    ? e('div', { className: 'form-hint', style: { color: 'var(--success)' } }, 'Total resultante: ' + fmtCOP(totalR) + ' — Cubre el total')
-                    : e('div', { className: 'form-hint', style: { color: 'var(--warning)' } }, 'Total resultante: ' + fmtCOP(totalR) + ' · Faltaria: ' + fmtCOP(target - totalR));
-                }
-                return val < target
-                  ? e('div', { className: 'form-hint', style: { color: 'var(--warning)' } }, 'Faltaria: ' + fmtCOP(target - val))
-                  : e('div', { className: 'form-hint', style: { color: 'var(--success)' } }, 'Cubre el total — se marcara como Pagado');
-              })()
-            ),
-            e('div', { className: 'modal-actions', style: { marginTop: 16 } },
-              bState !== 'pendiente' && e('button', { type: 'button', className: 'btn btn-danger', onClick: () => {
-                var bodyQuitar = { monto_bolsillo: 0, desde_terceros: true };
-                if (compra._cuota_num != null) bodyQuitar.cuota_num = compra._cuota_num;
-                api('/compras/' + compra.id + '/bolsillo', { method: 'PUT', body: bodyQuitar })
-                  .then(r => { if (r && r.error) { toastErr(r.error); return; } setBolsilloModal(null); loadData(); toast('Bolsillo quitado'); });
-              } }, 'Quitar de bolsillo'),
-              e('button', { type: 'button', className: 'btn', onClick: () => setBolsilloModal(null) }, 'Cancelar'),
-              e('button', { type: 'button', className: 'btn btn-primary', onClick: saveBolsilloTercero }, 'Guardar')
-            )
-          )
-        )
-      );
+      const modalTitle = bState === 'pendiente' ? 'Apartar en el bolsillo' : bState === 'bolsillo' ? 'Retirar del bolsillo' : 'Gestionar bolsillo';
+      const cerrar = () => setBolsilloModal(null);
+      // Apartar todo / lo que falta: los dos dejan el bolsillo en el total de la deuda.
+      const apartarTodo = () => {
+        var bodyTodo = { monto_bolsillo: target, desde_terceros: true };
+        if (compra._cuota_num != null) bodyTodo.cuota_num = compra._cuota_num;
+        api('/compras/' + compra.id + '/bolsillo', { method: 'PUT', body: bodyTodo })
+          .then(r => { if (r && r.error) { toastErr(r.error); return; } setBolsilloModal(null); loadData(); toast('Apartado en bolsillo'); });
+      };
+      const pct = target > 0 ? Math.min(100, actualMb / target * 100) : 0;
+      const val = parseFloat(bolsilloModal.monto) || 0;
+      const resultado = !val ? null : bState === 'bolsillo_parcial'
+        ? ('Quedaría apartado ' + fmtCOP(actualMb + val) + ((actualMb + val) >= target ? ': cubre el total' : ' · faltarían ' + fmtCOP(target - actualMb - val)))
+        : (val < target ? 'Faltarían ' + fmtCOP(target - val) : 'Cubre el total: se marcará como pagada');
+      return e(Modal, { show: true, onClose: cerrar, title: modalTitle,
+        subtitulo: compra.persona_nombre ? 'Lo que ' + compra.persona_nombre + ' te ha devuelto de ' + (compra.es_diferida ? 'esta cuota' : 'esta compra') : null },
+        e('div', { className: 'av-deuda' },
+          e('div', { className: 'av-deuda-cab' },
+            e('span', null, e('span', { className: 'n' }, compra.descripcion),
+              e('span', { className: 's' }, compra.es_diferida ? 'Cuota' + (compra._cuota_num ? ' ' + compra._cuota_num : '') : 'Compra de contado')),
+            e('span', { className: 'v' }, fmtCOP(target))),
+          e('div', { className: 'dash-meter-track av-meter', role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(pct) },
+            e('div', { className: 'dash-meter-fill', style: { width: pct + '%' } })),
+          e('div', { className: 'dash-meter-lbl' }, e('span', null, 'Apartado ' + fmtCOP(actualMb)), e('span', null, actualMb >= target ? 'Cubre el total' : 'Faltan ' + fmtCOP(target - actualMb)))),
+        bState === 'pendiente' && e('button', { type: 'button', className: 'btn av-rapido', onClick: apartarTodo }, 'Apartar todo (' + fmtCOP(target) + ')'),
+        bState === 'bolsillo_parcial' && e('button', { type: 'button', className: 'btn av-rapido', onClick: apartarTodo }, 'Apartar lo que falta (' + fmtCOP(target - actualMb) + ')'),
+        bState === 'bolsillo'
+          ? e('p', { className: 'av-texto av-espacio' }, 'Escribe el nuevo monto apartado: menos del total para dejarlo parcial, 0 para quitarlo.')
+          : e('div', { className: 'av-o' }, 'o un monto parcial'),
+        e('div', { className: 'form-group' },
+          e('label', { className: 'form-label' }, bState === 'bolsillo_parcial' ? 'Monto a agregar' : 'Monto apartado'),
+          e(MoneyInput, { value: bolsilloModal.monto, onChange: val => setBolsilloModal(prev => ({ ...prev, monto: val })), placeholder: 'Ej: 50.000' }),
+          resultado && e('div', { className: 'av-resultado' }, e(Ico, { name: 'info', size: 14 }), resultado)),
+        e('div', { className: 'modal-actions' },
+          bState !== 'pendiente' && e('button', { type: 'button', className: 'btn av-quitar', onClick: () => {
+            var bodyQuitar = { monto_bolsillo: 0, desde_terceros: true };
+            if (compra._cuota_num != null) bodyQuitar.cuota_num = compra._cuota_num;
+            api('/compras/' + compra.id + '/bolsillo', { method: 'PUT', body: bodyQuitar })
+              .then(r => { if (r && r.error) { toastErr(r.error); return; } setBolsilloModal(null); loadData(); toast('Bolsillo quitado'); });
+          } }, 'Quitar del bolsillo'),
+          e('button', { type: 'button', className: 'btn', onClick: cerrar }, 'Cancelar'),
+          e('button', { type: 'button', className: 'btn btn-primary', onClick: saveBolsilloTercero }, 'Guardar')));
     })(),
 
     // Modal: gestión del Saldo a Favor de un tercero (cruce contra sus deudas o liquidación en efectivo).
@@ -443,87 +424,65 @@ function Terceros({ tarjeta }) {
       });
       const claveDestino = (sel) => sel ? (sel.compra_destino_id + (sel.cuota_num ? ':' + sel.cuota_num : '')) : '';
       const leerDestino = (k) => { const p = String(k).split(':'); return { compra_destino_id: p[0], cuota_num: p[1] ? parseInt(p[1], 10) : null }; };
-      return e('div', { className: 'modal-overlay', onClick: () => { setFavorModal(null); setAplicarSel(null); } },
-        e('div', { className: 'modal', onClick: ev => ev.stopPropagation() },
-          e('div', { className: 'modal-header' },
-            e('div', { className: 'modal-title', style: { display: 'inline-flex', alignItems: 'center', gap: 8 } },
-              e('span', { className: 'persona-dot', style: { background: favorModal.color } }), 'Saldo a favor de ' + favorModal.nombre),
-            e('button', { type: 'button', className: 'modal-close-btn', onClick: () => { setFavorModal(null); setAplicarSel(null); }, title: 'Cerrar' }, '✕')
-          ),
-          e('div', { style: { padding: '16px 20px' } },
-            e('div', { style: { fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45, marginBottom: 14 } },
-              'Créditos a favor de esta persona (ej. reversos de compras que ya te había reembolsado). Aplícalos a otras deudas suyas o liquídalos si le devolviste el dinero.'),
-            creditos.length === 0
-              ? e('div', { style: { fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: '12px 0' } }, 'Sin créditos a favor.')
-              : creditos.map(cr => {
-                  const disp = Math.round(cr.disponible);
-                  const abierto = !!(aplicarSel && aplicarSel.creditoId === cr.id);
-                  const dSel = deudas.find(x => x.key === claveDestino(aplicarSel));
-                  // El tope de cada destino ya viene calculado como espejo del backend (ver `deudas`).
-                  const maxCruce = dSel ? Math.min(disp, dSel.max) : disp;
-                  const aps = cr.aplicaciones || [];
-                  const estadoLabel = cr.estado === 'liquidado' ? 'Liquidado' : (disp > 0 ? 'Disponible' : 'Consumido');
-                  return e('div', { key: cr.id, style: { border: '1px solid var(--border)', borderRadius: 8, padding: '10px 12px', marginBottom: 10, background: 'var(--bg-input)' } },
-                    e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                      e('div', null,
-                        e('div', { style: { fontSize: 13, fontWeight: 600 } }, cr.descripcion || 'Reverso'),
-                        e('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, (cr.origen_tipo || 'reverso') + ' · ' + fmtDate(cr.fecha) + ' · crédito de ' + fmtCOP(Math.round(cr.monto)))
-                      ),
-                      e('div', { style: { textAlign: 'right' } },
-                        e('div', { style: { fontSize: 15, fontWeight: 700, color: disp > 0 ? 'var(--success)' : 'var(--text-muted)', fontFamily: 'monospace' } }, fmtCOP(disp)),
-                        e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.5 } }, estadoLabel)
-                      )
-                    ),
-                    disp > 0 && e('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
-                      e('button', { type: 'button', className: 'btn btn-sm btn-primary', onClick: () => setAplicarSel(abierto ? null : Object.assign({ creditoId: cr.id, monto: '' }, leerDestino(deudas[0] ? deudas[0].key : ''))) }, abierto ? 'Cerrar' : 'Aplicar a una deuda'),
-                      e('button', { type: 'button', className: 'btn btn-sm', onClick: () => liquidarSaldo(cr.id) }, 'Liquidar (efectivo)')
-                    ),
-                    abierto && e('div', { style: { marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--border)' } },
-                      deudas.length === 0
-                        ? e('div', { style: { fontSize: 12.5, color: 'var(--warning)' } }, 'Este tercero no tiene otras deudas de 1 cuota pendientes; puedes liquidar el crédito en efectivo.')
-                        : e('div', null,
-                            e('div', { className: 'form-group', style: { marginBottom: 8 } },
-                              e('label', { className: 'form-label' }, 'Aplicar a la deuda'),
-                              e('select', { className: 'form-select', value: claveDestino(aplicarSel), onChange: ev => setAplicarSel(prev => Object.assign({}, prev, leerDestino(ev.target.value))) },
-                                deudas.map(d => e('option', { key: d.key, value: d.key }, d.etiqueta + ' — debe ' + fmtCOP(d.max))))
-                            ),
-                            e('div', { className: 'form-group', style: { marginBottom: 6 } },
-                              e('label', { className: 'form-label' }, 'Monto a cruzar'),
-                              e(MoneyInput, { value: aplicarSel.monto, onChange: val => setAplicarSel(prev => ({ ...prev, monto: val })), placeholder: 'Ej: ' + maxCruce })
-                            ),
-                            e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 10 } }, 'Máximo aquí: ' + fmtCOP(maxCruce) + '  ',
-                              e('span', { style: { color: 'var(--accent)', cursor: 'pointer', fontWeight: 600 }, onClick: () => setAplicarSel(prev => ({ ...prev, monto: String(maxCruce) })) }, 'usar máximo')),
-                            e('button', { type: 'button', className: 'btn btn-sm btn-success', onClick: aplicarSaldo }, 'Aplicar cruce')
-                          )
-                    ),
-                    aps.length > 0 && e('div', { style: { marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--border)' } },
-                      e('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 } }, 'Movimientos aplicados'),
-                      aps.map(ap => e('div', { key: ap.id, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '4px 0' } },
-                        e('div', { style: { fontSize: 12 } },
-                          e('span', { style: { fontFamily: 'monospace', fontWeight: 600 } }, fmtCOP(Math.round(ap.monto))),
-                          e('span', { style: { color: 'var(--text-muted)' } }, ' · ' + (ap.tipo === 'liquidacion' ? 'Liquidación (efectivo)' : ('cruce a ' + (ap.compra_desc || ('compra #' + ap.compra_destino_id)) + (ap.cuota_num ? ' (cuota ' + ap.cuota_num + ')' : '')))),
-                          // De qué mes es la compra: distingue un cruce del ciclo en curso de uno viejo
-                          // (útil ahora que ambos se pueden deshacer).
-                          ap.tipo !== 'liquidacion' && ap.compra_ciclo && e('span', { style: { color: 'var(--text-muted)', opacity: 0.7 } }, ' · ' + fmtCicloLabel(ap.compra_ciclo))
-                        ),
-                        // Un cruce sobre una compra de un mes YA PAGADO no ofrece "Deshacer": ese libro
-                        // esta cerrado y no hay razon de negocio para deshacer pagos de meses anteriores
-                        // (misma regla del chip, por movimiento). Se sigue viendo, con su mes, para poder
-                        // auditarlo. Es SOLO display: el backend no lo bloquea (responde 200 y lo hace sin
-                        // reabrir el mes) — si algun dia hace falta, la via existe. v5.6.1.
-                        ap.ciclo_pagado
-                          ? e('span', {
-                              style: { fontSize: 11, color: 'var(--text-muted)', fontStyle: 'italic', whiteSpace: 'nowrap' },
-                              title: 'Este mes ya esta pagado: su libro esta cerrado y no hay nada que corregir aqui.'
-                            }, 'Mes pagado')
-                          : e('button', { type: 'button', className: 'btn btn-sm', style: { color: 'var(--danger)' }, onClick: () => deshacerAplicacion(ap.id), title: 'Deshacer este movimiento' }, 'Deshacer')
-                      ))
-                    )
-                  );
-                })
-          )
-        )
-      );
+      // v7: el modal base; cada credito es una fila y aplicarlo se despliega debajo, sin cajas de colores.
+      const cerrarFavor = () => { setFavorModal(null); setAplicarSel(null); };
+      return e(Modal, { show: true, onClose: cerrarFavor,
+        title: e('span', { className: 'av-titulo-persona' },
+          e('span', { className: 'ds-avatar av-avatar', style: { boxShadow: 'inset 0 0 0 1.5px ' + (favorModal.color || 'var(--line-strong)') } }, DS.iniciales(favorModal.nombre)),
+          'Saldo a favor de ' + favorModal.nombre),
+        subtitulo: 'Créditos por reversos de compras que ya te había pagado' },
+        e('p', { className: 'av-texto' }, 'Aplícalos a otras deudas suyas o liquídalos si le devolviste el dinero.'),
+        creditos.length === 0
+          ? e('p', { className: 'tb-vacio' }, 'Sin créditos a favor.')
+          : creditos.map(cr => {
+              const disp = Math.round(cr.disponible);
+              const abierto = !!(aplicarSel && aplicarSel.creditoId === cr.id);
+              const dSel = deudas.find(x => x.key === claveDestino(aplicarSel));
+              // El tope de cada destino ya viene calculado como espejo del backend (ver `deudas`).
+              const maxCruce = dSel ? Math.min(disp, dSel.max) : disp;
+              const aps = cr.aplicaciones || [];
+              const estadoLabel = cr.estado === 'liquidado' ? 'liquidado' : (disp > 0 ? 'disponible' : 'consumido');
+              return e('div', { key: cr.id, className: 'av-credito' },
+                e('div', { className: 'av-credito-cab' },
+                  e('span', null, e('span', { className: 'n' }, cr.descripcion || 'Reverso'),
+                    e('span', { className: 's' }, DS.capital(cr.origen_tipo || 'reverso') + ' · ' + DS.fechaCorta(cr.fecha) + ' · crédito de ' + fmtCOP(Math.round(cr.monto)))),
+                  e('span', { className: 'v' + (disp > 0 ? ' libre' : '') }, fmtCOP(disp), e('span', { className: 'e' }, estadoLabel))),
+                disp > 0 && e('div', { className: 'av-credito-acc' },
+                  e('button', { type: 'button', className: 'btn btn-sm' + (abierto ? ' av-activo' : ''), 'aria-expanded': abierto,
+                    onClick: () => setAplicarSel(abierto ? null : Object.assign({ creditoId: cr.id, monto: '' }, leerDestino(deudas[0] ? deudas[0].key : ''))) }, 'Aplicar a una deuda'),
+                  e('button', { type: 'button', className: 'btn btn-sm', onClick: () => liquidarSaldo(cr.id) }, 'Liquidar en efectivo')),
+                abierto && e('div', { className: 'av-cruce' },
+                  deudas.length === 0
+                    ? e('p', { className: 'av-texto' }, 'Esta persona no tiene otras deudas pendientes; puedes liquidar el crédito en efectivo.')
+                    : e(Fragment, null,
+                        e('div', { className: 'form-group' },
+                          e('label', { className: 'form-label' }, 'Aplicar a la deuda'),
+                          e('select', { className: 'form-select', value: claveDestino(aplicarSel), onChange: ev => setAplicarSel(prev => Object.assign({}, prev, leerDestino(ev.target.value))) },
+                            deudas.map(d => e('option', { key: d.key, value: d.key }, d.etiqueta + ' — debe ' + fmtCOP(d.max))))),
+                        e('div', { className: 'form-group' },
+                          e('label', { className: 'form-label' }, 'Monto a cruzar'),
+                          e(MoneyInput, { value: aplicarSel.monto, onChange: val => setAplicarSel(prev => ({ ...prev, monto: val })), placeholder: 'Ej: ' + maxCruce }),
+                          e('div', { className: 'av-max' }, e('span', null, 'Máximo aquí: ' + fmtCOP(maxCruce)),
+                            e('button', { type: 'button', className: 'av-link', onClick: () => setAplicarSel(prev => ({ ...prev, monto: String(maxCruce) })) }, 'Usar el máximo'))),
+                        e('div', null, e('button', { type: 'button', className: 'btn btn-sm btn-primary', onClick: aplicarSaldo }, 'Aplicar cruce')))),
+                aps.length > 0 && e('div', { className: 'av-movs' },
+                  e('div', { className: 'k' }, 'Movimientos'),
+                  aps.map(ap => e('div', { key: ap.id, className: 'av-mov' },
+                    e('span', { className: 'm' }, fmtCOP(Math.round(ap.monto))),
+                    e('span', { className: 'd' }, ap.tipo === 'liquidacion' ? 'Liquidación en efectivo' : ('cruce a ' + (ap.compra_desc || ('compra #' + ap.compra_destino_id)) + (ap.cuota_num ? ' (cuota ' + ap.cuota_num + ')' : '')),
+                      // De que mes es la compra: distingue un cruce del ciclo en curso de uno viejo
+                      // (util ahora que ambos se pueden deshacer).
+                      ap.tipo !== 'liquidacion' && ap.compra_ciclo && e('span', null, ' · ' + fmtCicloLabel(ap.compra_ciclo))),
+                    // Un cruce sobre una compra de un mes YA PAGADO no ofrece "Deshacer": ese libro
+                    // esta cerrado y no hay razon de negocio para deshacer pagos de meses anteriores
+                    // (misma regla del chip, por movimiento). Se sigue viendo, con su mes, para poder
+                    // auditarlo. Es SOLO display: el backend no lo bloquea (responde 200 y lo hace sin
+                    // reabrir el mes) — si algun dia hace falta, la via existe. v5.6.1.
+                    ap.ciclo_pagado
+                      ? e('span', { className: 'cerrado', title: 'Este mes ya está pagado: su libro está cerrado y no hay nada que corregir aquí.' }, 'Mes pagado')
+                      : e('button', { type: 'button', className: 'btn btn-sm av-deshacer', onClick: () => deshacerAplicacion(ap.id), title: 'Deshacer este movimiento' }, 'Deshacer')))));
+            }),
+        e('div', { className: 'modal-actions' }, e('button', { type: 'button', className: 'btn btn-primary', onClick: cerrarFavor }, 'Listo')));
     })()
   );
 }

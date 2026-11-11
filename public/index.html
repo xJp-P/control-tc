@@ -1488,6 +1488,122 @@ select.ia-input option { background: var(--surface); color: var(--text); }
   .ia-kvs, .ia-kvs.tres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ia-comp-fila { grid-template-columns: 134px minmax(0, 1fr) 104px; gap: 12px; }
 }
+/* ═══ AVISOS Y DIALOGOS v7 ═══ */
+/* Avisos emergentes: una pastilla en el color inverso; el icono es la unica senal de color. */
+.toast-container { left: 50%; right: auto; top: 16px; transform: translateX(-50%); width: min(420px, calc(100vw - 32px)); align-items: stretch; }
+.toast, .toast-success, .toast-error, .toast-info { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: none; padding: 10px 14px 10px 12px; border-radius: 12px; background: var(--inverse-bg); color: var(--inverse-text); font-size: 13.5px; font-weight: 500; line-height: 1.4; text-align: left; box-shadow: 0 10px 30px rgba(0, 0, 0, .35), 0 0 0 1px rgba(255, 255, 255, .04); pointer-events: auto; animation: avEntra .28s var(--ease) both; }
+[data-theme="light"] .toast { box-shadow: 0 10px 28px rgba(0, 0, 0, .18); }
+.toast.out { animation: avSale .3s var(--ease) forwards; }
+.toast-ic { width: 20px; height: 20px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+.toast-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast-x { width: 26px; height: 26px; margin: -4px -6px -4px 4px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: color-mix(in srgb, var(--inverse-text) 60%, transparent); cursor: pointer; }
+.toast-x:hover { background: color-mix(in srgb, var(--inverse-text) 10%, transparent); color: var(--inverse-text); }
+.toast-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes avEntra { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes avSale { to { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .toast, .toast.out { animation: none; } }
+
+/* Actualizacion: una franja tenue bajo el encabezado, sin verdes ni degradados. */
+.av-franja { display: flex; align-items: center; gap: 12px; flex-shrink: 0; margin: 0 44px 10px; padding: 10px 10px 10px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); font-size: 13px; color: var(--text-2); }
+.av-franja > svg { flex-shrink: 0; }
+.av-franja .t { flex: 1; min-width: 0; }
+.av-franja b { font-weight: 600; color: var(--text); }
+.av-franja .acc { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.av-mini { height: 30px; padding: 0 12px; border-radius: 9px; font-size: 12.5px; }
+.av-x { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 9px; background: transparent; color: var(--text-3); cursor: pointer; }
+.av-x:hover { background: var(--surface-3); color: var(--text); }
+.av-x:focus-visible, .av-mini:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.av-progreso { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.av-progreso .t { flex: 0 0 auto; }
+.av-progreso .barra { flex: 1; max-width: 360px; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.av-progreso .barra i { display: block; height: 100%; border-radius: 2px; background: var(--text-2); transition: width .3s var(--ease); }
+.av-progreso .pct { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+/* Textos comunes de los dialogos. */
+.av-texto { font-size: 14px; color: var(--text-2); line-height: 1.55; white-space: pre-line; }
+.av-texto b { font-weight: 500; color: var(--text); }
+.av-izq { margin-right: auto; font-size: 12.5px; color: var(--text-3); }
+.modal.v7.modal-chico { max-width: 440px; }
+.av-resumen { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); font-size: 13.5px; }
+.av-resumen .n { display: block; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+.av-resumen .s { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+.av-resumen .v { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Bancolombia: bloqueante, sin X. Un control segmentado por tarjeta. */
+.av-bloqueo { z-index: 1001; }
+.av-tarjetas { display: grid; gap: 14px; margin-top: 20px; }
+.av-tarjeta { padding: 16px; border: 1px solid var(--line); border-radius: 14px; }
+.av-tarjeta-cab { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.av-tarjeta-cab .n { font-size: 14px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av-tarjeta-cab .s { margin-left: auto; font-size: 12.5px; color: var(--text-3); white-space: nowrap; }
+.av-tarjeta-img { width: 22px; height: 15px; object-fit: cover; border-radius: 4px; flex-shrink: 0; }
+.av-tarjeta .mf-seg button { font-size: 13px; }
+.av-que { font-size: 12.5px; color: var(--text-3); margin-top: 10px; line-height: 1.45; }
+
+/* Reinicio: pantalla neutra con el motivo, la ruta y un solo boton. */
+.av-reinicio { position: fixed; inset: 0; z-index: 1005; display: flex; align-items: center; justify-content: center; padding: 32px; background: color-mix(in srgb, var(--bg-primary) 94%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.av-reinicio-caja { max-width: 460px; text-align: center; }
+.av-reinicio .circ { width: 56px; height: 56px; margin: 0 auto 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-3); color: var(--text-2); }
+.av-reinicio h2 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+.av-reinicio p { font-size: 14px; color: var(--text-2); line-height: 1.55; margin-top: 10px; }
+.av-reinicio .ruta { display: inline-block; max-width: 100%; margin-top: 14px; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.av-reinicio .btn-v7 { margin-top: 26px; height: 44px; padding: 0 26px; }
+.av-reinicio .btn-v7:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.av-reinicio .nota { font-size: 12.5px; color: var(--text-3); margin-top: 14px; }
+
+/* Bolsillo de un tercero: lo que debe, lo apartado y cuanto falta, en una sola pieza. */
+.av-deuda { padding: 16px; border: 1px solid var(--line); border-radius: 14px; }
+.av-deuda-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.av-deuda-cab .n { display: block; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.av-deuda-cab .s { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+.av-deuda-cab .v { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.av-deuda .av-meter { margin-top: 14px; background: color-mix(in srgb, var(--good) 16%, transparent); }
+.av-deuda .dash-meter-fill { background: var(--good); }
+.av-deuda .dash-meter-lbl { font-variant-numeric: tabular-nums; }
+.modal .btn.av-rapido { width: 100%; margin-top: 16px; }
+.av-o { display: flex; align-items: center; gap: 12px; margin: 18px 0; font-size: 12.5px; color: var(--text-3); }
+.av-o::before, .av-o::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.av-espacio { margin: 18px 0; font-size: 13px; }
+.av-resultado { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); margin-top: 8px; font-variant-numeric: tabular-nums; }
+.av-resultado > svg { flex-shrink: 0; color: var(--text-3); }
+.modal .btn.av-quitar { margin-right: auto; border-color: transparent; background: transparent; color: var(--crit-text); }
+.modal .btn.av-quitar:hover { background: var(--crit-soft); color: var(--crit-text); border-color: transparent; }
+
+/* Saldo a favor: cada credito es una fila; aplicarlo se despliega debajo. */
+.av-titulo-persona { display: inline-flex; align-items: center; gap: 10px; }
+.av-titulo-persona .av-avatar { width: 26px; height: 26px; font-size: 10.5px; flex-shrink: 0; }
+.av-credito { border-top: 1px solid var(--line); padding: 16px 0; }
+.av-texto + .av-credito { margin-top: 12px; }
+.av-credito-cab { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.av-credito-cab .n { display: block; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.av-credito-cab .s { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+.av-credito-cab .v { text-align: right; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.av-credito-cab .v .e { display: block; font-size: 12px; font-weight: 400; color: var(--text-3); margin-top: 2px; }
+.av-credito-cab .v.libre { color: var(--good-text); }
+.av-credito-acc { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.modal .btn.av-activo { background: var(--surface-3); color: var(--text); border-color: var(--line-strong); }
+.av-cruce { margin-top: 14px; padding: 16px 16px 2px; border-radius: 12px; background: var(--surface-2); }
+.av-cruce .form-input, .av-cruce .form-select { background-color: var(--surface); }
+.av-cruce > div:last-child { margin-bottom: 14px; }
+.av-max { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12px; color: var(--text-3); margin-top: 7px; }
+.av-link { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }
+.av-link:hover { color: var(--text); }
+.av-movs { margin-top: 14px; }
+.av-movs .k { font-size: 12px; color: var(--text-3); margin-bottom: 4px; }
+.av-mov { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 13px; color: var(--text-2); border-top: 1px solid var(--line); }
+.av-mov:first-of-type { border-top: 0; }
+.av-mov .m { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.av-mov .d { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.av-mov .d span { color: var(--text-3); }
+.av-mov .cerrado { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.modal .btn.av-deshacer { height: 28px; padding: 0 10px; border-color: transparent; color: var(--text-2); }
+.modal .btn.av-deshacer:hover { background: var(--surface-3); color: var(--text); }
+
+/* Novedades de la version: el titulo en negrita y el resto debajo. */
+.av-novedades { margin: 0; padding: 0; list-style: none; display: grid; gap: 16px; }
+.av-novedades li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; font-size: 13.5px; color: var(--text-2); line-height: 1.55; }
+.av-novedades li > svg { margin-top: 2px; color: var(--text-3); }
+.av-novedades b { display: block; font-weight: 600; color: var(--text); }
 </style>
 </head>
 <body>
