@@ -3923,7 +3923,183 @@ const F22 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22];
+// ═══ F23 — Calculadora v7 ═══
+// Recalcula sola mientras se escribe: lo que hay que vigilar es que nunca muestre cifras de datos
+// incompletos (NaN, $0 inventados), que no pinte la respuesta de una peticion ya superada, y que la
+// cifra grande sea la cuota MAS ALTA, no la primera (la primera cubre menos dias y suele ser menor).
+const F23_AVANCE = { tabla: [
+  { numCuota: 1, fechaCorte: '2020-03-30', dias: 20, saldoInicio: 1000000, cuotaCapital: 333333.333, interes: 6000.4, comision: 10000 },
+  { numCuota: 2, fechaCorte: '2020-04-30', dias: 31, saldoInicio: 666666.67, cuotaCapital: 333333.333, interes: 20000.6, comision: 0 },
+  { numCuota: 3, fechaCorte: '2020-05-30', dias: 30, saldoInicio: 333333.33, cuotaCapital: 333333.334, interes: 13333.7, comision: 0 },
+], resumen: { totalIntereses: 39334.7, cuotaCapitalFija: 333333.33 } };
+const F23_DIFERIDA = { tabla: [
+  { numCuota: 1, fechaCorte: '2020-03-15', dias: 5, saldoInicial: 1200000, cuotaCapital: 400000, interesTotal: 0 },
+  { numCuota: 2, fechaCorte: '2020-04-15', dias: 31, saldoInicial: 800000, cuotaCapital: 400000, interesTotal: 30000 },
+  { numCuota: 3, fechaCorte: '2021-05-15', dias: 30, saldoInicial: 400000, cuotaCapital: 400000, interesTotal: 15000 },
+], resumen: { totalIntereses: 45000, cuotaCapitalFija: 400000 } };
+const F23 = {
+  id: 'F23',
+  nombre: 'Calculadora v7: recalculo en vivo, sin NaN, y la cuota mas alta como cifra principal',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(crudo).join('') : (n.hijos || []).map(crudo).join(''));
+    const texto = n => crudo(n).replace(/\s+/g, ' ').trim();
+    const num = s => { const m = /\$([\d.]+)/.exec(String(s)); return m ? parseInt(m[1].replace(/\./g, ''), 10) : 0; };
+    const TX = { id: 5, nombre: 'TARJETA CALC', estado: 'activa', dia_corte: 30, banco: 'Banco X', tasa_mv_avances: 0.02, tasa_mv_diferidas: 0.018 };
+    const TNU = { id: 6, nombre: 'TARJETA NU', estado: 'activa', dia_corte: 15, banco: 'Nu Colombia', tasa_mv_avances: 0.02, tasa_mv_diferidas: 0.019 };
+    const TOFF = { id: 7, nombre: 'TARJETA INACTIVA', estado: 'inactiva', dia_corte: 10, banco: 'Banco X', tasa_mv_avances: 0.03, tasa_mv_diferidas: 0.03 };
+    const ENTRADA = { tipo: 'avance', tarjetaId: null, monto: '1000000', fecha: '2020-03-10', cuotas: '3', comision: '10000' };
+    const montar = (o, calculo, tarjetas) => {
+      const v = Object.assign({}, ENTRADA, o);
+      const sem = [v.tipo, v.tarjetaId, v.monto, v.fecha, v.cuotas, v.comision, calculo === undefined ? null : calculo];
+      const c = montarConEstado(raiz, sem);
+      return { c, arbol: c.Calculadora({ tarjetas: tarjetas || [TX, TNU, TOFF] }) };
+    };
+    // Corre el efecto con temporizadores controlados y devuelve lo que pidio y lo que guardo.
+    const correr = async (v, respuesta) => {
+      const pedidos = [], timers = [];
+      v.c.setTimeout = (fn) => { timers.push(fn); return timers.length; };
+      v.c.clearTimeout = (id) => { timers[id - 1] = null; };
+      v.c.api = (url, opts) => { pedidos.push({ url, opts }); return Promise.resolve(respuesta); };
+      const ef = v.c.__efectos[0];
+      const limpiar = ef ? ef.fn() : null;
+      return { pedidos, timers, limpiar, ef };
+    };
+    let base;
+    try { base = montar({}); }
+    catch (e) { return resultado(false, {}, ['FALLO renderizando la Calculadora: ' + e.message]); }
+    if (base.c.__hooks[0] !== 'avance' || base.c.__hooks[6] !== null) return resultado(false, {}, ['FALLO de sanidad: cambiaron las ranuras de la Calculadora (0 tipo, 6 calculo)']);
+
+    // [A] Lo que se pide al motor, y solo cuando los datos estan completos.
+    const r1 = await correr(base, F23_AVANCE);
+    const deps = r1.ef && r1.ef.deps;
+    if (!Array.isArray(deps) || deps.length !== 1 || typeof deps[0] !== 'string' || deps[0].indexOf('"monto":1000000') === -1) F('[A]: el recalculo no depende de los datos de la simulacion: ' + JSON.stringify(deps));
+    if (r1.pedidos.length) F('[A]: pidio al motor sin esperar a que se deje de escribir');
+    if (r1.timers.length !== 1) F('[A]: el recalculo no espera a que se deje de escribir');
+    else { r1.timers[0](); await vaciarCola(); }
+    const p = r1.pedidos[0];
+    const cuerpo = p && p.opts && p.opts.body;
+    cifras.pedido = cuerpo ? [cuerpo.tipo, cuerpo.plazo, cuerpo.tasa_mv, cuerpo.comision].join('|') : null;
+    if (!p || p.url !== '/calculadora' || !p.opts || p.opts.method !== 'POST') F('[A]: no pide la amortizacion al motor (' + (p && p.url) + ')');
+    else if (cuerpo.tipo !== 'avance' || cuerpo.monto !== 1000000 || cuerpo.tasa_mv !== 2 || cuerpo.plazo !== 24 || cuerpo.fecha !== '2020-03-10' || cuerpo.dia_corte !== 30 || cuerpo.comision !== 10000 || cuerpo.tarjeta_id !== 5) F('[A]: el avance se pide con datos equivocados: ' + JSON.stringify(cuerpo));
+    const guardado = base.c.__setState.filter(x => x.ranura === 6).pop();
+    if (!guardado || !guardado.valor || guardado.valor.res !== F23_AVANCE || guardado.valor.tipo !== 'avance') F('[A]: la respuesta del motor no queda guardada con su tipo');
+    const dif = montar({ tipo: 'diferida', tarjetaId: '6', comision: '5000' });
+    const r2 = await correr(dif, F23_DIFERIDA); if (r2.timers[0]) { r2.timers[0](); await vaciarCola(); }
+    const c2 = r2.pedidos[0] && r2.pedidos[0].opts.body;
+    if (!c2 || c2.plazo !== 3 || c2.tasa_mv !== 1.9 || c2.comision !== 0 || c2.tarjeta_id !== 6 || c2.dia_corte !== 15) F('[A]: la compra a cuotas se pide con datos equivocados: ' + JSON.stringify(c2));
+    // Datos que cambian antes de que venza la espera: no se pide nada.
+    const r3v = montar({});
+    const r3 = await correr(r3v, F23_AVANCE);
+    if (typeof r3.limpiar !== 'function') F('[A]: el efecto no se limpia: una respuesta vieja pisaria a la nueva');
+    else { r3.limpiar(); if (r3.timers[0]) r3.timers[0](); await vaciarCola(); if (r3.pedidos.length) F('[A]: siguio pidiendo al motor con datos que ya cambiaron'); }
+    // Datos que cambian con la peticion ya en vuelo: la respuesta se descarta.
+    const r4v = montar({});
+    const r4 = await correr(r4v, F23_AVANCE);
+    if (r4.timers[0]) r4.timers[0]();
+    if (typeof r4.limpiar === 'function') r4.limpiar();
+    await vaciarCola();
+    if (r4v.c.__setState.some(x => x.ranura === 6)) F('[A]: una respuesta de datos ya superados se guardo igual');
+
+    // [B] Datos incompletos: un mensaje, ninguna cifra inventada y ninguna peticion.
+    const casos = [
+      ['sin tarjetas', {}, null, [], 'Agrega una tarjeta'],
+      ['sin monto', { monto: '' }, null, null, 'Escribe el monto'],
+      ['monto cero', { monto: '0' }, null, null, 'Escribe el monto'],
+      ['sin fecha', { fecha: '' }, null, null, 'Elige la fecha'],
+      ['cero cuotas', { tipo: 'diferida', cuotas: '0' }, null, null, 'Las cuotas van de 1 a 120'],
+      ['121 cuotas', { tipo: 'diferida', cuotas: '121' }, null, null, 'Las cuotas van de 1 a 120'],
+      ['sin tasa', {}, null, [Object.assign({}, TX, { tasa_mv_avances: null })], 'no tiene tasa de avances'],
+    ];
+    for (const [nombre, o, calc, tarjetas, msg] of casos) {
+      const v = montar(o, calc, tarjetas);
+      const t = texto(v.arbol);
+      if (t.indexOf(msg) === -1) F('[B] ' + nombre + ': debe decir "' + msg + '"');
+      if (/NaN|undefined|Infinity/.test(t)) F('[B] ' + nombre + ': aparece NaN, undefined o Infinity');
+      if (nodosConClase(v.arbol, 'cl-alta').length || nodosConClase(v.arbol, 'cl-tabla').length) F('[B] ' + nombre + ': dibuja un resultado con datos incompletos');
+      const r = await correr(v, F23_AVANCE);
+      if (r.timers.length || r.pedidos.length) F('[B] ' + nombre + ': pide al motor con datos incompletos');
+    }
+    if (texto(montar({}, null).arbol).indexOf('Calculando') === -1) F('[B]: antes de la primera respuesta debe decir "Calculando"');
+    if (texto(montar({}, { clave: 'otra', error: 'x' }).arbol).indexOf('Calculando') === -1) F('[B]: el error de unos datos ya superados se muestra como actual');
+
+    // [C] El resultado del avance: cuota mas alta, particion exacta y capital completo.
+    const clave = guardado && guardado.valor && guardado.valor.clave;
+    const av = montar({}, { clave, tipo: 'avance', res: F23_AVANCE });
+    const alta = num(texto(nodosConClase(av.arbol, 'cl-alta')[0]));
+    const total = num(texto(nodosConClase(av.arbol, 'cl-total')[0]));
+    const intereses = num(texto(nodosConClase(av.arbol, 'cl-intereses')[0]));
+    cifras.alta = alta; cifras.total = total; cifras.intereses = intereses;
+    if (alta !== 353334) F('[C]: la cifra grande debe ser la cuota mas alta (353334, la 2) y dice ' + alta);
+    if (total !== 1049335) F('[C]: el total debe ser 1049335 y dice ' + total);
+    if (intereses !== 39335) F('[C]: los intereses deben ser 39335 y dicen ' + intereses);
+    const sub = texto(nodosConClase(av.arbol, 'cl-sub')[0]);
+    if (sub.indexOf('Es la cuota 2') === -1 || sub.indexOf('porque cubre menos días') === -1 || sub.indexOf('$349.333') === -1 || sub.indexOf('$346.668') === -1) F('[C]: el texto de la cuota mas alta no cuenta la primera y la ultima: "' + sub + '"');
+    const filas = nodosConClase(av.arbol, 'f');
+    let sumaTot = 0, sumaCap = 0;
+    filas.forEach((f, i) => {
+      const cap = num(texto(nodosConClase(f, 'cl-c-cap')[0])), int = num(texto(nodosConClase(f, 'cl-c-int')[0])), tot = num(texto(nodosConClase(nodosConClase(f, 'cl-c-tot')[0], 'm')[0]));
+      const com = i === 0 ? 10000 : 0;
+      if (cap + int + com !== tot) F('[C]: la cuota ' + (i + 1) + ' no suma: ' + cap + ' + ' + int + ' + ' + com + ' != ' + tot);
+      sumaTot += tot; sumaCap += cap;
+    });
+    if (sumaTot !== total) F('[C]: las filas suman ' + sumaTot + ' y el total dice ' + total);
+    if (sumaCap !== 1000000) F('[C]: el capital de la tabla suma ' + sumaCap + ' y debe ser exactamente 1000000');
+    if (texto(filas[0]).indexOf('Incluye comisión $10.000') === -1) F('[C]: la primera cuota no dice que incluye la comision');
+    const leyenda = nodosConClase(av.arbol, 'val').reduce((s, n) => s + num(texto(n)), 0);
+    const barra = nodosConClase(av.arbol, 'ds-seg').reduce((s, n) => s + parseInt(n.props.style.flex, 10), 0);
+    if (leyenda !== total || barra !== total) F('[C/PARTICION]: leyenda ' + leyenda + ' y barra ' + barra + ' frente al total ' + total);
+    if (texto(av.arbol).indexOf('2,0000 % MV') === -1) F('[C]: la tasa usada no se muestra');
+
+    // [D] La compra a cuotas: campos de la otra columna del motor, ano como separador y la tarjeta Nu.
+    const dv = montar({ tipo: 'diferida', tarjetaId: '6' }, { clave: 'vieja', tipo: 'diferida', res: F23_DIFERIDA });
+    if (num(texto(nodosConClase(dv.arbol, 'cl-alta')[0])) !== 430000) F('[D]: la cuota mas alta de la compra debe ser 430000');
+    if (texto(nodosConClase(dv.arbol, 'cl-sub')[0]).indexOf('porque no cobra intereses') === -1) F('[D]: una primera cuota sin intereses debe decirlo');
+    if (nodosConClase(dv.arbol, 'cl-anio').length !== 2) F('[D]: el plan de pagos debe separar los anios (2020 y 2021)');
+    if (texto(dv.arbol).indexOf('Cuota 1 sin intereses') === -1) F('[D]: una tarjeta Nu en compra a cuotas debe marcar la cuota 1 sin intereses');
+    if (texto(montar({ tipo: 'diferida' }, { clave: 'x', tipo: 'diferida', res: F23_DIFERIDA }).arbol).indexOf('Cuota 1 sin intereses') !== -1) F('[D]: marca la cuota 1 sin intereses en una tarjeta que no es Nu');
+    if (!nodosConClase(dv.arbol, 'cl-viejo').length) F('[D]: un resultado de datos ya cambiados debe verse atenuado mientras recalcula');
+    if (nodosConClase(av.arbol, 'cl-viejo').length) F('[D]: el resultado al dia no debe verse atenuado');
+
+    // [E] Interaccion: sin boton, tipo segmentado, solo tarjetas activas y montos con miles.
+    let submit = 0;
+    recorrerArbol(av.arbol, n => { if (n.type === 'form' || (n.props && n.props.type === 'submit')) submit++; });
+    if (submit || /Calcular amortización|Selecciona una tarjeta primero/.test(texto(av.arbol))) F('[E]: volvio el boton Calcular');
+    const botones = nodosConClase(av.arbol, 'cl-tipo')[0].hijos[0] || [];
+    if (botones.length !== 2) F('[E]: el tipo debe ser un control de dos opciones');
+    else { botones[1].props.onClick(); const ll = av.c.__setState.filter(x => x.ranura === 0).pop(); if (!ll || ll.valor !== 'diferida') F('[E]: "Compra a cuotas" no cambia el tipo'); }
+    let opciones = [];
+    recorrerArbol(av.arbol, n => { if (n.type === 'option') opciones.push(texto(n)); });
+    if (opciones.indexOf('TARJETA INACTIVA') !== -1 || opciones.length !== 2) F('[E]: el selector debe ofrecer solo las tarjetas activas: ' + opciones.join(', '));
+    let monto = null;
+    recorrerArbol(av.arbol, n => { if (!monto && n.type === 'input' && n.props.id === 'cl-monto') monto = n; });
+    if (!monto || monto.props.value !== '1.000.000') F('[E]: el monto se muestra sin separador de miles');
+    else { monto.props.onChange({ target: { value: '1.500.000abc' } }); const ll = av.c.__setState.filter(x => x.ranura === 2).pop(); if (!ll || ll.valor !== '1500000') F('[E]: el monto no se limpia al escribir (' + (ll && ll.valor) + ')'); }
+
+    // [F] Limpieza, CSS y encabezado.
+    let ruido = 0, conX = 0;
+    recorrerArbol(av.arbol, n => { const cl = n.props && n.props.className, st = n.props && n.props.style; if ((typeof cl === 'string' && /text-mono|card-danger|card-purple|card-warning|card-accent/.test(cl)) || (st && st.fontFamily)) ruido++; if (typeof cl === 'string' && /(^| )x-/.test(cl)) conX++; });
+    if (ruido) F('[F]: volvieron la monoespaciada o las tarjetas de colores (' + ruido + ')');
+    if (conX) F('[F]: ' + conX + ' celdas usan clases x-*, que se ocultan en ancho reducido');
+    const css = leer(INDEX(raiz));
+    if (css.indexOf('.cl-tipo button.activa') === -1 || css.indexOf('.cl-viejo { opacity') === -1) F('[F]: se perdio el CSS del selector o del recalculo');
+    if (leer(path.join(raiz, 'public', 'js', 'app.js')).indexOf("view === 'calculadora' ? 'Calculadora'") !== -1) F('[F]: el encabezado repite el titulo que ya lleva la pantalla');
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'la cifra grande vuelve a ser la primera cuota, que cubre menos dias y promete pagar menos de lo real',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'calculadora.js');
+    const src = leer(p);
+    const aguja = 'const alta = filas.reduce((a, f) => (f.total > a.total ? f : a), filas[0]);';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro la cuota mas alta en calculadora.js');
+    fs.writeFileSync(p, src.replace(aguja, 'const alta = filas[0];'), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;

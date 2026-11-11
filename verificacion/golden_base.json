@@ -2,7 +2,7 @@
   "generado": "2026-08-01",
   "nota": "Hash por respuesta de los GET inocuos, con el reloj congelado y ciclos explicitos. Si el refactor solo mueve codigo, ninguno puede cambiar. NO regenerar sin una razon aprobada.",
   "total": 76,
-  "datos": "6ecee53dfd8fc0c8b31ba598e8b3509191f6224213279d277ce33144f2751fbd",
+  "datos": "5575981fd1cf99f9bb6a485f78fbed328897b0f1af4e3986c55296044c8da0f2",
   "claves": {
     "4|2026-06|/api/config": "ce642033d94efe20b9abf9424dbafe2c00a8fa13f8f3a6525e441f31eed69cc6",
     "4|2026-06|/api/tarjetas": "67fbd9167158a706c06d3e030f8e27632cb04e31fb55904264b802c777a08468",
@@ -22,7 +22,7 @@
     "4|2026-06|/api/dashboard": "dcd187a3b88a7f98515ec6eb80f637d5e5197ccb68e50e9a0a793dd6ebe274c5",
     "4|2026-06|/api/proyecciones?tarjeta_id=4&meses=6": "73503913367eac35dd315f36cab441513600d2af69c7332010b62660627deabc",
     "4|2026-06|/api/abono-capital/preview?tarjeta_id=4&monto=100000&fecha=2026-08-01": "a824ab91837aa06e9776c114e077e795d00dfae2bc501b23f02b401fcc429889",
-    "4|2026-06|/api/log?limit=5": "be03468a4c2874b1bd5bf43864aec8f0a5ddb5d5d27a1bafbf521f6bb12ef7e3",
+    "4|2026-06|/api/log?limit=5": "2c901e9391e6c53651ac8e1f18e627d4739bd0077d4bacb8849d0b14ba36814a",
     "4|2026-07|/api/config": "ce642033d94efe20b9abf9424dbafe2c00a8fa13f8f3a6525e441f31eed69cc6",
     "4|2026-07|/api/tarjetas": "67fbd9167158a706c06d3e030f8e27632cb04e31fb55904264b802c777a08468",
     "4|2026-07|/api/tarjetas/pendientes-config": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -41,7 +41,7 @@
     "4|2026-07|/api/dashboard": "dcd187a3b88a7f98515ec6eb80f637d5e5197ccb68e50e9a0a793dd6ebe274c5",
     "4|2026-07|/api/proyecciones?tarjeta_id=4&meses=6": "73503913367eac35dd315f36cab441513600d2af69c7332010b62660627deabc",
     "4|2026-07|/api/abono-capital/preview?tarjeta_id=4&monto=100000&fecha=2026-08-01": "a824ab91837aa06e9776c114e077e795d00dfae2bc501b23f02b401fcc429889",
-    "4|2026-07|/api/log?limit=5": "be03468a4c2874b1bd5bf43864aec8f0a5ddb5d5d27a1bafbf521f6bb12ef7e3",
+    "4|2026-07|/api/log?limit=5": "2c901e9391e6c53651ac8e1f18e627d4739bd0077d4bacb8849d0b14ba36814a",
     "5|2026-06|/api/config": "ce642033d94efe20b9abf9424dbafe2c00a8fa13f8f3a6525e441f31eed69cc6",
     "5|2026-06|/api/tarjetas": "67fbd9167158a706c06d3e030f8e27632cb04e31fb55904264b802c777a08468",
     "5|2026-06|/api/tarjetas/pendientes-config": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -60,7 +60,7 @@
     "5|2026-06|/api/dashboard": "dcd187a3b88a7f98515ec6eb80f637d5e5197ccb68e50e9a0a793dd6ebe274c5",
     "5|2026-06|/api/proyecciones?tarjeta_id=5&meses=6": "1424b620112213172708b27d789031bffea20e06490eaab9fd0828613ca70c00",
     "5|2026-06|/api/abono-capital/preview?tarjeta_id=5&monto=100000&fecha=2026-08-01": "3b2829a3c475ea555b957f92fd74ec8d1d62ba8560e4d4ebe18dc36338772d45",
-    "5|2026-06|/api/log?limit=5": "be03468a4c2874b1bd5bf43864aec8f0a5ddb5d5d27a1bafbf521f6bb12ef7e3",
+    "5|2026-06|/api/log?limit=5": "2c901e9391e6c53651ac8e1f18e627d4739bd0077d4bacb8849d0b14ba36814a",
     "5|2026-07|/api/config": "ce642033d94efe20b9abf9424dbafe2c00a8fa13f8f3a6525e441f31eed69cc6",
     "5|2026-07|/api/tarjetas": "67fbd9167158a706c06d3e030f8e27632cb04e31fb55904264b802c777a08468",
     "5|2026-07|/api/tarjetas/pendientes-config": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -79,6 +79,6 @@
     "5|2026-07|/api/dashboard": "dcd187a3b88a7f98515ec6eb80f637d5e5197ccb68e50e9a0a793dd6ebe274c5",
     "5|2026-07|/api/proyecciones?tarjeta_id=5&meses=6": "1424b620112213172708b27d789031bffea20e06490eaab9fd0828613ca70c00",
     "5|2026-07|/api/abono-capital/preview?tarjeta_id=5&monto=100000&fecha=2026-08-01": "3b2829a3c475ea555b957f92fd74ec8d1d62ba8560e4d4ebe18dc36338772d45",
-    "5|2026-07|/api/log?limit=5": "be03468a4c2874b1bd5bf43864aec8f0a5ddb5d5d27a1bafbf521f6bb12ef7e3"
+    "5|2026-07|/api/log?limit=5": "2c901e9391e6c53651ac8e1f18e627d4739bd0077d4bacb8849d0b14ba36814a"
   }
 }
