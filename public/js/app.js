@@ -292,8 +292,7 @@ function App() {
   const headerTitle = view === 'dashboard' ? 'Dashboard' :
                       view === 'ia' ? 'IA Asistente' :
                       view === 'config' ? 'Configuracion' :
-                      view === 'historial' ? 'Historial' :
-                      view === 'calculadora' ? 'Calculadora' : '';
+                      view === 'historial' ? 'Historial' : '';
   const hoyHeader = new Date(todayISO() + 'T00:00:00');
   const fechaHeader = (s => s.charAt(0).toUpperCase() + s.slice(1))(hoyHeader.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))
     + (view === 'dashboard' ? ' · ciclo de ' + hoyHeader.toLocaleDateString('es-CO', { month: 'long' }) : '');

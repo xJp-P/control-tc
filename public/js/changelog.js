@@ -13,6 +13,9 @@
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
   '7.0.0': [
+    'LA CALCULADORA, RENOVADA. Tres bloques: los datos, el resultado y el plan de pagos. Ya no hay botón "Calcular": el resultado se actualiza mientras escribes.',
+    'La cifra principal es la cuota más alta. La primera suele ser menor porque cubre menos días, y mostrarla hacía creer que pagarías menos. Debajo ves el total, los intereses y de qué se compone lo que pagas.',
+    'Si falta un dato, la pantalla te dice cuál en lugar de mostrar cifras a medias.',
     'NUEVO: MIS COMPRAS. Debajo del Dashboard hay una vista con lo tuyo de todas las tarjetas, sin terceros ni avances. Lo primero que ves es cuánto gastaste este mes: tus compras del ciclo más la cuota de lo que diferiste en él.',
     'Aparte aparecen las cuotas de meses anteriores y el total, que es el impacto real en tu flujo de caja. Cada tarjeta muestra los mismos subtotales y su fecha de corte; al abrirla ves el detalle, y cada compra diferida indica su cuota, por ejemplo "Cuota 2/12".',
     'El panel "Compras del ciclo" del Dashboard ahora lleva a Mis compras y aclara que su cifra incluye terceros.',

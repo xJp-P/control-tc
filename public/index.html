@@ -934,6 +934,69 @@ tr.f:hover .tb-chev, .tb-chev.abierta { color: var(--text); }
   .mc-panel { padding: 8px 16px 12px; }
   .mc-libro .l-val { width: 120px; } .mc-libro .l-fecha { width: 66px; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   CALCULADORA v7: tres bloques separados por aire (datos, resultado y plan de pagos). Reutiliza
+   .dash-hero, .res-fechas y las tablas .tb-*. Las columnas usan cl-*: las x-* se ocultan en ancho reducido.
+   ═══════════════════════════════════════════════════════════════════ */
+.cl-tipo { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); }
+.cl-tipo button { min-width: 150px; height: 34px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: transparent; font: inherit; font-size: 13.5px; font-weight: 500; color: var(--text-3); cursor: pointer; user-select: none; }
+.cl-tipo button:hover { color: var(--text); }
+.cl-tipo button.activa { background: var(--surface-3); color: var(--text); }
+.cl-tipo button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cl-hint { font-size: 13px; color: var(--text-3); margin-top: 12px; }
+
+/* Los datos: etiquetas pequenas, campos con un borde tenue y nada mas. */
+.cl-datos { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, .7fr) minmax(0, 1fr); gap: 22px 24px; margin-top: 30px; }
+.cl-campo > label, .cl-campo > .k { display: block; font-size: 12.5px; color: var(--text-3); margin-bottom: 8px; }
+.cl-opc { color: var(--text-3); }
+.cl-control { position: relative; }
+.cl-input { width: 100%; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--text); font: inherit; font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; appearance: none; -webkit-appearance: none; -moz-appearance: textfield; transition: border-color .15s var(--ease); }
+.cl-input::-webkit-outer-spin-button, .cl-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.cl-input:hover { border-color: var(--line-strong); }
+.cl-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+.cl-input:disabled { color: var(--text-3); cursor: default; }
+.cl-input::placeholder { color: var(--text-3); opacity: .7; }
+.cl-input::-webkit-calendar-picker-indicator { opacity: .55; cursor: pointer; }
+select.cl-input { padding-right: 40px; cursor: pointer; }
+select.cl-input option { background: var(--surface); color: var(--text); }
+.cl-control > .cl-flecha { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.cl-pref .cl-input { padding-left: 30px; }
+.cl-pref > .pre { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: 15px; color: var(--text-3); pointer-events: none; }
+/* Un dato que no se elige (las 24 cuotas del avance) se lee, no se edita: sin borde. */
+.cl-fijo { height: 44px; display: flex; align-items: center; font-size: 15px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.cl-nota { display: block; font-size: 12px; color: var(--text-3); margin-top: 7px; line-height: 1.4; }
+.cl-vivo { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-3); margin-top: 22px; }
+.cl-vivo i { width: 6px; height: 6px; border-radius: 50%; background: var(--good); }
+
+/* El resultado */
+.cl-resultado { margin-top: 56px; }
+.cl-res { transition: opacity .18s var(--ease); }
+.cl-viejo { opacity: .55; }
+.cl-vacio { max-width: 620px; }
+.cl-hero .dash-hero-figure { font-size: clamp(40px, 2.4vw + 18px, 58px); }
+.cl-sub { font-size: 13px; color: var(--text-3); margin-top: 10px; line-height: 1.5; }
+.cl-hero .dash-hero-meta { margin: 22px 0 30px; gap: 10px 40px; }
+.cl-hero > .ds-segbar { margin-top: auto; }
+.cl-pct { font-size: 12.5px; font-weight: 400; color: var(--text-3); margin-left: 6px; }
+
+/* El plan de pagos: la misma tabla de la app, con el anio como separador. */
+.cl-tabla .c-n { width: 70px; } .cl-tabla .c-corte { width: auto; } .cl-tabla .c-saldo { width: 160px; } .cl-tabla .c-cap { width: 140px; } .cl-tabla .c-int { width: 130px; } .cl-tabla .c-tot { width: 150px; }
+.tb-t tr.cl-anio td { padding: 24px 12px 8px; font-size: 13px; font-weight: 600; color: var(--text); border-bottom: 1px solid var(--line); }
+.tb-t tr.cl-anio:first-child td { padding-top: 14px; }
+.cl-num { font-size: 13px; color: var(--text-3); line-height: 21px; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1240px) {
+  .cl-datos { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .cl-datos .cl-tarjeta { grid-column: 1 / -1; max-width: 460px; }
+  .cl-tabla .c-saldo { width: 140px; } .cl-tabla .c-cap, .cl-tabla .c-int { width: 120px; } .cl-tabla .c-tot { width: 130px; }
+}
+@media (max-width: 1060px) {
+  .cl-datos { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cl-tabla col.c-saldo { width: 0; }
+  .cl-tabla .cl-saldo { padding-left: 0 !important; padding-right: 0 !important; font-size: 0; }
+  .cl-tabla .cl-saldo > * { display: none !important; }
+}
 </style>
 </head>
 <body>
