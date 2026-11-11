@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control TC · Pantalla de arranque v7</title>
+<!--
+  PROTOTIPO ESTATICO de la pantalla de arranque (la ventana sin marco de 440 x 290 que abre desktop/main.js
+  antes de conectar la base de datos), linea v7. No toca la app. Datos FICTICIOS. Funciona SIN JavaScript.
+  La barra flotante de abajo existe solo en el prototipo: estado, tema y tamano (real o ampliado).
+
+  Lo que cambia frente a la pantalla actual:
+    - Fondo True Black / Blanco Perla en vez del azul grisaceo; la marca "TC" de la barra lateral en grande.
+    - Spinner azul y cuenta atras monoespaciada "60s" -> una barra fina y una frase: "Si no responde en 42 s,
+      podras seguir sin conexion".
+    - Descarga e instalacion: la misma barra con su porcentaje, sin letra monoespaciada.
+    - Sin conexion y error al actualizar: icono neutro (no el "!" amarillo), titulo que dice que paso y dos
+      salidas; el boton principal es el seguro (Continuar sin conexion; Cerrar y reintentar si fallo la
+      actualizacion). Se conservan las IDs vOffline, btnContinue, btnQuit, vUpdateError y sus botones.
+    - Error grave (nuevo): hoy, si la base de datos no abre o el puerto esta ocupado, el arranque se queda
+      en "Iniciando" para siempre. Propuesta: decirlo, con el detalle tecnico plegado y "Copiar el detalle".
+    - Carga exitosa: "Abriendo tus datos" mientras se conecta la base, y la ventana se cierra sola.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --font: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif; --ease: cubic-bezier(.2, .7, .2, 1);
+  --escritorio: #141414; --win: #000000; --surface-2: #111111; --surface-3: #191919; --line: rgba(255,255,255,0.08); --line-strong: rgba(255,255,255,0.16);
+  --text: #f5f5f4; --text-2: #a3a3a0; --text-3: #858580; --inverse-bg: #f5f5f4; --inverse-text: #0a0a0a; --accent: #5b9bf0; --track: rgba(255,255,255,0.08);
+  --crit: #d03b3b;
+}
+:root:has(#tema-claro:checked) {
+  --escritorio: #d9d9d4; --win: #f6f6f3; --surface-2: #fbfbf9; --surface-3: #ecece8; --line: rgba(10,10,10,0.07); --line-strong: rgba(10,10,10,0.16);
+  --text: #0a0a0a; --text-2: #4b4b47; --text-3: #6b6b66; --inverse-bg: #0a0a0a; --inverse-text: #fafafa; --accent: #2a6fd1; --track: rgba(10,10,10,0.07);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+body { min-height: 100vh; font-family: var(--font); background: var(--escritorio); color: var(--text); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 40px 20px 120px; transition: background .2s var(--ease); }
+.sp-rotulo { font-size: 12.5px; color: color-mix(in srgb, var(--text-3) 85%, transparent); }
+
+/* La ventana: 440 x 290, sin marco, como la abre desktop/main.js. */
+.sp-ventana { position: relative; width: 440px; height: 290px; flex-shrink: 0; background: var(--win); border: 1px solid var(--line-strong); box-shadow: 0 24px 60px rgba(0,0,0,.45); overflow: hidden; transform-origin: center; transition: transform .2s var(--ease); -webkit-user-select: none; user-select: none; }
+:root:has(#tema-claro:checked) .sp-ventana { border-color: var(--line); box-shadow: 0 24px 60px rgba(0,0,0,.16); }
+:root:has(#zoom-2:checked) .sp-ventana { transform: scale(1.6); margin: 90px 0; }
+.sp-vista { position: absolute; inset: 0; display: none; flex-direction: column; }
+:root:has(#e-buscar:checked) .sp-v-buscar, :root:has(#e-descargar:checked) .sp-v-descargar, :root:has(#e-instalar:checked) .sp-v-instalar, :root:has(#e-iniciar:checked) .sp-v-iniciar, :root:has(#e-offline:checked) .sp-v-offline, :root:has(#e-falla:checked) .sp-v-falla, :root:has(#e-grave:checked) .sp-v-grave { display: flex; }
+
+/* Mientras carga: la marca, el nombre, una linea de estado y una barra fina. */
+.sp-centro { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 32px 0; text-align: center; }
+.sp-marca { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; background: var(--inverse-bg); color: var(--inverse-text); font-weight: 700; font-size: 16px; letter-spacing: -0.02em; }
+.sp-nombre { margin-top: 14px; font-size: 17px; font-weight: 600; letter-spacing: -0.015em; }
+.sp-estado { margin-top: 6px; font-size: 13px; color: var(--text-2); }
+.sp-barra { position: relative; width: 200px; height: 3px; margin-top: 18px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.sp-barra i { position: absolute; top: 0; bottom: 0; left: 0; display: block; border-radius: 2px; background: var(--text-2); transition: width .2s var(--ease); }
+.sp-barra.indet i { width: 35%; left: -35%; animation: sp-barra 1.5s var(--ease) infinite; }
+@keyframes sp-barra { to { left: 100%; } }
+.sp-progreso { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
+.sp-progreso .sp-barra { margin-top: 0; }
+.sp-progreso .pct { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; min-width: 38px; text-align: right; }
+.sp-espera { margin-top: 12px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.sp-pie { padding: 0 0 14px; text-align: center; font-size: 11.5px; color: var(--text-3); }
+@media (prefers-reduced-motion: reduce) { .sp-barra.indet i { animation: none; left: 0; width: 40%; } }
+
+/* Cuando algo falla: icono neutro, titulo, explicacion y dos salidas; la principal es la segura. */
+.sp-problema { flex: 1; display: flex; flex-direction: column; padding: 26px 28px 20px; }
+.sp-ic { width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--surface-3); color: var(--text-2); }
+.sp-v-grave .sp-ic { color: var(--crit); }
+.sp-titulo { margin-top: 14px; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; }
+.sp-texto { margin-top: 6px; font-size: 12.5px; color: var(--text-2); line-height: 1.5; }
+.sp-detalle { margin-top: 8px; font-size: 12px; color: var(--text-3); }
+.sp-detalle > summary { display: inline-flex; align-items: center; gap: 4px; list-style: none; cursor: pointer; }
+.sp-detalle > summary::-webkit-details-marker { display: none; }
+.sp-detalle > summary:hover { color: var(--text-2); }
+.sp-detalle[open] > summary .ico { transform: rotate(90deg); }
+.sp-detalle-c { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.sp-botones { margin-top: auto; display: flex; justify-content: flex-end; gap: 8px; }
+.sp-btn { height: 34px; padding: 0 14px; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.sp-btn.prim { border: 0; background: var(--inverse-bg); color: var(--inverse-text); font-weight: 600; }
+.sp-btn.prim:hover { opacity: .88; }
+.sp-btn.sec { border: 1px solid var(--line); background: transparent; color: var(--text-2); }
+.sp-btn.sec:hover { background: var(--surface-2); color: var(--text); border-color: var(--line-strong); }
+.sp-btn:focus-visible, .sp-detalle > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* La barra del prototipo: no existe en la app. */
+.sp-proto { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 10; width: max-content; max-width: calc(100vw - 32px); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 14px; padding: 9px 12px; border-radius: 18px; background: var(--win); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px rgba(0,0,0,.3); font-size: 12.5px; color: var(--text-3); }
+.sp-proto .g { display: inline-flex; align-items: center; gap: 8px; }
+.sp-proto .k { font-size: 11.5px; }
+.sp-proto .grupo { display: inline-flex; padding: 2px; gap: 2px; border-radius: 999px; background: var(--surface-2); }
+.sp-proto label { height: 28px; padding: 0 11px; display: inline-flex; align-items: center; border-radius: 999px; color: var(--text-3); font-weight: 500; cursor: pointer; white-space: nowrap; }
+.sp-proto label:hover { color: var(--text); }
+:root:has(#e-buscar:checked) label[for="e-buscar"],
+:root:has(#e-descargar:checked) label[for="e-descargar"],
+:root:has(#e-instalar:checked) label[for="e-instalar"],
+:root:has(#e-iniciar:checked) label[for="e-iniciar"],
+:root:has(#e-offline:checked) label[for="e-offline"],
+:root:has(#e-falla:checked) label[for="e-falla"],
+:root:has(#e-grave:checked) label[for="e-grave"],
+:root:has(#tema-claro:checked) label[for="tema-claro"],
+:root:has(#tema-oscuro:checked) label[for="tema-oscuro"],
+:root:has(#zoom-1:checked) label[for="zoom-1"],
+:root:has(#zoom-2:checked) label[for="zoom-2"] { background: var(--surface-3); color: var(--text); }
+</style>
+</head>
+<body>
+<input class="sr-only" type="radio" name="tema" id="tema-claro" aria-label="Tema claro">
+<input class="sr-only" type="radio" name="tema" id="tema-oscuro" checked aria-label="Tema oscuro">
+<input class="sr-only" type="radio" name="zoom" id="zoom-1" checked aria-label="Tamaño real">
+<input class="sr-only" type="radio" name="zoom" id="zoom-2" aria-label="Ampliado">
+<input class="sr-only" type="radio" name="estado" id="e-buscar" checked aria-label="Buscando actualizaciones">
+<input class="sr-only" type="radio" name="estado" id="e-descargar" aria-label="Descargando">
+<input class="sr-only" type="radio" name="estado" id="e-instalar" aria-label="Instalando">
+<input class="sr-only" type="radio" name="estado" id="e-iniciar" aria-label="Carga exitosa">
+<input class="sr-only" type="radio" name="estado" id="e-offline" aria-label="Sin conexión">
+<input class="sr-only" type="radio" name="estado" id="e-falla" aria-label="Error al actualizar">
+<input class="sr-only" type="radio" name="estado" id="e-grave" aria-label="Error grave">
+<p class="sp-rotulo">Ventana de arranque · 440 × 290 px</p>
+<div class="sp-ventana" aria-label="Pantalla de arranque">
+  <div class="sp-vista sp-v-buscar"><div class="sp-centro" role="status"><div class="sp-marca" aria-hidden="true">TC</div><div class="sp-nombre">Control TC</div><div class="sp-estado">Buscando actualizaciones</div><div class="sp-barra indet" aria-hidden="true"><i></i></div><div class="sp-espera">Si no responde en 42 s, podrás seguir sin conexión.</div></div><div class="sp-pie">Versión 7.0.0</div></div>
+  <div class="sp-vista sp-v-descargar"><div class="sp-centro" role="status"><div class="sp-marca" aria-hidden="true">TC</div><div class="sp-nombre">Control TC</div><div class="sp-estado">Descargando la versión 7.1.0</div><div class="sp-progreso"><div class="sp-barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="42"><i style="width: 42%"></i></div><span class="pct">42 %</span></div></div><div class="sp-pie">Versión 7.0.0</div></div>
+  <div class="sp-vista sp-v-instalar"><div class="sp-centro" role="status"><div class="sp-marca" aria-hidden="true">TC</div><div class="sp-nombre">Control TC</div><div class="sp-estado">Instalando la versión 7.1.0</div><div class="sp-progreso"><div class="sp-barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i style="width: 100%"></i></div><span class="pct">100 %</span></div><div class="sp-espera">La app se reinicia sola al terminar.</div></div><div class="sp-pie">Versión 7.0.0</div></div>
+  <div class="sp-vista sp-v-iniciar"><div class="sp-centro" role="status"><div class="sp-marca" aria-hidden="true">TC</div><div class="sp-nombre">Control TC</div><div class="sp-estado">Abriendo tus datos</div><div class="sp-barra indet" aria-hidden="true"><i></i></div><div class="sp-espera">Todo en orden: la app aparece en un momento.</div></div><div class="sp-pie">Versión 7.0.0</div></div>
+  <div class="sp-vista sp-v-offline"><div class="sp-problema" id="vOffline" role="alertdialog" aria-labelledby="t-vOffline">
+  <div class="sp-ic"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l22 22 M16.72 11.06A10.94 10.94 0 0119 12.55 M5 12.55a10.94 10.94 0 015.17-2.39 M10.71 5.05A16 16 0 0122.58 9 M1.42 9a15.91 15.91 0 014.7-2.88 M8.53 16.11a6 6 0 016.95 0 M12 20h.01"/></svg></div>
+  <div class="sp-titulo" id="t-vOffline">No se pudo comprobar si hay una versión nueva</div>
+  <p class="sp-texto">No hay conexión o el servidor no respondió en 60 segundos. Puedes seguir con la versión instalada.</p>
+  
+  <div class="sp-botones"><button class="sp-btn sec" type="button" id="btnQuit">Cerrar</button><button class="sp-btn prim" type="button" id="btnContinue">Continuar</button></div>
+</div></div>
+  <div class="sp-vista sp-v-falla"><div class="sp-problema" id="vUpdateError" role="alertdialog" aria-labelledby="t-vUpdateError">
+  <div class="sp-ic"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4 M7 10l5 5 5-5 M12 15V3"/></svg></div>
+  <div class="sp-titulo" id="t-vUpdateError">No se pudo instalar la versión 7.1.0</div>
+  <p class="sp-texto">Lo más seguro es cerrar y volver a intentarlo. También puedes seguir con la versión actual.</p>
+  
+  <div class="sp-botones"><button class="sp-btn sec" type="button" id="btnContinueUpdate">Seguir con la actual</button><button class="sp-btn prim" type="button" id="btnQuitUpdate">Cerrar y reintentar</button></div>
+</div></div>
+  <div class="sp-vista sp-v-grave"><div class="sp-problema" id="vFatal" role="alertdialog" aria-labelledby="t-vFatal">
+  <div class="sp-ic"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4 M12 17h.01 M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg></div>
+  <div class="sp-titulo" id="t-vFatal">La app no pudo iniciar</div>
+  <p class="sp-texto">No se pudo abrir la base de datos. Puede estar en una unidad desconectada o en uso por otro programa. Tus datos no se tocaron.</p>
+  <details class="sp-detalle"><summary><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>Detalle técnico</summary><div class="sp-detalle-c">SQLITE_CANTOPEN · D:\Respaldos\ControlTC\data.db</div></details>
+  <div class="sp-botones"><button class="sp-btn sec" type="button">Copiar el detalle</button><button class="sp-btn prim" type="button">Cerrar</button></div>
+</div></div>
+</div>
+<div class="sp-proto" role="group" aria-label="Controles del prototipo">
+  <span class="g"><span class="k">Cargando</span><span class="grupo"><label for="e-buscar">Buscando actualizaciones</label><label for="e-descargar">Descargando</label><label for="e-instalar">Instalando</label><label for="e-iniciar">Carga exitosa</label></span></span>
+  <span class="g"><span class="k">Problemas</span><span class="grupo"><label for="e-offline">Sin conexión</label><label for="e-falla">Error al actualizar</label><label for="e-grave">Error grave</label></span></span>
+  <span class="g"><span class="grupo"><label for="tema-claro">Claro</label><label for="tema-oscuro">Oscuro</label></span><span class="grupo"><label for="zoom-1">Tamaño real</label><label for="zoom-2">Ampliado</label></span></span>
+</div>
+</body>
+</html>
