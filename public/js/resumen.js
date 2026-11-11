@@ -1496,18 +1496,15 @@ function CardResumen({ tarjeta, onDataChange }) {
 
     // ──── MODALS ────
     // Registrar Movimiento modal (unified)
-    e(Modal, { show: showMovModal, onClose: () => setShowMovModal(false), title: 'Registrar Movimiento', large: true },
-      e('div', { style: { marginBottom: 16 } },
-        e('div', { style: { display: 'flex', gap: 8 } },
-          e('button', { type: 'button', className: 'btn' + (movType === 'compra' ? ' btn-primary' : ''), onClick: () => setMovType('compra') }, e(Ico, { name: 'cart', size: 14 }), ' Compra'),
-          e('button', { type: 'button', className: 'btn' + (movType === 'avance' ? ' btn-primary' : ''), onClick: () => setMovType('avance') }, e(Ico, { name: 'dollar', size: 14 }), ' Avance')
-        )
-      ),
+    e(Modal, { show: showMovModal, onClose: () => setShowMovModal(false), title: 'Registrar movimiento', subtitulo: tarjeta.nombre + ' · ciclo de ' + DS.mesLargo(ciclo) },
+      e('div', { className: 'mf-seg mf-movimiento', role: 'group', 'aria-label': 'Qué registras' },
+        [['compra', 'Compra'], ['avance', 'Avance de dinero']].map(([t, n]) =>
+          e('button', { key: t, type: 'button', className: movType === t ? 'activa' : '', 'aria-pressed': movType === t, onClick: () => setMovType(t) }, n))),
       movType === 'compra' && e(CompraForm, { personas, ciclo, tarjeta, onSave: saveCompra, onCancel: () => setShowMovModal(false) }),
       movType === 'avance' && e(AvanceForm, { tarjeta, onSave: saveAvance, onCancel: () => setShowMovModal(false) })
     ),
     // Edit compra modal
-    e(Modal, { show: showCompraModal, onClose: () => setShowCompraModal(false), title: editCompra && editCompra._isGrupo ? 'Editar Compra Dividida' : 'Editar Compra' },
+    e(Modal, { show: showCompraModal, onClose: () => setShowCompraModal(false), title: editCompra && editCompra._isGrupo ? 'Editar compra dividida' : 'Editar compra', subtitulo: tarjeta.nombre + ' · ciclo de ' + DS.mesLargo(ciclo) },
       e(CompraForm, { item: editCompra, personas, ciclo, tarjeta, onSave: saveCompra, onCancel: () => setShowCompraModal(false) })
     ),
     // Edit avance modal

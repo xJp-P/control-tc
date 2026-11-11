@@ -997,6 +997,144 @@ select.cl-input option { background: var(--surface); color: var(--text); }
   .cl-tabla .cl-saldo { padding-left: 0 !important; padding-right: 0 !important; font-size: 0; }
   .cl-tabla .cl-saldo > * { display: none !important; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   MODAL BASE Y FORMULARIOS v7. Restila las clases que ya usan los 20 modales (.modal, .form-*, .btn)
+   para que todos cambien a la vez, y agrega las piezas nuevas del formulario de compra (mf-*).
+   ═══════════════════════════════════════════════════════════════════ */
+/* El velo oscurece y desenfoca toda la pantalla, barra lateral incluida. */
+.modal-overlay { z-index: 1000; padding: 32px; background: rgba(0, 0, 0, .62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+[data-theme="light"] .modal-overlay { background: rgba(28, 28, 30, .28); }
+/* Una sola superficie, borde tenue y la sombra justa para separarla del velo. */
+.modal { position: relative; width: 100%; max-width: 560px; max-height: calc(100vh - 64px); padding: 26px 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 30px 80px rgba(0, 0, 0, .55); color: var(--text); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+[data-theme="light"] .modal { border-color: transparent; box-shadow: 0 24px 64px rgba(0, 0, 0, .16), 0 0 0 1px rgba(0, 0, 0, .04); }
+.modal-lg { max-width: 860px; }
+.modal-handle { display: none; }
+.modal-title { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; margin-bottom: 20px; }
+.modal-close-btn { top: 18px; right: 18px; width: 32px; height: 32px; border-radius: 999px; color: var(--text-3); font-size: 15px; }
+.modal-close-btn:hover { background: var(--surface-3); color: var(--text); }
+.modal-close-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.modal-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
+/* El modal del componente Modal: cabecera, cuerpo que se desplaza y pie fijo con las acciones. */
+.modal.v7 { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.modal-cab { display: flex; align-items: flex-start; gap: 16px; padding: 24px 22px 0 28px; flex-shrink: 0; }
+.modal-cab-txt { flex: 1; min-width: 0; }
+.modal.v7 .modal-title { margin: 0; }
+.modal-sub { font-size: 13px; color: var(--text-3); margin-top: 3px; }
+.modal.v7 .modal-close-btn { position: static; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+.modal-cuerpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 22px 28px 26px; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.modal-cuerpo:has(.modal-actions) { padding-bottom: 0; }
+.modal.v7 .modal-actions { position: sticky; bottom: 0; z-index: 3; margin: 26px -28px 0; padding: 16px 22px 18px 28px; background: var(--surface); }
+
+/* Botones dentro de un modal: el principal es el inverso de la app; el secundario, sin relleno; borrar, en rojo suave. */
+.modal .btn { height: 38px; padding: 0 16px; border-radius: 11px; border: 1px solid var(--line); background: transparent; color: var(--text-2); font-size: 13.5px; font-weight: 500; }
+.modal .btn:hover { background: var(--surface-2); color: var(--text); border-color: var(--line-strong); }
+.modal .btn-primary { border-color: transparent; background: var(--inverse-bg); color: var(--inverse-text); font-weight: 600; }
+.modal .btn-primary:hover { background: var(--inverse-bg); color: var(--inverse-text); border-color: transparent; opacity: .88; }
+.modal .btn-danger { border-color: transparent; background: var(--crit-soft); color: var(--crit-text); }
+.modal .btn-danger:hover { background: color-mix(in srgb, var(--crit) 22%, transparent); color: var(--crit-text); border-color: transparent; }
+.modal .btn-success { border-color: transparent; background: var(--good-soft); color: var(--good-text); }
+.modal .btn-sm { height: 32px; padding: 0 12px; border-radius: 9px; font-size: 12.5px; }
+.modal .btn:disabled { opacity: .45; cursor: not-allowed; }
+.modal .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Campos: etiqueta pequena arriba, borde tenue y anillo de foco. Son los de la Calculadora. */
+.modal .form-group { margin-bottom: 20px; }
+.modal .form-row { gap: 0 16px; }
+.modal .form-label { font-size: 12.5px; font-weight: 400; color: var(--text-3); margin-bottom: 8px; letter-spacing: 0; text-transform: none; }
+.modal .form-input, .modal .form-select { height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background-color: transparent; color: var(--text); font: inherit; font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
+.modal textarea.form-input { height: auto; min-height: 88px; padding: 11px 14px; line-height: 1.45; }
+.modal .form-input::placeholder { color: var(--text-3); opacity: .7; font-weight: 400; }
+.modal .form-input:hover, .modal .form-select:hover { border-color: var(--line-strong); }
+.modal .form-input:focus, .modal .form-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+.modal .form-input:disabled, .modal .form-select:disabled { background: var(--surface-2); border-color: transparent; color: var(--text-3); opacity: 1; cursor: not-allowed; }
+.modal .form-select { appearance: none; -webkit-appearance: none; padding-right: 40px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238a8a8e' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
+.modal .form-select option { background: var(--surface); color: var(--text); }
+.modal .form-input::-webkit-calendar-picker-indicator { opacity: .55; cursor: pointer; }
+.modal input[type="number"].form-input { -moz-appearance: textfield; }
+.modal input[type="number"].form-input::-webkit-outer-spin-button, .modal input[type="number"].form-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+/* Las pistas: texto neutro. Las que avisaban en amarillo llevan ahora un icono; los errores, rojo suave. */
+.modal .form-hint { font-size: 12px; color: var(--text-3); margin-top: 7px; line-height: 1.45; }
+.modal .form-hint[style*="--warning"], .modal [style*="#fb923c"] { color: var(--text-2) !important; background: none !important; border: 0 !important; padding: 0 !important; }
+.modal .form-hint[style*="--warning"]::before { content: ''; display: inline-block; width: 13px; height: 13px; margin-right: 6px; vertical-align: -2px; background: var(--warn); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 9v4 M12 17h.01 M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.modal .form-hint[style*="--danger"], .modal [style*="color: var(--danger)"] { color: var(--crit-text) !important; }
+.modal .form-hint[style*="#4FC3F7"], .modal .form-hint[style*="--accent"], .modal .form-hint[style*="--success"], .modal [style*="color: rgb(79, 195, 247)"] { color: var(--text-3) !important; }
+/* Una casilla de si o no dentro de un modal es un interruptor. */
+.modal input[type="checkbox"] { appearance: none; -webkit-appearance: none; position: relative; width: 36px; height: 21px; flex-shrink: 0; margin: 0 10px 0 0 !important; border-radius: 999px; background: var(--surface-3); border: 1px solid var(--line-strong); vertical-align: middle; cursor: pointer; transition: background .15s var(--ease); }
+.modal input[type="checkbox"]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: var(--text-3); transition: transform .15s var(--ease), background .15s var(--ease); }
+.modal input[type="checkbox"]:checked { background: var(--inverse-bg); border-color: var(--inverse-bg); }
+.modal input[type="checkbox"]:checked::after { transform: translateX(15px); background: var(--inverse-text); }
+.modal input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.modal input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
+.modal .autocomplete-dropdown { background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .3); padding: 4px; }
+.modal .autocomplete-option { border: 0; border-radius: 8px; padding: 9px 12px; color: var(--text); font-size: 13.5px; }
+.modal .autocomplete-option:hover { background: var(--surface-3); color: var(--text); }
+
+/* El campo de dinero de toda la app: la moneda a la izquierda. */
+.mf-dinero { position: relative; display: block; }
+.mf-dinero > .pre { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: 15px; color: var(--text-3); pointer-events: none; z-index: 1; }
+.mf-dinero > input { padding-left: 32px !important; }
+.mf-dinero.usd > input { padding-left: 50px !important; }
+.mf-sufijo { position: relative; }
+.mf-sufijo > input { padding-right: 76px !important; }
+.mf-sufijo > .suf { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 13.5px; color: var(--text-3); pointer-events: none; }
+.mf-opc { color: var(--text-3); opacity: .75; }
+.mf-nota { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--text-3); margin-top: 7px; line-height: 1.45; }
+.mf-nota.aviso { color: var(--text-2); }
+.mf-nota > svg { flex-shrink: 0; margin-top: 1px; }
+.mf-aviso { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; margin: -6px 0 20px; border-radius: 12px; background: var(--surface-2); font-size: 13px; color: var(--text-2); line-height: 1.45; }
+.mf-aviso > svg { flex-shrink: 0; margin-top: 1px; }
+/* Control segmentado a todo el ancho: el mismo de la Calculadora. */
+.mf-seg { display: flex; padding: 3px; gap: 2px; border-radius: 12px; border: 1px solid var(--line); }
+.mf-seg button { flex: 1 1 0; min-width: 0; height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 13.5px; font-weight: 500; color: var(--text-3); cursor: pointer; white-space: nowrap; }
+.mf-seg button:hover:not(:disabled) { color: var(--text); }
+.mf-seg button.activa { background: var(--surface-3); color: var(--text); }
+.mf-seg button:disabled { opacity: .45; cursor: not-allowed; }
+.mf-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mf-movimiento { margin-bottom: 24px; }
+.mf-sub { margin-top: 14px; }
+/* Compra dividida: una fila por persona y la linea que dice cuanto falta por repartir. */
+.mf-partes { display: grid; gap: 10px; }
+.mf-parte { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 36px; gap: 10px; align-items: center; }
+.mf-quitar { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: transparent; color: var(--text-3); cursor: pointer; }
+.mf-quitar:hover { background: var(--surface-3); color: var(--crit-text); }
+.mf-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 2px; }
+.mf-link { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--text-2); cursor: pointer; }
+.mf-link:hover { color: var(--text); }
+.mf-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.mf-link.mf-restante { color: var(--text); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.mf-reparto { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.mf-reparto.falta { color: var(--text-2); }
+.mf-reparto.mal { color: var(--crit-text); }
+/* Opciones de si o no: titulo y explicacion a la izquierda, el interruptor a la derecha. */
+.mf-opciones { margin: 6px 0 20px; }
+.mf-opciones.mf-dentro { margin: 14px 0 0; }
+.mf-opcion { display: flex; align-items: center; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.mf-opciones > .mf-opcion:last-child, .mf-opciones > .mf-dentro:last-child { border-bottom: 1px solid var(--line); }
+.mf-opcion.off { cursor: not-allowed; }
+.mf-opcion-txt { flex: 1; min-width: 0; }
+.mf-opcion .t { display: block; font-size: 14px; font-weight: 500; color: var(--text); }
+.mf-opcion .s { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 2px; line-height: 1.4; }
+.modal .mf-opcion input[type="checkbox"] { margin: 0 !important; }
+.mf-opciones > .form-group.mf-dentro { margin: 0; padding: 4px 0 16px; }
+/* Mas opciones: plegado, para que lo comun quede arriba y lo raro no estorbe. */
+.mf-mas { margin-bottom: 4px; }
+.mf-mas > summary { display: inline-flex; align-items: center; gap: 6px; list-style: none; font-size: 13px; font-weight: 500; color: var(--text-2); cursor: pointer; user-select: none; }
+.mf-mas > summary::-webkit-details-marker { display: none; }
+.mf-mas > summary:hover { color: var(--text); }
+.mf-mas > summary svg { transition: transform .15s var(--ease); }
+.mf-mas[open] > summary svg { transform: rotate(90deg); }
+.mf-mas[open] > summary { margin-bottom: 18px; }
+
+/* Restos de los formularios de tarjeta y pago: selectores MV/EA como control segmentado, sin azul. */
+.modal .tasa-toggle { border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; overflow: visible; height: 44px; align-items: stretch; }
+.modal .tasa-toggle-btn { border-radius: 7px; color: var(--text-3); font-weight: 500; padding: 0 10px; }
+.modal .tasa-toggle-btn.active { background: var(--surface-3); color: var(--text); }
+.modal .tasa-toggle-btn:hover:not(.active) { background: transparent; color: var(--text); }
+.modal .mf-consultar, .modal .rate-fetch-btn { height: 44px; flex-shrink: 0; }
+.modal .rate-fetch-btn { padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--text-2); font-size: 13.5px; font-weight: 500; }
+.modal .rate-fetch-btn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); border-color: var(--line-strong); }
+.modal .summary-row [style*="rgb(79, 195, 247)"], .modal .summary-row [style*="#4FC3F7"] { color: var(--text) !important; }
 </style>
 </head>
 <body>

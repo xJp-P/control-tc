@@ -274,15 +274,16 @@ function TarjetaForm({ item, onSave, onCancel }) {
       e('label', { className: 'form-label' }, 'URL para consultar tasas (opcional)'),
       e('div', { style: { display: 'flex', gap: 8 } },
         e('input', { type: 'url', className: 'form-input', value: urlTasas, onChange: ev => setUrlTasas(ev.target.value), placeholder: 'https://www.bancolombia.com/personas/tarjetas-de-credito/...' }),
-        e('button', { type: 'button', className: 'rate-fetch-btn' + (fetchingRates ? ' loading' : ''), onClick: fetchRates, disabled: fetchingRates },
-          fetchingRates ? '\u{23F3} Consultando...' : 'Consultar Tasas'
+        e('button', { type: 'button', className: 'btn mf-consultar', onClick: fetchRates, disabled: fetchingRates },
+          fetchingRates ? 'Consultando…' : 'Consultar tasas'
         )
       ),
       e('div', { className: 'form-hint' }, 'Si configuras la URL, podras actualizar las tasas automaticamente desde la web del banco')
     ),
 
-    e('div', { style: { background: 'var(--bg-main)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 14px', marginBottom: 16, fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 } },
-      '\u{26A0}\u{FE0F} Siempre verifica las tasas de manera manual en la pagina web o app movil de tu banco. Este programa consulta fuentes publicas pero no garantiza exactitud al 100%.'
+    e('div', { className: 'mf-aviso' },
+      e(Ico, { name: 'alert', size: 15, color: 'var(--warn)' }),
+      e('span', null, 'Verifica siempre las tasas en la página o la app de tu banco. La consulta automática usa fuentes públicas y no garantiza exactitud.')
     ),
 
     e('div', { className: 'form-row' },

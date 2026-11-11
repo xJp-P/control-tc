@@ -2,7 +2,7 @@
 
 // Parse formatted string back to raw number string
 // MoneyInput component - shows formatted number with thousand separators, supports decimals
-function MoneyInput({ value, onChange, className, required, placeholder, disabled, style }) {
+function MoneyInput({ value, onChange, className, required, placeholder, disabled, style, prefijo }) {
   const [display, setDisplay] = useState(fmtNumInput(value));
   const ref = useRef(null);
   useEffect(() => {
@@ -31,7 +31,10 @@ function MoneyInput({ value, onChange, className, required, placeholder, disable
     const raw = decPart !== null ? (intPart || '0') + '.' + decPart : intPart;
     onChange(raw || '');
   }
-  return e('input', { ref, type: 'text', inputMode: 'decimal', className: className || 'form-input', value: display, onChange: handleChange, required, placeholder, disabled, style });
+  // v7: la moneda va dentro del campo, a la izquierda. prefijo '' la quita.
+  return e('span', { className: 'mf-dinero' },
+    prefijo !== '' && e('span', { className: 'pre', 'aria-hidden': 'true' }, prefijo == null ? '$' : prefijo),
+    e('input', { ref, type: 'text', inputMode: 'decimal', className: className || 'form-input', value: display, onChange: handleChange, required, placeholder, disabled, style }));
 }
 
 // Piezas del sistema v7 que comparten las pantallas ya rediseñadas (Dashboard y Resumen). Son funciones
@@ -83,14 +86,18 @@ function CicloPicker({ value, onChange, max }) {
 // ═══════════════════════════════════════════════════════════════════
 // MODAL COMPONENT
 // ═══════════════════════════════════════════════════════════════════
-function Modal({ show, onClose, title, large, children }) {
+// Modal base v7: velo con desenfoque, cabecera (titulo, contexto y cerrar), cuerpo que se desplaza y
+// pie fijo: las .modal-actions de cada formulario quedan pegadas abajo mientras el cuerpo se mueve.
+function Modal({ show, onClose, title, subtitulo, large, children }) {
   if (!show) return null;
   return e('div', { className: 'modal-overlay' },
-    e('div', { className: 'modal' + (large ? ' modal-lg' : '') },
-      e('div', { className: 'modal-handle' }),
-      e('button', { type: 'button', className: 'modal-close-btn', onClick: onClose, title: 'Cerrar' }, '\u2715'),
-      e('div', { className: 'modal-title' }, title),
-      children
+    e('div', { className: 'modal v7' + (large ? ' modal-lg' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof title === 'string' ? title : undefined },
+      e('div', { className: 'modal-cab' },
+        e('div', { className: 'modal-cab-txt' },
+          e('div', { className: 'modal-title' }, title),
+          subtitulo && e('div', { className: 'modal-sub' }, subtitulo)),
+        e('button', { type: 'button', className: 'modal-close-btn', onClick: onClose, title: 'Cerrar', 'aria-label': 'Cerrar' }, e(Ico, { name: 'x', size: 17 }))),
+      e('div', { className: 'modal-cuerpo' }, children)
     )
   );
 }

@@ -447,8 +447,8 @@ function Pagos({ tarjeta, onDataChange }) {
             e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Pago Minimo' + (esUsd ? ' USD' : '')), e('span', { className: 'summary-value' + (esUsd ? '' : ''), style: esUsd ? { color: '#4FC3F7' } : {} }, fmtMon(pagoMinimoActual))),
             e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Pago Total' + (esUsd ? ' USD' : '')), e('span', { className: 'summary-value', style: esUsd ? { color: '#4FC3F7' } : {} }, fmtMon(pagoTotalActual))),
             !esUsd && pagoExtracto.intereses_intl > 0 && e('div', { className: 'summary-row' },
-              e('span', { className: 'summary-label', style: { color: '#14b8a6' } }, 'Intereses Internacionales (incluidos)'),
-              e('span', { className: 'summary-value', style: { color: '#14b8a6', fontWeight: 600 } }, fmtCOP(pagoExtracto.intereses_intl))
+              e('span', { className: 'summary-label' }, 'Intereses internacionales (incluidos)'),
+              e('span', { className: 'summary-value' }, fmtCOP(pagoExtracto.intereses_intl))
             ),
             e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Fecha Limite'), e('span', { className: 'summary-value' }, fmtDate(pagoExtracto.fecha_pago), pagoExtracto.es_fecha_pago_manual && e('span', { style: { fontSize: 9, marginLeft: 6, color: 'var(--accent)', fontWeight: 700, letterSpacing: 0.3 } }, '(MANUAL)'))),
             yaPagado > 0 && e('div', { style: { marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' } },
