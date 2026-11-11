@@ -29,7 +29,7 @@ function Historial({ tarjetas }) {
   useEffect(() => { cargar(0); }, []);
 
   async function limpiar() {
-    const ok = await confirmDialog('¿Borrar todo el historial? No se puede deshacer.', { confirmText: 'Borrar historial' });
+    const ok = await confirmDialog('Se borran todos los registros de actividad; tus compras y pagos no cambian. No se puede deshacer.', { title: '¿Borrar todo el historial?', confirmText: 'Borrar historial' });
     if (!ok) return;
     api('/log', { method: 'DELETE' }).then(() => { setLogs([]); setTotal(0); toast('Historial borrado'); });
   }

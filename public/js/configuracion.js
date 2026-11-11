@@ -72,7 +72,7 @@ function BancosUrlsConfig() {
     try {
       const r = await api('/config/sync-bank-url', { method: 'POST', body: { banco: b.nombre, url: defaultUrl } });
       if (r && r.tarjetasActualizadas > 0) {
-        toast('URL restaurada y propagada a ' + r.tarjetasActualizadas + ' tarjeta(s)');
+        toast('Dirección oficial restaurada en ' + r.tarjetasActualizadas + (r.tarjetasActualizadas === 1 ? ' tarjeta' : ' tarjetas'));
       } else {
         toast('URL del preset restaurada');
       }
@@ -98,13 +98,13 @@ function BancosUrlsConfig() {
     // automático de scraping nunca pierda el fallback.
     if (b.builtin) {
       const ok = await confirmDialog(
-        '"' + b.nombre + '" es un banco predefinido y no puede eliminarse.\n\n¿Quieres restaurar su URL al valor por defecto?',
-        { confirmText: 'Restaurar URL' }
+        '«' + b.nombre + '» viene con la app y no se puede quitar de la lista. ¿Quieres volver a su dirección oficial?',
+        { title: 'Este banco no se puede quitar', confirmText: 'Usar la dirección oficial', cancelText: 'Dejarlo así', danger: false }
       );
       if (ok) resetToDefault(i);
       return;
     }
-    if (!await confirmDialog('Eliminar "' + b.nombre + '" de la lista de bancos?', { confirmText: 'Eliminar' })) return;
+    if (!await confirmDialog('«' + b.nombre + '» deja de aparecer en la lista de bancos.', { title: '¿Quitar este banco?', confirmText: 'Quitar banco' })) return;
     const next = urls.filter((_, j) => j !== i);
     setUrls(next);
     const pi = BANCOS_PRESETS.findIndex(p => p.nombre === b.nombre);
@@ -191,7 +191,7 @@ function Configuracion({ iaConfig, onIaConfigChange }) {
   }
   async function clearIaKey() {
     if (!window.electronAPI || !window.electronAPI.iaClearKey) return;
-    if (!await confirmDialog('Borrar la API key guardada?', { confirmText: 'Borrar' })) return;
+    if (!await confirmDialog('El Asistente de IA no podrá analizar hasta que guardes otra. El modo demo sigue disponible.', { title: '¿Borrar la clave de API?', confirmText: 'Borrar clave' })) return;
     const r = await window.electronAPI.iaClearKey();
     if (r && r.ok) { if (onIaConfigChange) onIaConfigChange(); toast('API key borrada'); }
     else { toastErr('Error: ' + ((r && r.error) || 'desconocido')); }
@@ -256,7 +256,8 @@ function Configuracion({ iaConfig, onIaConfigChange }) {
     api(url, { method, body: data }).then(() => { setShowPersonaModal(false); load(); toast('Persona guardada'); });
   }
   async function removePersona(id) {
-    if (!await confirmDialog('Eliminar esta persona?', { confirmText: 'Eliminar' })) return;
+    const per = personas.find(x => x.id === id);
+    if (!await confirmDialog('Se quita de tu lista de personas.', { title: per ? '¿Eliminar a ' + per.nombre + '?' : '¿Eliminar esta persona?', confirmText: 'Eliminar' })) return;
     api('/personas/' + id, { method: 'DELETE' }).then(() => { load(); toast('Persona eliminada'); });
   }
 
@@ -270,8 +271,8 @@ function Configuracion({ iaConfig, onIaConfigChange }) {
   async function doRestore() {
     if (!window.electronAPI) return;
     const ok = await confirmDialog(
-      'Restaurar un backup reemplazará tu base de datos actual. La app se reiniciará al finalizar para aplicar los cambios.\n\n¿Quieres continuar?',
-      { confirmText: 'Restaurar' }
+      'La copia que elijas reemplaza tu base de datos actual. Al terminar, la app se reinicia para cargarla.',
+      { title: '¿Restaurar una copia de seguridad?', confirmText: 'Elegir copia' }
     );
     if (!ok) return;
     const r = await window.electronAPI.restoreDb();
@@ -279,7 +280,7 @@ function Configuracion({ iaConfig, onIaConfigChange }) {
       // Forzar la pantalla de reinicio (igual que moveDb) en lugar de depender de
       // que el usuario reinicie manualmente. El backend sigue con la DB anterior
       // en memoria hasta que el proceso se reinicia con createApp() de nuevo.
-      if (r.needsRestart && window.__setNeedsRestart) window.__setNeedsRestart(true);
+      if (r.needsRestart && window.__setNeedsRestart) window.__setNeedsRestart({ motivo: 'restaurar' });
       else toast(r.msg);
     } else if (!r.cancelled) {
       toastErr('Error: ' + r.error);
@@ -297,7 +298,7 @@ function Configuracion({ iaConfig, onIaConfigChange }) {
     if (!window.electronAPI) return;
     const r = await window.electronAPI.moveDb();
     if (r.ok) {
-      if (window.__setNeedsRestart) window.__setNeedsRestart(true);
+      if (window.__setNeedsRestart) window.__setNeedsRestart({ motivo: 'mover', ruta: r.newPath });
     } else if (!r.cancelled) {
       toastErr(r.error);
     }
@@ -305,10 +306,10 @@ function Configuracion({ iaConfig, onIaConfigChange }) {
 
   async function restoreDbLocation() {
     if (!window.electronAPI) return;
-    if (!await confirmDialog('Restaurar la base de datos a su ubicacion original?', { confirmText: 'Restaurar' })) return;
+    if (!await confirmDialog('La base de datos vuelve a la carpeta de la app. Al terminar, la app se reinicia.', { title: '¿Volver a la ubicación original?', confirmText: 'Volver a la original', danger: false })) return;
     const r = await window.electronAPI.restoreDbLocation();
     if (r.ok) {
-      if (window.__setNeedsRestart) window.__setNeedsRestart(true);
+      if (window.__setNeedsRestart) window.__setNeedsRestart({ motivo: 'original', ruta: r.newPath });
     } else if (!r.cancelled) {
       toastErr(r.error);
     }

@@ -229,23 +229,23 @@ function CardResumen({ tarjeta, onDataChange }) {
     const av = resp && resp.aviso_cifra_oficial;
     if (!av) return;
     const ok = await confirmDialog(
-      'El pago minimo de ' + fmtCicloLabel(av.ciclo) + ' (' + fmtCOP(av.pago_minimo_oficial) + ') viene del extracto del banco, '
-      + 'asi que no incluye este cambio.\n\nPuedes dejarlo como esta (si el extracto sigue siendo la cifra correcta) '
-      + 'o volver al calculo de la app, que si tiene en cuenta lo que acabas de registrar.',
-      { title: 'Este mes tiene el pago minimo del extracto', confirmText: 'Usar el calculo de la app',
-        cancelText: 'Dejarlo como esta', danger: false }
+      'El pago mínimo de ' + fmtCicloLabel(av.ciclo) + ' (' + fmtCOP(av.pago_minimo_oficial) + ') viene del extracto del banco, '
+      + 'así que no incluye este cambio.\n\nPuedes dejarlo así (si el extracto sigue siendo la cifra correcta) '
+      + 'o volver al cálculo de la app, que sí tiene en cuenta lo que acabas de registrar.',
+      { title: 'Este mes usa el pago mínimo del extracto', confirmText: 'Usar el cálculo de la app',
+        cancelText: 'Dejarlo así', danger: false }
     );
     if (!ok) return;
     const r = await api('/extractos/pago-oficial', { method: 'POST', body: { tarjeta_id: av.tarjeta_id, ciclo: av.ciclo, pago_minimo: null } });
     if (r && r.error) { toastErr(r.error); return; }
     refreshAll();
-    toast('El pago minimo de ' + fmtCicloLabel(av.ciclo) + ' vuelve a calcularse con tus movimientos');
+    toast('El pago mínimo de ' + fmtCicloLabel(av.ciclo) + ' vuelve a calcularse con tus movimientos');
   }
   async function handleMergePersonal(grupoId) {
     // Primera confirmación (no destructiva).
     if (!await confirmDialog(
-      'Esta compra dividida se fusionará en una sola compra 100% personal. El dinero que tengas apartado (bolsillo) de cada parte se conserva sumado. ¿Continuar?',
-      { confirmText: 'Convertir a personal' }
+      'Las partes se juntan en una sola compra 100 % tuya. El dinero apartado (bolsillo) de cada parte se conserva sumado.',
+      { title: '¿Convertir en compra personal?', confirmText: 'Convertir a personal', danger: false }
     )) return;
     // Intento sin force.
     let resp = await api('/compras/grupo/' + grupoId + '/merge-personal', { method: 'POST', body: { force: false } });
@@ -256,7 +256,7 @@ function CardResumen({ tarjeta, onDataChange }) {
         'ATENCIÓN: hay dinero que tus terceros ya te reembolsaron registrado en esta compra:\n\n' + lista +
         '\n\nTotal: ' + fmtCOP(resp.total) +
         '\n\nSi continúas, estos abonos se ELIMINARÁN y la compra quedará 100% personal. Esta acción no se puede deshacer.',
-        { title: 'Confirmar conversión destructiva', confirmText: 'Eliminar abonos y convertir' }
+        { title: '¿Eliminar los abonos y convertir?', confirmText: 'Eliminar abonos y convertir' }
       );
       if (!ok) return;
       resp = await api('/compras/grupo/' + grupoId + '/merge-personal', { method: 'POST', body: { force: true } });
@@ -344,7 +344,8 @@ function CardResumen({ tarjeta, onDataChange }) {
     setShowCompraModal(true);
   }
   async function removeGrupo(partes) {
-    if (!await confirmDialog('Eliminar toda la compra dividida (' + partes.length + ' parte' + (partes.length > 1 ? 's' : '') + ')?', { confirmText: 'Eliminar' })) return;
+    if (!await confirmDialog('Se eliminan sus ' + partes.length + (partes.length === 1 ? ' parte' : ' partes') + ' y deja de sumar en el extracto. No se puede deshacer.',
+      { title: '¿Eliminar la compra dividida?', confirmText: 'Eliminar compra', resumen: partes.length ? { nombre: partes[0].descripcion, detalle: DS.fechaCorta(partes[0].fecha) + ' · ' + partes.length + (partes.length === 1 ? ' parte' : ' partes'), valor: fmtCOP(partes.reduce((t, x) => t + (Number(x.valor_cop) || 0), 0)) } : null })) return;
     await Promise.all(partes.map(p => api('/compras/' + p.id, { method: 'DELETE' })));
     refreshAll();
     toast('Compra eliminada');
@@ -354,7 +355,7 @@ function CardResumen({ tarjeta, onDataChange }) {
     // Su edición es EXCLUSIVA de la pestaña Terceros para no corromper esa contabilidad desde las
     // vistas generales (Resumen / Tarjeta).
     if (compra && compra.persona_id) {
-      infoDialog('El monto apartado en una compra de un tercero representa lo que te ha reembolsado. Gestiónalo desde la pestaña Terceros.', 'Gestionar abono desde la pestaña Terceros');
+      infoDialog('En una compra de otra persona, lo apartado es lo que te ha devuelto. Gestiónalo desde la pestaña Terceros.', 'Este abono se gestiona en Terceros');
       return;
     }
     const mb = compra.monto_bolsillo || 0;
@@ -389,7 +390,7 @@ function CardResumen({ tarjeta, onDataChange }) {
   function openBolsilloDiferidaModal(d) {
     // Defensa: una diferida de tercero gestiona su bolsillo (reembolso) en la pestaña Terceros.
     if (d && (d.es_de_tercero || d.persona_id)) {
-      infoDialog('El monto apartado en una compra de un tercero representa lo que te ha reembolsado. Gestiónalo desde la pestaña Terceros.', 'Gestionar abono desde la pestaña Terceros');
+      infoDialog('En una compra de otra persona, lo apartado es lo que te ha devuelto. Gestiónalo desde la pestaña Terceros.', 'Este abono se gestiona en Terceros');
       return;
     }
     const mb = d.monto_bolsillo || 0;
@@ -446,7 +447,9 @@ function CardResumen({ tarjeta, onDataChange }) {
       });
   }
   async function removeCompra(id) {
-    if (!await confirmDialog('Eliminar esta compra?', { confirmText: 'Eliminar' })) return;
+    const c = compras.find(x => x.id === id);
+    if (!await confirmDialog('Se quita de su ciclo y deja de sumar en el extracto. No se puede deshacer.',
+      { title: '¿Eliminar esta compra?', confirmText: 'Eliminar compra', resumen: c ? { nombre: c.descripcion, detalle: DS.fechaCorta(c.fecha) + (c.persona_nombre ? ' · ' + c.persona_nombre : ''), valor: fmtCOP(c.valor_cop) } : null })) return;
     api('/compras/' + id, { method: 'DELETE' }).then(() => { refreshAll(); toast('Compra eliminada'); });
   }
   // Reverso manual: el banco devolvió la compra. La neutraliza como deuda (no se borra su valor
@@ -454,9 +457,10 @@ function CardResumen({ tarjeta, onDataChange }) {
   // (visible en la pestaña Terceros). Confirmación con modal propio, nunca window.confirm.
   async function reverseCompra(c) {
     const reembolso = c.persona_id ? (c.monto_bolsillo || 0) : 0;
-    let msg = 'Reversar «' + c.descripcion + '»?\n\nDejará de contar como deuda y saldrá del cupo (su valor histórico se conserva).';
-    if (reembolso > 0) msg += '\n\n' + (c.persona_nombre || 'El tercero') + ' ya te reembolsó ' + fmtCOP(reembolso) + ' → se creará un saldo a favor a su nombre.';
-    if (!await confirmDialog(msg, { confirmText: 'Reversar compra' })) return;
+    let msg = 'El banco la devolvió: deja de contar como deuda y sale del cupo. Su valor histórico se conserva.';
+    if (reembolso > 0) msg += '\n\n' + (c.persona_nombre || 'El tercero') + ' ya te devolvió ' + fmtCOP(reembolso) + ': se crea un saldo a favor a su nombre.';
+    if (!await confirmDialog(msg, { title: '¿Reversar esta compra?', confirmText: 'Reversar compra', danger: false,
+      resumen: { nombre: c.descripcion, detalle: DS.fechaCorta(c.fecha), valor: fmtCOP(c.valor_cop) } })) return;
     api('/compras/' + c.id + '/reversar', { method: 'POST' }).then((r) => {
       if (r && r.error) { toastErr(r.error); return; }
       refreshAll();
@@ -503,7 +507,7 @@ function CardResumen({ tarjeta, onDataChange }) {
     api(url, { method, body: data }).then(() => { setShowAvanceModal(false); setShowMovModal(false); refreshAll(); if (selectedAvance) loadAvanceDetail(selectedAvance); toast('Avance guardado'); });
   }
   async function removeAvance(id) {
-    if (!await confirmDialog('Eliminar este avance y todos sus abonos?', { confirmText: 'Eliminar' })) return;
+    if (!await confirmDialog('Se eliminan también todos sus abonos. No se puede deshacer.', { title: '¿Eliminar este avance?', confirmText: 'Eliminar avance' })) return;
     api('/avances/' + id, { method: 'DELETE' }).then(() => { refreshAll(); setSelectedAvance(null); setAvanceDetail(null); toast('Avance eliminado'); });
   }
   function saveDiferida(data) {
@@ -513,7 +517,7 @@ function CardResumen({ tarjeta, onDataChange }) {
     api(url, { method, body: data }).then(() => { setShowDiferidaModal(false); setShowMovModal(false); refreshAll(); if (selectedDiferida) loadDiferidaDetail(selectedDiferida); toast('Diferida guardada'); });
   }
   async function removeDiferida(id) {
-    if (!await confirmDialog('Eliminar esta diferida?', { confirmText: 'Eliminar' })) return;
+    if (!await confirmDialog('Se elimina con todo su plan de cuotas. No se puede deshacer.', { title: '¿Eliminar esta compra a cuotas?', confirmText: 'Eliminar' })) return;
     api('/diferidas/' + id, { method: 'DELETE' }).then(() => { refreshAll(); setSelectedDiferida(null); setDiferidaDetail(null); toast('Diferida eliminada'); });
   }
   // Elegibilidad de "Reprogramar saldo". UN SOLO punto para la FILA y para el DETALLE: si cada
@@ -563,7 +567,7 @@ function CardResumen({ tarjeta, onDataChange }) {
       setShowPlanModal(false); setPlanDiferida(null);
       setSelectedDiferida(null); setDiferidaDetail(null);
       refreshAll();
-      toast('Plan de cuotas actualizado a ' + r.num_cuotas + ' cuota(s).');
+      toast('Plan de cuotas actualizado a ' + r.num_cuotas + (Number(r.num_cuotas) === 1 ? ' cuota' : ' cuotas'));
     }).catch(() => toastErr('No se pudo actualizar el plan de cuotas.'));
   }
   // Reprogramacion RETROACTIVA de saldo (Sellar y Renacer): opera sobre la COMPRA vinculada.
@@ -597,7 +601,7 @@ function CardResumen({ tarjeta, onDataChange }) {
     api('/avances/' + selectedAvance + '/abonos', { method: 'POST', body: data }).then(() => { setShowAbonoModal(false); loadAvanceDetail(selectedAvance); refreshAll(); toast('Abono registrado'); });
   }
   async function removeAbono(id) {
-    if (!await confirmDialog('Eliminar este abono?', { confirmText: 'Eliminar' })) return;
+    if (!await confirmDialog('El avance vuelve a deber ese monto.', { title: '¿Eliminar este abono?', confirmText: 'Eliminar abono' })) return;
     api('/abonos/' + id, { method: 'DELETE' }).then(() => { loadAvanceDetail(selectedAvance); refreshAll(); toast('Abono eliminado'); });
   }
 

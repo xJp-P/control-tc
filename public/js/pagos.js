@@ -116,7 +116,8 @@ function Pagos({ tarjeta, onDataChange }) {
 
   async function revertirPago(p) {
     const etiqueta = TIPO_PAGO[p.tipo] || p.tipo;
-    const ok = await confirmDialog(etiqueta + ': ' + fmtCOP(p.monto) + '\nFecha: ' + fmtDate(p.fecha) + (p.notas ? '\nNotas: ' + p.notas : ''), { title: '¿Revertir este pago?', confirmText: 'Revertir' });
+    const ok = await confirmDialog('El pago se borra del historial y el extracto vuelve a contar ese monto como pendiente.',
+      { title: '¿Revertir este pago?', confirmText: 'Revertir pago', resumen: { nombre: etiqueta, detalle: DS.fechaCorta(p.fecha) + ' ' + String(p.fecha).slice(0, 4) + (p.notas ? ' · ' + p.notas : ''), valor: fmtCOP(p.monto) } });
     if (!ok) return;
     api('/pagos/' + p.id, { method: 'DELETE' }).then(() => {
       toast('Pago revertido exitosamente');
