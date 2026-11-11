@@ -383,7 +383,7 @@ function App() {
           e(Ico, { name: 'sparkles', size: 18 }), 'IA Asistente'
         ),
         e('div', { className: 'nav-item' + (view === 'config' ? ' active' : ''), onClick: () => { setView('config'); setSelectedCardId(null); } },
-          e(Ico, { name: 'settings', size: 18 }), 'Configuracion'
+          e(Ico, { name: 'settings', size: 18 }), 'Configuración'
         )
       ),
       e('div', { className: 'sidebar-footer' }, appVersion ? 'v' + appVersion : 'v1.0.1')
