@@ -4244,7 +4244,187 @@ const F24 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24];
+// ═══ F25 — Historial y Configuracion v7 ═══
+// Historial: la linea de tiempo agrupa por dia y "Ver mas antiguos" AGREGA sin repetir. Configuracion: el
+// interruptor de direccion oficial, las palabras a ocultar como etiquetas y el aviso de cambios sin guardar
+// (que una palabra escrita sin Enter no se pierda al guardar).
+const F25 = {
+  id: 'F25',
+  nombre: 'Historial y Configuracion v7: dias, carga progresiva, interruptor, etiquetas y cambios sin guardar',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(crudo).join('') : (n.hijos || []).map(crudo).join(''));
+    const texto = n => crudo(n).replace(/\s+/g, ' ').trim();
+    const ultimo = (c, r) => { const l = c.__setState.filter(x => x.ranura === r).pop(); return l ? l.valor : undefined; };
+    const aplicar = (v, prev) => (typeof v === 'function' ? v(prev) : v);
+
+    // ── [A] Historial ──
+    const L = (id, fecha, accion, descripcion, detalles) => ({ id, fecha, accion, descripcion, detalles: detalles || null });
+    const LOGS = [
+      L(9, '2020-03-10 16:42:00', 'crear', '[TARJETA F25] Compra registrada: TIENDA F25 ($1.000)', 'Detalle F25'),
+      L(8, '2020-03-10 09:05:00', 'pago', 'Pago registrado: $2.000'),
+      L(7, '2020-03-09 21:30:00', 'eliminar', '[TARJETA F25] Compra eliminada: OTRA F25'),
+      L(6, '2020-03-02 08:00:00', 'editar', 'Persona agregada: ALGUIEN'),
+    ];
+    const historial = (logs, total, estado) => {
+      const c = montarConEstado(raiz, [logs, total, estado]);
+      c.todayISO = () => '2020-03-10';
+      return { c, arbol: c.Historial({ tarjetas: [{ nombre: 'TARJETA F25', color: '#123456' }] }) };
+    };
+    let h;
+    try { h = historial(LOGS, 50, 'listo'); } catch (e) { return resultado(false, {}, ['FALLO renderizando Historial: ' + e.message]); }
+    const dias = nodosConClase(h.arbol, 'hi-dia');
+    cifras.dias = dias.length;
+    if (dias.length !== 3) F('[A]: 4 registros de 3 dias deben dar 3 grupos y dan ' + dias.length);
+    else {
+      const cab = dias.map(d => texto(nodosConClase(d, 'hi-dia-cab')[0]));
+      if (cab[0].indexOf('Hoy') !== 0 || cab[1].indexOf('Ayer') !== 0 || !/^Lunes 2 de marzo/.test(cab[2])) F('[A]: los dias deben llamarse Hoy, Ayer y la fecha: ' + cab.join(' | '));
+      if (cab[0].indexOf('2 acciones') === -1) F('[A]: un dia completo dice cuantas acciones tiene');
+      if (/acci/.test(cab[2])) F('[A]: el ultimo dia cargado puede estar a medias: no debe afirmar su conteo');
+    }
+    const items = nodosConClase(h.arbol, 'hi-item');
+    if (items.length !== 4) F('[A]: deben verse los 4 registros y se ven ' + items.length);
+    else {
+      const t0 = texto(items[0]);
+      if (t0.indexOf('[TARJETA') !== -1 || texto(nodosConClase(items[0], 'hi-meta')[0]) !== 'TARJETA F25') F('[A]: la tarjeta debe salir del texto a su propia linea: ' + t0);
+      if (!buscarNodo(items[0], n => n.type === 'b' && texto(n) === 'TIENDA F25 ($1.000)')) F('[A]: lo que va despues de los dos puntos debe resaltarse');
+      if (texto(nodosConClase(items[0], 'hi-hora')[0]) !== '16:42' || texto(nodosConClase(items[0], 'hi-det')[0]) !== 'Detalle F25') F('[A]: falta la hora o el detalle');
+      if (!nodosConClase(items[1], 'hi-meta').length === false) F('[A]: un registro sin tarjeta no debe inventar una');
+    }
+    let tablas = 0; recorrerArbol(h.arbol, n => { if (n.type === 'table') tablas++; });
+    if (tablas) F('[A]: el historial volvio a ser una tabla');
+    const mas = buscarNodo(h.arbol, n => n.type === 'button' && /Ver más antiguos/.test(texto(n)));
+    if (!mas) F('[A]: con 4 de 50 cargados debe ofrecer "Ver más antiguos"');
+    else {
+      const pedidos = [];
+      h.c.api = (url) => { pedidos.push(url); return Promise.resolve({ total: 50, rows: [L(6, '2020-03-02 08:00:00', 'editar', 'Persona agregada: ALGUIEN'), L(5, '2020-03-01 10:00:00', 'crear', 'Nueva F25')] }); };
+      mas.props.onClick();
+      await vaciarCola();
+      cifras.pedido = pedidos[0];
+      if (!/offset=4(&|$)/.test(pedidos[0] || '')) F('[A]: "Ver más antiguos" debe pedir desde el registro 4: ' + pedidos[0]);
+      const nuevo = aplicar(ultimo(h.c, 0), LOGS);
+      if (!Array.isArray(nuevo) || nuevo.map(l => l.id).join(',') !== '9,8,7,6,5') F('[A]: debe agregar al final sin repetir: ' + (Array.isArray(nuevo) ? nuevo.map(l => l.id).join(',') : JSON.stringify(nuevo)));
+    }
+    if (buscarNodo(historial(LOGS, 4, 'listo').arbol, n => n.type === 'button' && /Ver más antiguos/.test(texto(n)))) F('[A]: con todo cargado no hay mas antiguos');
+    const carg = texto(historial([], 0, 'cargando').arbol);
+    if (carg.indexOf('Cargando') === -1 || /Aún no hay/.test(carg)) F('[A]: mientras carga no puede decir que no hay actividad');
+    if (texto(historial([], 0, 'listo').arbol).indexOf('Aún no hay actividad') === -1) F('[A]: falta el estado vacio');
+
+    // ── [B] Bancos ──
+    const DEF = leer(path.join(raiz, 'public', 'js', 'tarjetas.js')).match(/'Bancolombia': '([^']+)'/)[1];
+    const URLS = [{ nombre: 'Bancolombia', url: DEF, nota: '', color: '#ff0', builtin: true }, { nombre: 'BANCO F25', url: 'https://f25.test/tasas', nota: '', color: '#666', builtin: false }];
+    const bancos = (urls, saved, editando) => { const c = montarConEstado(raiz, [urls, saved, '', editando || {}]); return { c, arbol: c.BancosUrlsConfig() }; };
+    let b;
+    try { b = bancos(URLS, true); } catch (e) { return resultado(false, cifras, ['FALLO renderizando BancosUrlsConfig: ' + e.message]); }
+    const sw = buscarNodo(b.arbol, n => n.type === 'input' && n.props.type === 'checkbox');
+    const urlInputs = a => { const out = []; recorrerArbol(a, n => { if (n.type === 'input' && n.props.type === 'url') out.push(n); }); return out; };
+    if (!sw || sw.props.checked !== true) F('[B]: un banco predefinido con su direccion de fabrica debe tener "Dirección oficial" encendido');
+    if (urlInputs(b.arbol).length !== 1) F('[B]: con la oficial encendida solo el banco propio lleva campo de direccion');
+    const filasB = nodosConClase(b.arbol, 'cf-fila');
+    if (filasB.length !== 2 || buscarNodo(filasB[0], n => n.type === 'button' && n.props['aria-label'] && /Quitar/.test(n.props['aria-label'])) || !buscarNodo(filasB[1], n => n.type === 'button' && /Quitar/.test(n.props['aria-label'] || ''))) F('[B]: solo los bancos agregados se pueden quitar');
+    if (texto(nodosConClase(b.arbol, 'cf-card-cab')[0]).indexOf('Cambios sin guardar') !== -1) F('[B]: sin cambios no debe decir "Cambios sin guardar"');
+    if (sw) {
+      sw.props.onChange({ target: { checked: false } });
+      const ed = aplicar(ultimo(b.c, 3), {});
+      if (!ed || ed.Bancolombia !== true) F('[B]: apagar el interruptor debe dejar escribir una direccion propia');
+      const apagado = bancos(URLS, true, { Bancolombia: true });
+      if (urlInputs(apagado.arbol).length !== 2 || buscarNodo(apagado.arbol, n => n.type === 'input' && n.props.type === 'checkbox').props.checked) F('[B]: con la oficial apagada aparece el campo y el interruptor queda apagado');
+      // Encender: vuelve a la oficial (con la misma logica de "Restaurar", que la propaga a las tarjetas).
+      const modif = [Object.assign({}, URLS[0], { url: 'https://propia.f25/x' }), URLS[1]];
+      const enc = bancos(modif, true);
+      const pedidos = [];
+      enc.c.api = (url, o) => { pedidos.push(url); return Promise.resolve({ tarjetasActualizadas: 0 }); };
+      buscarNodo(enc.arbol, n => n.type === 'input' && n.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+      await vaciarCola();
+      const nuevas = ultimo(enc.c, 0);
+      if (!nuevas || nuevas[0].url !== DEF || ultimo(enc.c, 1) !== false) F('[B]: encender debe volver a la direccion oficial y marcar cambios sin guardar');
+      if (!pedidos.some(u => /sync-bank-url/.test(u))) F('[B]: volver a la oficial debe propagarla a las tarjetas, como "Restaurar"');
+    }
+    const sucioB = bancos(URLS, false);
+    const cabB = nodosConClase(sucioB.arbol, 'cf-card-cab')[0];
+    if (texto(cabB).indexOf('Cambios sin guardar') === -1 || !buscarNodo(cabB, n => n.type === 'button' && /Guardar cambios/.test(texto(n)))) F('[B]: con cambios debe decir "Cambios sin guardar" y ofrecer guardarlos');
+
+    // ── [C] Configuracion: etiquetas, cambios sin guardar y personas ──
+    const PII = { nombre: 'NOMBRE F25', ciudad: '', departamento: '', direccion: '', documento: '', palabras: 'uno, dos' };
+    const guardadoDe = p => JSON.stringify({ nombre: p.nombre.trim(), ciudad: '', departamento: '', direccion: '', documento: '', palabras: p.palabras.split(',').map(s => s.trim()).filter(Boolean) });
+    const config = (pii, guardado, nueva, personas) => {
+      const sem = []; sem[0] = personas || [{ id: 1, nombre: 'PERSONA F25', color: '#abcdef', telefono: '300' }]; sem[8] = pii; sem[10] = guardado; sem[11] = nueva || '';
+      const c = montarConEstado(raiz, sem);
+      return { c, arbol: c.Configuracion({ iaConfig: { provider: 'openai', model: '', hasKey: true }, onIaConfigChange: () => {} }) };
+    };
+    let cf;
+    try { cf = config(PII, guardadoDe(PII)); } catch (e) { return resultado(false, cifras, ['FALLO renderizando Configuracion: ' + e.message]); }
+    // __hooks guarda los valores INICIALES de cada ranura: sirve para comprobar que la siembra cae donde se cree.
+    const hk = cf.c.__hooks;
+    if (!hk[8] || !('palabras' in hk[8]) || hk[10] !== null || hk[11] !== '' || hk[12] !== null) return resultado(false, cifras, ['FALLO de sanidad: cambiaron las ranuras de Configuracion (8 pii, 10 guardado, 11 palabra nueva, 12 ubicacion)']);
+    const secc = nodosConClase(cf.arbol, 'cf-seccion').map(s => texto(nodosConClase(s, 'cf-lado')[0]).split(' ')[0]);
+    cifras.secciones = secc.length;
+    if (secc.length !== 6) F('[C]: deben ser 6 secciones de dos columnas y hay ' + secc.length);
+    const chips = nodosConClase(cf.arbol, 'cf-chip');
+    if (chips.map(texto).join('|') !== 'uno|dos') F('[C]: las palabras a ocultar deben ser etiquetas: ' + chips.map(texto).join('|'));
+    else {
+      buscarNodo(chips[0], n => n.type === 'button').props.onClick();
+      const sinUno = aplicar(ultimo(cf.c, 8), PII);
+      if (!sinUno || sinUno.palabras !== 'dos') F('[C]: quitar una etiqueta debe sacarla de la lista: ' + (sinUno && sinUno.palabras));
+    }
+    const entrada = buscarNodo(cf.arbol, n => n.type === 'input' && n.props.id === 'pii-palabra');
+    if (!entrada) F('[C]: falta el campo para agregar palabras');
+    else {
+      entrada.props.onChange({ target: { value: 'tres,' } });
+      const conTres = aplicar(cf.c.__setState.filter(x => x.ranura === 8).pop().valor, PII);
+      if (!conTres || conTres.palabras !== 'uno, dos, tres') F('[C]: escribir una coma debe convertir la palabra en etiqueta: ' + (conTres && conTres.palabras));
+      const conEnter = config(PII, guardadoDe(PII), 'cuatro');
+      const ent2 = buscarNodo(conEnter.arbol, n => n.type === 'input' && n.props.id === 'pii-palabra');
+      ent2.props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
+      const conCuatro = aplicar(conEnter.c.__setState.filter(x => x.ranura === 8).pop().valor, PII);
+      if (!conCuatro || conCuatro.palabras !== 'uno, dos, cuatro') F('[C]: Enter debe agregar la palabra escrita');
+      const conRep = config(PII, guardadoDe(PII), 'UNO');
+      buscarNodo(conRep.arbol, n => n.type === 'input' && n.props.id === 'pii-palabra').props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
+      const rep = aplicar(conRep.c.__setState.filter(x => x.ranura === 8).pop().valor, PII);
+      if (rep.palabras !== 'uno, dos') F('[C]: una palabra repetida (sin importar mayusculas) no debe duplicarse');
+    }
+    const accionesPii = a => nodosConClase(nodosConClase(a, 'cf-seccion')[3], 'cf-acciones')[0];
+    const botonGuardar = a => buscarNodo(accionesPii(a), n => n.type === 'button' && /Guardar/.test(texto(n)));
+    if (texto(accionesPii(cf.arbol)).indexOf('Cambios sin guardar') !== -1 || !botonGuardar(cf.arbol).props.disabled) F('[C]: sin cambios en privacidad no debe decir "Cambios sin guardar" ni dejar guardar');
+    const editado = config(Object.assign({}, PII, { nombre: 'OTRO F25' }), guardadoDe(PII));
+    if (texto(accionesPii(editado.arbol)).indexOf('Cambios sin guardar') === -1 || botonGuardar(editado.arbol).props.disabled) F('[C]: al cambiar un dato debe decir "Cambios sin guardar" y dejar guardar');
+    const pendiente = config(PII, guardadoDe(PII), 'cinco');
+    if (texto(accionesPii(pendiente.arbol)).indexOf('Cambios sin guardar') === -1) F('[C]: una palabra escrita sin Enter tambien es un cambio sin guardar');
+    else {
+      const cuerpos = [];
+      pendiente.c.api = (url, o) => { cuerpos.push(o && o.body); return Promise.resolve({ ok: true }); };
+      await botonGuardar(pendiente.arbol).props.onClick();
+      await vaciarCola();
+      const guardado = cuerpos[0] && JSON.parse(cuerpos[0].value);
+      if (!guardado || guardado.palabras.join('|') !== 'uno|dos|cinco') F('[C]: al guardar se pierde la palabra escrita sin Enter: ' + (guardado && guardado.palabras.join('|')));
+      if (ultimo(pendiente.c, 10) !== JSON.stringify(guardado)) F('[C]: tras guardar, lo guardado debe ser la nueva referencia');
+    }
+    if (config(PII, null).arbol && texto(accionesPii(config(PII, null).arbol)).indexOf('Cambios sin guardar') !== -1) F('[C]: mientras carga el perfil no hay cambios que avisar');
+    const filaP = nodosConClase(nodosConClase(cf.arbol, 'cf-seccion')[0], 'cf-fila')[0];
+    const accP = []; recorrerArbol(filaP, n => { if (n.type === 'button') accP.push(n); });
+    if (accP.length !== 2 || accP.some(x => (x.props.className || '').split(' ').indexOf('b') === -1)) F('[C]: editar y eliminar a una persona deben aparecer solo con el raton encima');
+    let mono = 0; [cf.arbol, h.arbol].forEach(a => recorrerArbol(a, n => { const st = n.props && n.props.style; if (st && st.fontFamily) mono++; }));
+    if (mono) F('[C]: volvio la letra monoespaciada');
+    const css = leer(INDEX(raiz));
+    ['.cf-fila .b { visibility: hidden; }', '.cf-fila:hover .b', '.hi-item:not(:last-child)::before', '.cf-oficial:has(input:checked) .cf-switch'].forEach(r => { if (css.indexOf(r) === -1) F('[C]: falta en el CSS: ' + r); });
+    const app = leer(path.join(raiz, 'public', 'js', 'app.js'));
+    if (/view === 'config' \? 'Configuracion'|view === 'historial' \? 'Historial'/.test(app) || app.indexOf("e(Historial, { tarjetas })") === -1) F('[C]: el encabezado repite el titulo, o el Historial no recibe las tarjetas');
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: '"Ver más antiguos" reemplaza la lista en vez de agregar: lo ya leido desaparece',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'historial.js');
+    const src = leer(p);
+    const aguja = 'return prev.concat(data.rows.filter(l => !vistos.has(l.id)));';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro la carga progresiva en historial.js');
+    fs.writeFileSync(p, src.replace(aguja, 'return data.rows;'), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;

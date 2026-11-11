@@ -228,7 +228,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 899,
+      "lineas": 903,
       "pieza": "js/changelog.js"
     },
     {
@@ -342,7 +342,7 @@
     {
       "nombre": "Historial",
       "tipo": "function",
-      "lineas": 56,
+      "lineas": 100,
       "pieza": "js/historial.js"
     },
     {
@@ -402,13 +402,13 @@
     {
       "nombre": "BancosUrlsConfig",
       "tipo": "function",
-      "lineas": 140,
+      "lineas": 154,
       "pieza": "js/configuracion.js"
     },
     {
       "nombre": "Configuracion",
       "tipo": "function",
-      "lineas": 280,
+      "lineas": 258,
       "pieza": "js/configuracion.js"
     },
     {
@@ -426,7 +426,7 @@
     {
       "nombre": "App",
       "tipo": "function",
-      "lineas": 424,
+      "lineas": 423,
       "pieza": "js/app.js"
     },
     {
