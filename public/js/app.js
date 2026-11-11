@@ -142,6 +142,8 @@ function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('theme', theme);
+    // La pantalla de arranque se dibuja antes que la app: el tema le llega por su propio archivo.
+    if (window.electronAPI && window.electronAPI.guardarTema) window.electronAPI.guardarTema(theme);
   }, [theme]);
 
   // Get app version + show changelog if updated

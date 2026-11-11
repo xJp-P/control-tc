@@ -228,7 +228,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 907,
+      "lineas": 908,
       "pieza": "js/changelog.js"
     },
     {
@@ -426,7 +426,7 @@
     {
       "nombre": "App",
       "tipo": "function",
-      "lineas": 409,
+      "lineas": 411,
       "pieza": "js/app.js"
     },
     {

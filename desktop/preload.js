@@ -18,5 +18,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   iaGetConfig: () => ipcRenderer.invoke('ia-get-config'),
   iaSaveKey: (payload) => ipcRenderer.invoke('ia-save-key', payload),
   iaClearKey: () => ipcRenderer.invoke('ia-clear-key'),
-  openExternal: (url) => ipcRenderer.invoke('open-external', url)
+  openExternal: (url) => ipcRenderer.invoke('open-external', url),
+  // El tema elegido, para que la pantalla de arranque se dibuje igual la proxima vez.
+  guardarTema: (tema) => ipcRenderer.send('tema-cambiado', tema)
 });
