@@ -21,7 +21,7 @@
 // (claude-opus-5, claude-sonnet-5, claude-sonnet-4-6) y cada uno es un snapshot fijo, no un alias.
 // Anadirles un sufijo de fecha produce un ID que no existe. Los anteriores a 4.6 si la llevan.
 const IA_PROVIDERS = [
-  { id: 'mock', label: 'Demo (sin conexion)', defaultModel: '', models: [] },
+  { id: 'mock', label: 'Demo (sin conexión)', defaultModel: '', models: [] },
 
   { id: 'openai', label: 'OpenAI', defaultModel: 'gpt-4o', models: [
     { id: 'gpt-5.6-sol',   label: 'GPT-5.6 Sol' },
@@ -427,7 +427,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
           // la compra: el PUT la reescribia con su mismo ciclo, no movia nada, y la UI reportaba
           // "Accion aplicada correctamente". Un no-op vendido como exito es peor que un fallo.
           const destino = p.ciclo || ciclo;
-          if (!/^\d{4}-\d{2}$/.test(String(destino))) throw new Error('El ciclo destino no es valido: "' + destino + '".');
+          if (!/^\d{4}-\d{2}$/.test(String(destino))) throw new Error('El ciclo destino no es válido: "' + destino + '".');
           if (String(destino) === String(a.ciclo)) throw new Error('La compra #' + cid + ' ya esta en el ciclo ' + destino + ': no hay nada que mover. Si el extracto la factura en otro mes, re-analiza indicando el ciclo destino.');
           // Compra DIVIDIDA: una compra partida entre personas vive ENTERA en un solo ciclo (mismo
           // criterio que handleEditGrupo). Se mueven TODAS sus partes, no solo la que reporto la IA:
@@ -475,7 +475,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
           // devolvia "la diferida ya tiene cuotas facturadas en ciclos pagados": regenerar el plan
           // desde el origen reescribe las cuotas que el banco YA facturo, asi que el backend lo
           // rechaza en cuanto una cayo en un mes pagado. Cuando las hay, esto es "Sellar y Renacer".
-          if (!(Number(p.num_cuotas) > 0)) throw new Error('Falta el nuevo numero de cuotas.');
+          if (!(Number(p.num_cuotas) > 0)) throw new Error('Falta el nuevo número de cuotas.');
           const lista = await api('/compras?tarjeta_id=' + Number(tarjetaId));
           const a = Array.isArray(lista) ? lista.find(x => String(x.id) === String(cid)) : null;
           if (!a) throw new Error('No se encontro la compra #' + cid + ' en la tarjeta.');
@@ -509,7 +509,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       } else if (op === 'convertir_a_diferida') {
         const cid = p.compra_id != null ? p.compra_id : d.compra_id;
         if (!cid) throw new Error('No se identifico la compra a convertir.');
-        if (!(Number(p.num_cuotas) >= 2)) throw new Error('Falta el numero de cuotas (2 o mas).');
+        if (!(Number(p.num_cuotas) >= 2)) throw new Error('Falta el número de cuotas (2 o más).');
         // desde_conciliacion: exime del candado de "ciclo cerrado" (la IA convierte a cuotas una compra
         // que el banco diferio en un extracto YA facturado); el candado de ciclos PAGADOS sigue aplicando.
         const r = await api('/compras/' + cid + '/convertir-a-diferida', { method: 'POST', body: { num_cuotas: Number(p.num_cuotas), cobrar_intereses: p.cobrar_intereses !== false, desde_conciliacion: true } });
@@ -554,7 +554,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
         // Diferida OMITIDA: crea una diferida standalone. El backend deriva total (capital x cuotas),
         // ciclo y fechas de origen; desde_conciliacion por consistencia (no hay candado que eximir).
         const cap = Number(p.capital);
-        if (!(Number(p.num_cuotas) >= 2)) throw new Error('Falta el numero de cuotas (2 o mas).');
+        if (!(Number(p.num_cuotas) >= 2)) throw new Error('Falta el número de cuotas (2 o más).');
         if (!(Number(p.cuota_actual) >= 1)) throw new Error('Falta la cuota actual (N de M).');
         if (!(cap > 0)) throw new Error('Falta el capital de la cuota.');
         const r = await api('/diferidas/crear-omitida', { method: 'POST', body: { tarjeta_id: Number(tarjetaId), descripcion: p.descripcion || d.descripcion || 'Diferida (conciliacion)', capital: cap, num_cuotas: Number(p.num_cuotas), cuota_actual: Number(p.cuota_actual), ciclo: ciclo, cobrar_intereses: p.cobrar_intereses !== false, desde_conciliacion: true } });
@@ -563,7 +563,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
         // Guarda la cifra impresa en el PDF para ese ciclo. No edita compras ni el extracto: solo
         // alimenta el valor que la app propone al pagar (el calculo del motor queda intacto).
         const pmo = Number(p.pago_minimo != null ? p.pago_minimo : d.valor_extracto);
-        if (!(pmo > 0)) throw new Error('No se identifico el pago minimo del extracto.');
+        if (!(pmo > 0)) throw new Error('No se identificó el pago mínimo del extracto.');
         const r = await api('/extractos/pago-oficial', { method: 'POST', body: {
           tarjeta_id: Number(tarjetaId), ciclo: p.ciclo || ciclo, pago_minimo: pmo,
           pago_total: (p.pago_total != null ? Number(p.pago_total) : null), fuente: 'conciliacion' } });
@@ -575,12 +575,12 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
         const pg = d.pago || {};
         const mo = p.monto != null ? p.monto : pg.monto;
         const cicloPago = p.ciclo || pg.ciclo;
-        if (!(Number(mo) > 0)) throw new Error('No hay un monto de pago valido.');
+        if (!(Number(mo) > 0)) throw new Error('No hay un monto de pago válido.');
         if (!cicloPago) throw new Error('No se identifico el ciclo del pago.');
         const r = await api('/extractos/registrar-pago', { method: 'POST', body: { tarjeta_id: Number(tarjetaId), ciclo: cicloPago, monto: Number(mo), fecha: (p.fecha || pg.fecha || null), moneda: (p.moneda || 'COP') } });
         if (r && r.error) throw new Error(r.error);
       } else {
-        throw new Error('Operacion no aplicable automaticamente.');
+        throw new Error('Operación no aplicable automáticamente.');
       }
       setAplicadas(prev => Object.assign({}, prev, { [idx]: true }));
       setAccionSel(null);
@@ -590,7 +590,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       recargarContexto();
       if (onAplicada) onAplicada();
     } catch (err) {
-      setErrAplicar((err && err.message) || 'No se pudo aplicar la accion.');
+      setErrAplicar((err && err.message) || 'No se pudo aplicar la acción.');
     }
     setAplicando(false);
   }

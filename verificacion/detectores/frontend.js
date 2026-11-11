@@ -3316,7 +3316,7 @@ const F18 = {
     });
 
     // [C] Editar, eliminar, reversar y ordenar: solo con el raton sobre su fila, en el dibujo y en el CSS.
-    const titulos = /^Editar|^Eliminar|^Reversar|^Mover |^Reprogramar el saldo|numero de cuotas|no permite cambiar/;
+    const titulos = /^Editar|^Eliminar|^Reversar|^Mover |^Reprogramar el saldo|n[uú]mero de cuotas|no permite cambiar/;
     let acciones = 0, sueltas = [];
     (function andar(n, dentro) {
       if (n == null || typeof n === 'boolean') return;

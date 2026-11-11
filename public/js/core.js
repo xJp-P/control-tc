@@ -55,7 +55,7 @@ async function api(path, opts) {
       const yaAvisado = err && err.__avisado;
       if (err && typeof err === 'object') err.__avisado = true;
       if (!yaAvisado && typeof toastErr === 'function') {
-        toastErr('Error de comunicacion: ' + ((err && err.message) || 'no se pudo completar la operacion'));
+        toastErr('Error de comunicación: ' + ((err && err.message) || 'no se pudo completar la operación'));
       }
     }
     // RELANZA siempre: los .catch que ya existen siguen recibiendo su error y ejecutando su logica.

@@ -133,7 +133,7 @@ function TarjetaForm({ item, onSave, onCancel }) {
       } else if (result.bloqueado) {
         await avisoTasasBloqueadas(urlTasas);
       } else if (result.ok && !result.found) {
-        toastErr('No se encontraron tasas en la pagina. Ingresalas manualmente.');
+        toastErr('No se encontraron tasas en la página. Ingrésalas a mano.');
       } else {
         toastErr('Error al consultar: ' + (result.error || 'formato no reconocido'));
       }

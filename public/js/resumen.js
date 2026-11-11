@@ -497,7 +497,7 @@ function CardResumen({ tarjeta, onDataChange }) {
       // dice por que es peor que uno que falla en voz alta.
       // api() ya avisa de los fallos de escritura y marca el error; este mensaje es MAS concreto,
       // asi que se muestra solo cuando el aviso generico no salio (o el error viene de otro sitio).
-      if (!err || !err.__avisado) toastErr('No se pudo mover la compra: ' + (err && err.message ? err.message : 'error de conexion'));
+      if (!err || !err.__avisado) toastErr('No se pudo mover la compra: ' + (err && err.message ? err.message : 'error de conexión'));
     });
   }
   function saveAvance(data) {
@@ -534,7 +534,7 @@ function CardResumen({ tarjeta, onDataChange }) {
     // completo, que es la correcta cuando el banco aun no ha facturado nada. Lo decide planEsUniforme.
     if (!d.compra_id) return null;
     if (d.grupo_id) return 'Compra dividida: reprograma cada parte por separado';
-    if (d.es_usd_pura) return 'Compra solo en dolares (no soportado)';
+    if (d.es_usd_pura) return 'Compra solo en dólares (no soportado)';
     if (d.tiene_abono_parcial) return 'Tiene un abono parcial registrado';
     return null;
   }
@@ -1152,8 +1152,8 @@ function CardResumen({ tarjeta, onDataChange }) {
       // REVERSADA manda sobre cualquier otro estado (v6.0.0) y ANULADA manda incluso sobre reversada:
       // la neutralización deja la compra en 'pagado', pero el cargo nunca entró a la facturación y
       // leerlo como "Pagado" cuenta la historia al revés.
-      const estado = c.anulada ? estadoTb('anulada', { titulo: 'El banco anulo esta compra el mismo dia: nunca entro a la facturacion' })
-        : c.reversada ? estadoTb('reversada', { titulo: 'El banco devolvio esta compra; el dinero se aplico como credito' })
+      const estado = c.anulada ? estadoTb('anulada', { titulo: 'El banco anuló esta compra el mismo día: nunca entró a la facturación' })
+        : c.reversada ? estadoTb('reversada', { titulo: 'El banco devolvió esta compra; el dinero se aplicó como crédito' })
         : showAsPaid ? estadoTb('pagado')
         : estadoTb(badgeEstado, {
             pulsable: !c.persona_id, titulo: c.persona_id ? AVISO_TERCERO : AVISO_BOLSILLO, falta: faltaBolsillo,
@@ -1218,7 +1218,7 @@ function CardResumen({ tarjeta, onDataChange }) {
           e('td', null, hija(c.persona_id ? c.persona_nombre : null, c.persona_id ? c.persona_color : null)),
           e('td', { className: 'x-resp' }),
           celdasDeMonto(c, true),
-          e('td', null, c.anulada ? estadoTb('anulada', { titulo: 'El banco anulo esta compra el mismo dia: nunca entro a la facturacion' })
+          e('td', null, c.anulada ? estadoTb('anulada', { titulo: 'El banco anuló esta compra el mismo día: nunca entró a la facturación' })
             : pagada ? estadoTb('pagado')
             : estadoTb(badge, {
                 pulsable: !c.persona_id, titulo: c.persona_id ? AVISO_TERCERO : AVISO_BOLSILLO, falta,
@@ -1278,7 +1278,7 @@ function CardResumen({ tarjeta, onDataChange }) {
           e('div', null, e('h4', { className: 'ds-panel-title' }, 'Plan de amortización'),
             e('p', { className: 'tb-plan-sub' }, [dd.amortizacion.length + desfase + ' cuotas', DS.pct(dd.tasa_mv * 100, 2) + ' MV', 'comprada el ' + fc(dd.fecha_compra), nombre].filter(Boolean).join(' · '))),
           e('button', { type: 'button', className: 'btn-ghost', disabled: !!noElegible,
-            title: noElegible || (uniforme ? 'Regenera el plan completo desde el inicio' : 'Reprogramar el saldo restante a un nuevo numero de cuotas'),
+            title: noElegible || (uniforme ? 'Regenera el plan completo desde el inicio' : 'Reprogramar el saldo restante a un nuevo número de cuotas'),
             onClick: () => { if (noElegible) return; abrirReprogramar(dd.id); } },
             e(Ico, { name: 'refresh', size: 15 }), uniforme ? 'Cambiar plan de cuotas' : 'Reprogramar saldo restante')),
         avancePlan(dd.amortizacion, '--s-diferidas', r => r.totalPagar, fm, desfase),
@@ -1313,7 +1313,7 @@ function CardResumen({ tarjeta, onDataChange }) {
       const cn = d.ciclos ? d.ciclos.indexOf(ciclo) + 1 : 1;
       const bol = (d.bolsillo_por_cuota && d.bolsillo_por_cuota[cn]) || 0;
       const target = d.cuotaCorte || 0;
-      if (d.estado === 'anulado') return estadoTb('anulada', { titulo: 'El banco anulo esta compra: su cuota no se cobra' });
+      if (d.estado === 'anulado') return estadoTb('anulada', { titulo: 'El banco anuló esta compra: su cuota no se cobra' });
       if (cicloEstaPagado) return estadoTb('pagado');
       if (d.estado === 'liquidado') return estadoTb('liquidado');
       const badge = esFuturoCiclo ? 'pendiente' : (Math.round(bol) >= Math.round(target) && target > 0 ? 'bolsillo' : bol > 0 ? 'bolsillo_parcial' : 'pendiente');
@@ -1334,7 +1334,7 @@ function CardResumen({ tarjeta, onDataChange }) {
     const detalleSiAbierta = (d, nombre) => (abiertaDif(d) && diferidaDetail && diferidaDetail.id === d.id ? detalleDiferida(diferidaDetail, nombre) : null);
     const filaDiferida = (d) => {
       const motivo = motivoNoReprogramable(d);
-      const titulo = motivo || (planEsUniforme(d) ? 'Cambiar el numero de cuotas de este plan (se regenera desde el inicio)' : 'Reprogramar el saldo restante a un nuevo numero de cuotas');
+      const titulo = motivo || (planEsUniforme(d) ? 'Cambiar el número de cuotas de este plan (se regenera desde el inicio)' : 'Reprogramar el saldo restante a un nuevo número de cuotas');
       return [
         e('tr', { key: d.id, className: 'f clic', onClick: () => loadDiferidaDetail(d.id) },
           celdaFecha(d.fecha_compra, true),

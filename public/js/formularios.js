@@ -439,7 +439,7 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
   const _frForm = tarjeta && tarjeta.franquicia ? tarjeta.franquicia.toLowerCase() : '';
   const _dualForm = _frForm.includes('mastercard') || _frForm.includes('amex') || _frForm.includes('american express');
   const aplicaIntlForm = !!(tarjeta && tarjeta.banco && tarjeta.banco.toLowerCase().includes('bancolombia') && !_dualForm);
-  const intlCheckboxLabel = aplicaIntlForm ? 'Compra internacional (acumula intereses)' : 'Compra Internacional';
+  const intlCheckboxLabel = aplicaIntlForm ? 'Compra internacional (acumula intereses)' : 'Compra internacional';
 
   // Asistente INTL — el hint solo se muestra si:
   //   1) La tarjeta seleccionada es Bancolombia Visa (candado por tarjeta: aplicaIntlForm).
@@ -717,7 +717,7 @@ function AvanceForm({ item, tarjeta, onSave, onCancel }) {
       } else if (r.bloqueado) {
         await avisoTasasBloqueadas(tarjeta.url_tasas);
       } else {
-        toastErr('No se encontraron tasas en la pagina. Ingresa la tasa manualmente.');
+        toastErr('No se encontraron tasas en la página. Ingresa la tasa a mano.');
       }
     } catch (err) { toastErr(err.message); }
     setFetchingRate(false);
@@ -792,7 +792,7 @@ function AbonoForm({ onSave, onCancel }) {
     e('div', { className: 'form-group' }, e('label', { className: 'form-label' }, 'Notas'), e('input', { type: 'text', className: 'form-input', value: notas, onChange: ev => setNotas(ev.target.value) })),
     e('div', { className: 'modal-actions' },
       e('button', { type: 'button', className: 'btn', onClick: onCancel }, 'Cancelar'),
-      e('button', { type: 'submit', className: 'btn btn-primary' }, 'Registrar Abono')
+      e('button', { type: 'submit', className: 'btn btn-primary' }, 'Registrar abono')
     )
   );
 }
@@ -828,7 +828,7 @@ function DiferidaForm({ item, tarjeta, onSave, onCancel }) {
         toast('Tasa actualizada: ' + r.rates.compras_mv.toFixed(4) + '%');
       } else if (r.bloqueado) {
         await avisoTasasBloqueadas(tarjeta.url_tasas);
-      } else { toastErr('No se encontraron tasas en la pagina. Ingresa la tasa manualmente.'); }
+      } else { toastErr('No se encontraron tasas en la página. Ingresa la tasa a mano.'); }
     } catch (err) { toastErr(err.message); }
     setFetchingRate(false);
   }

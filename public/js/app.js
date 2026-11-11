@@ -50,7 +50,7 @@ function CardView({ tarjetaId, initialTab, onBack, onRefreshTarjetas }) {
         toast('Tasas actualizadas desde la web');
         api('/tarjetas/' + tarjetaId).then(setTarjeta);
       } else if (r.ok && !r.found) {
-        toastErr('No se encontraron tasas en la pagina. Ingresalas manualmente en la configuracion de la tarjeta.');
+        toastErr('No se encontraron tasas en la página. Ingrésalas a mano en la configuración de la tarjeta.');
       } else { toastErr(r.error || 'Error al actualizar tasas'); }
     } catch (err) { toastErr(err.message); }
   }

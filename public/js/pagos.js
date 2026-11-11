@@ -42,7 +42,7 @@ function Pagos({ tarjeta, onDataChange }) {
   async function submitPago(ev) {
     ev.preventDefault();
     var monto = parseFloat(pagoMonto);
-    if (!monto || monto <= 0) { toast('Ingresa un monto valido'); return; }
+    if (!monto || monto <= 0) { toast('Ingresa un monto válido'); return; }
     const resp = await api('/extractos/' + pagoExtracto.id + '/pagar', {
       method: 'PUT',
       body: { monto_pagado: monto, fecha_pagado: pagoFecha, tipo: 'abono_extracto', moneda: pagoMoneda }
@@ -65,13 +65,13 @@ function Pagos({ tarjeta, onDataChange }) {
         : ((pagoExtracto.monto_pagado || 0) + monto) >= pagoExtracto.pago_minimo;
       var aj = (resp && resp.ajuste) || 0;
       if (completo && aj) {
-        toast('Pago minimo COP completado. Se ajusto una diferencia de ' + (aj > 0 ? 'mas ' : 'menos ') + fmtCOP(Math.abs(aj)) + ' por dias de interes.');
+        toast('Pago mínimo en pesos completado. Se ajustó una diferencia de ' + (aj > 0 ? 'más ' : 'menos ') + fmtCOP(Math.abs(aj)) + ' por días de interés.');
       } else if (completo && resp.absorbido_por_tolerancia) {
         // Sella por tolerancia pero SIN adoptar cifra (ya habia una del PDF): hay que decirlo igual,
         // porque el usuario pago menos que la cifra del banco que la app tiene guardada.
-        toast('Pago minimo COP completado. Se acepto una diferencia de ' + fmtCOP(Math.abs(resp.faltante_absorbido || 0)) + ' frente a la cifra del extracto.');
+        toast('Pago mínimo en pesos completado. Se aceptó una diferencia de ' + fmtCOP(Math.abs(resp.faltante_absorbido || 0)) + ' frente a la cifra del extracto.');
       } else {
-        toast(completo ? 'Pago minimo COP completado' : 'Abono COP registrado');
+        toast(completo ? 'Pago mínimo en pesos completado' : 'Abono en pesos registrado');
       }
     }
   }
