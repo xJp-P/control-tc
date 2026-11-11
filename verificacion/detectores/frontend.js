@@ -557,7 +557,7 @@ function buscarNodo(arbol, pred) {
 function botonesDe(arbol) {
   const out = [];
   recorrerArbol(arbol, n => {
-    if (n.type === 'button') out.push({ texto: textoDe(n).trim(), disabled: !!n.props.disabled, onClick: typeof n.props.onClick === 'function' });
+    if (n.type === 'button') out.push({ texto: textoDe(n).trim(), disabled: !!n.props.disabled, onClick: typeof n.props.onClick === 'function', clase: String(n.props.className || '') });
   });
   return out;
 }
@@ -577,6 +577,13 @@ function botonesDe(arbol) {
 // indexados por orden de llamada (que es estable por las reglas de React) y con el contenido de cada
 // posicion COMPROBADO antes de usarlo: si alguien reordena los useState, el detector lo dice en vez
 // de sembrar en la ranura equivocada y medir otra cosa.
+//
+// v7.0.0 (rediseno aprobado): cada fila lleva UNA accion con el nombre de la operacion (clase
+// `ia-accion`), la lista va de mayor a menor impacto ABSOLUTO en el pago minimo y la cifra oficial
+// sale de la lista: es el CIERRE de abajo (clase `ia-fijar`). Las garantias son las mismas -el
+// mover_ciclo de una compra dividida no se bloquea, el cierre esta bloqueado y SIN onClick mientras
+// haya estructurales pendientes, cada estructural tiene su "Descartar"- y se agregan dos: el orden
+// por impacto y que resolver la lista DESBLOQUEA el cierre (si no, el candado seria una trampa).
 const F7 = {
   id: 'F7',
   nombre: 'Render real del panel de conciliacion IA (ningun otro detector lo dibuja)',
@@ -602,9 +609,9 @@ const F7 = {
       conciliacion_pago_minimo: { pago_minimo_extracto: 3539098, pago_minimo_app: 4207929, diferencia: 668831, explicacion: ['linea de prueba'] },
       pagos_detectados: [],
       discrepancias: [
-        { tipo: 'otro', severidad: 'media', descripcion: 'parte de compra dividida', valor_extracto: 0, valor_app: 400000,
+        { tipo: 'otro', severidad: 'media', descripcion: 'parte de compra dividida', valor_extracto: 0, valor_app: 400000, impacto_pago_minimo: -400000,
           accion_sugerida: { operacion: 'mover_ciclo', parametros: { compra_id: 501, ciclo: '2026-08' } } },
-        { tipo: 'monto_erroneo', severidad: 'alta', descripcion: 'valor distinto', valor_extracto: 39900, valor_app: 39800,
+        { tipo: 'monto_erroneo', severidad: 'alta', descripcion: 'valor distinto', valor_extracto: 39900, valor_app: 39800, impacto_pago_minimo: 500000,
           accion_sugerida: { operacion: 'editar_valor', parametros: { compra_id: 503, valor_cop: 39900 } } },
         { tipo: 'pago_minimo_oficial', severidad: 'media', descripcion: 'cifra del extracto', valor_extracto: 3539098, valor_app: 4207929,
           accion_sugerida: { operacion: 'fijar_pago_minimo_oficial', parametros: { pago_minimo: 3539098, ciclo: '2026-07' } } },
@@ -639,21 +646,50 @@ const F7 = {
     if (!arbol || arbol.type !== 'div') notas.push('FALLO: el render no devolvio un elemento');
 
     const bts = botonesDe(arbol);
-    const aplicar = bts.filter(b => b.texto === 'Aplicar');
+    const acciones = bts.filter(b => /\bia-accion\b/.test(b.clase));
+    const fijar = bts.filter(b => /\bia-fijar\b/.test(b.clase));
     cifras.botones = bts.length;
-    cifras.aplicar = aplicar.length;
-    if (aplicar.length !== 3) notas.push('FALLO: se esperaban 3 botones "Aplicar" (uno por discrepancia), hay ' + aplicar.length);
-    // La cifra oficial va de ULTIMA y tiene que estar BLOQUEADA mientras haya estructurales sin
+    cifras.acciones = acciones.length;
+    if (acciones.length !== 2) notas.push('FALLO: se esperaban 2 acciones en la lista (una por discrepancia que no es la cifra oficial), hay ' + acciones.length);
+    if (acciones.length === 2) {
+      // Impacto ABSOLUTO: el editar_valor (+500.000) va antes que el mover_ciclo (-400.000).
+      cifras.orden = acciones.map(a => a.texto).join(' > ');
+      if (acciones[0].texto !== 'Editar valor' || acciones[1].texto !== 'Mover de ciclo') notas.push('FALLO: la lista no va de mayor a menor impacto absoluto en el pago minimo: ' + cifras.orden);
+      const mover = acciones.find(a => a.texto === 'Mover de ciclo');
+      if (mover && mover.disabled) notas.push('FALLO: el mover_ciclo de una compra dividida quedo deshabilitado');
+    }
+    // La cifra oficial es el CIERRE y tiene que estar BLOQUEADA mientras haya estructurales sin
     // resolver: es el candado que evita sellar el mes sobre una lista de compras incompleta.
-    if (aplicar.length === 3) {
-      if (aplicar[0].disabled) notas.push('FALLO: el mover_ciclo de una compra dividida quedo deshabilitado');
-      if (!aplicar[2].disabled) notas.push('FALLO: "fijar cifra oficial" NO esta bloqueado habiendo cambios estructurales pendientes');
-      if (aplicar[2].onClick) notas.push('FALLO: el boton bloqueado conserva onClick -> se puede disparar igual');
+    if (fijar.length !== 1) notas.push('FALLO: se esperaba 1 boton de cierre para fijar la cifra del extracto, hay ' + fijar.length);
+    else {
+      if (!fijar[0].disabled) notas.push('FALLO: "fijar cifra oficial" NO esta bloqueado habiendo cambios estructurales pendientes');
+      if (fijar[0].onClick) notas.push('FALLO: el boton bloqueado conserva onClick -> se puede disparar igual');
     }
     const desc = bts.filter(b => b.texto === 'Descartar').length;
     cifras.descartar = desc;
     // Invariante del candado: todo lo que bloquea tiene que poder resolverse, o es una trampa.
     if (desc !== 2) notas.push('FALLO: se esperaban 2 botones "Descartar" (uno por estructural pendiente), hay ' + desc);
+    // ...y resolverlo DESBLOQUEA: con las dos estructurales descartadas, el cierre se puede pulsar y
+    // cada una ofrece "Deshacer" (aplicadas y descartadas son las ranuras 2 y 3, las dos arrancan en {}).
+    try {
+      const sonda2 = montarConEstado(raiz, []);
+      sonda2.IaResultado(props);
+      const hk = sonda2.__hooks;
+      const objeto = v => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0;
+      if (!objeto(hk[2]) || !objeto(hk[3])) {
+        notas.push('FALLO de sanidad: las ranuras 2 y 3 de IaResultado ya no son aplicadas/descartadas');
+      } else {
+        const sR = semilla.slice();
+        sR[3] = { 0: true, 1: true };
+        const btsR = botonesDe(montarConEstado(raiz, sR).IaResultado(props));
+        const fijarR = btsR.filter(b => /\bia-fijar\b/.test(b.clase));
+        cifras.trasResolver = fijarR.length ? (fijarR[0].disabled ? 'bloqueado' : 'habilitado') : 'sin cierre';
+        if (fijarR.length !== 1 || fijarR[0].disabled || !fijarR[0].onClick) notas.push('FALLO: con la lista resuelta el cierre sigue bloqueado -> el candado es una trampa sin salida');
+        if (btsR.filter(b => b.texto === 'Deshacer').length !== 2) notas.push('FALLO: cada descartada debe poder deshacerse desde "Resueltas"');
+      }
+    } catch (e) {
+      notas.push('FALLO renderizando la lista resuelta: ' + e.message);
+    }
 
     // ── b) modal de confirmacion: es donde corre resumenAccion ──────────────
     try {
@@ -662,7 +698,7 @@ const F7 = {
       s2[iAccion] = { d: resultadoIa.discrepancias[0], idx: 0 };
       const c3 = montarConEstado(raiz, s2);
       const arbol2 = c3.IaResultado(props);
-      const modal = buscarNodo(arbol2, n => n.props && n.props.title === 'Confirmar accion');
+      const modal = buscarNodo(arbol2, n => n.props && n.props.className === 'ia-confirmar');
       if (!modal) {
         notas.push('FALLO: con accionSel puesto no se renderizo el modal de confirmacion -> resumenAccion no se ejercita');
       } else {
@@ -715,13 +751,13 @@ const F7 = {
       let btnC = null;
       try {
         const arbolC = cC.IaResultado(props);
-        btnC = buscarNodo(arbolC, n => n.type === 'button' && /Confirmar y aplicar/.test(textoDe(n)));
+        btnC = buscarNodo(arbolC, n => n.type === 'button' && /\bia-confirmar-btn\b/.test(n.props.className || ''));
       } catch (e3) {
         notas.push('FALLO [REPRO/' + caso.etiqueta + '] renderizando el modal: ' + e3.message);
         continue;
       }
       if (!btnC || typeof btnC.props.onClick !== 'function') {
-        notas.push('FALLO de sanidad [REPRO/' + caso.etiqueta + ']: no se encontro el boton "Confirmar y aplicar" del modal');
+        notas.push('FALLO de sanidad [REPRO/' + caso.etiqueta + ']: no se encontro el boton de confirmar del modal (clase ia-confirmar-btn)');
         continue;
       }
       await btnC.props.onClick();
@@ -4424,7 +4460,141 @@ const F25 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25];
+// ─── F26: IA Asistente v7, los tres pasos y sus estados ─────────────────────
+//
+// POR QUE EXISTE: F7 dibuja el resultado (la lista, el candado y la confirmacion), pero nadie dibuja
+// el CAMINO hasta ahi: conectar una IA, cargar el PDF (con su contrasena en linea), revisar lo leido
+// y lanzar el analisis. Lo que se mide son las decisiones del rediseno aprobado: la lectura es local
+// y el analisis es lo unico que envia datos (y el aviso dice a quien), el texto crudo va plegado con
+// lo oculto como etiqueta, cada estado (contrasena, analisis en curso, error del proveedor) se ve en
+// su sitio y la zona para soltar el PDF rechaza lo que no es PDF antes de leerlo.
+const F26 = {
+  id: 'F26',
+  nombre: 'IA Asistente v7: los tres pasos, la contrasena en linea, el texto plegado y los estados del analisis',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const texto = n => textoDe(n).replace(/\s+/g, ' ').trim();
+    const TJ = { id: 4, nombre: 'TARJETA F26', estado: 'activa', dia_corte: 30, ciclo_vigente: '2026-11', banco: 'BANCO F26' };
+    const irConfig = () => {}, activarDemo = () => {};
+    const props = (hasKey, demo) => ({ iaConfig: { provider: 'openai', model: 'gpt-5.6-sol', hasKey: hasKey }, onIaConfigChange: () => {},
+      tarjetas: [TJ], onGoConfig: irConfig, demoMode: !!demo, onActivarDemo: activarDemo, onSalirDemo: () => {}, onRefrescarTarjetas: () => {} });
+    const PDF = { name: 'extracto_f26.pdf', type: 'application/pdf', size: 217088 };
+    // Ranuras de IaAsistente: 0 tarjeta, 1 ciclo, 2 ciclos, 4 nombre del PDF, 5 archivo, 7 vista previa,
+    // 8 pide contrasena, 10 contrasena incorrecta, 12 analizando, 13 resultado, 14 error, 15 modelo.
+    const montar = (sem, p) => {
+      const c = montarConEstado(raiz, sem);
+      const toasts = [];
+      if (c.window) c.window.__addToast = (m, t) => toasts.push([m, t]);
+      return { c, toasts, arbol: c.IaAsistente(p || props(true)) };
+    };
+    const base = () => { const s = []; s[0] = '4'; s[1] = '2026-10'; s[2] = ['2026-11', '2026-10', '2026-09']; s[15] = 'gpt-5.6-sol'; return s; };
+    let m;
+    try { m = montar([]); } catch (e) { return resultado(false, {}, ['FALLO renderizando IaAsistente: ' + e.message]); }
+    const hk = m.c.__hooks;
+    if (!Array.isArray(hk[2]) || hk[5] !== null || hk[7] !== null || hk[13] !== null || hk[14] !== '' || hk[16] !== null || hk[17] !== false) {
+      return resultado(false, {}, ['FALLO de sanidad: cambiaron las ranuras de IaAsistente (2 ciclos, 5 archivo, 7 vista previa, 13 resultado, 14 error, 16 paso, 17 arrastre)']);
+    }
+    const pasosDe = a => nodosConClase(a, 'ia-paso').map(p => (p.props.className.replace('ia-paso', '').trim() || 'pendiente'));
+    const boton = (a, re) => buscarNodo(a, n => n.type === 'button' && re.test(texto(n)));
+
+    // ── [A] Sin conexion: los proveedores, y las dos salidas (Configuracion y el modo demo) ──
+    const sin = montar([], props(false)).arbol;
+    cifras.proveedores = nodosConClase(sin, 'ia-prov').length;
+    if (cifras.proveedores !== 4) F('[A]: sin IA conectada deben verse los 4 proveedores y se ven ' + cifras.proveedores);
+    const bCfg = boton(sin, /Ir a Configuración/), bDemo = boton(sin, /Probar modo demo/);
+    if (!bCfg || bCfg.props.onClick !== irConfig || !bDemo || bDemo.props.onClick !== activarDemo) F('[A]: faltan "Ir a Configuración" o "Probar modo demo", o no llevan a donde dicen');
+    if (pasosDe(sin).join() !== 'pendiente,pendiente,pendiente') F('[A]: sin IA los tres pasos se explican, ninguno esta en curso: ' + pasosDe(sin).join());
+
+    // ── [B] Paso 1: la zona para soltar, el filtro de PDF y la contrasena en linea ──
+    const p1 = montar(base());
+    if (pasosDe(p1.arbol).join() !== 'actual,pendiente,pendiente') F('[B]: sin PDF el paso actual es Documento: ' + pasosDe(p1.arbol).join());
+    const zona = nodosConClase(p1.arbol, 'ia-soltar')[0];
+    const bLeer = boton(p1.arbol, /^Leer extracto$/);
+    if (!zona) F('[B]: falta la zona para soltar el PDF');
+    if (!bLeer || !bLeer.props.disabled) F('[B]: sin PDF, "Leer extracto" debe estar deshabilitado');
+    if (zona) {
+      zona.props.onDrop({ preventDefault: () => {}, dataTransfer: { files: [{ name: 'foto.png', type: 'image/png' }] } });
+      if (p1.c.__setState.some(x => x.ranura === 5) || !p1.toasts.some(t => t[1] === 'error')) F('[B]: soltar algo que no es PDF debe rechazarse con un aviso, sin cargarlo');
+      zona.props.onDrop({ preventDefault: () => {}, dataTransfer: { files: [PDF] } });
+      const cargado = p1.c.__setState.filter(x => x.ranura === 5).pop();
+      if (!cargado || cargado.valor !== PDF) F('[B]: soltar un PDF en la zona debe cargarlo');
+    }
+    const sClave = base(); sClave[4] = PDF.name; sClave[5] = PDF; sClave[8] = true; sClave[10] = true;
+    const p1c = montar(sClave).arbol;
+    const archivo = nodosConClase(p1c, 'ia-archivo')[0];
+    const clave = archivo && buscarNodo(archivo, n => n.type === 'input' && n.props.type === 'password');
+    cifras.contrasena = clave ? clave.props.id : 'no';
+    if (!clave) F('[B]: con un PDF protegido la contrasena va en linea, dentro de la fila del archivo');
+    if (archivo && texto(archivo).indexOf('no abre el PDF') === -1) F('[B]: una contrasena incorrecta debe decirse junto al campo');
+    const abrir = boton(p1c, /Abrir y leer extracto/);
+    if (!abrir || abrir.props.disabled) F('[B]: con el PDF y la contrasena se debe poder "Abrir y leer extracto"');
+    if (nodosConClase(p1c, 'ia-soltar').length) F('[B]: con el PDF elegido la zona para soltar se reemplaza por la fila del archivo');
+
+    // ── [C] Paso 2: el resumen, el texto plegado, el aviso de envio y los estados del analisis ──
+    const PREVIEW = { paginas: 3, texto_redactado: 'Titular: [DATO_OCULTO]\nPAGO MINIMO: $100', redaccion: { nombres: 1, tarjetas: 1 }, perfil_configurado: true,
+      movimientos: { compras: [{}, {}], diferidas: [{}], avances: [], pago_minimo_app: 123456, banco_doc: 'Banco_F26', banco_doc_existe: true } };
+    const s2 = base(); s2[4] = PDF.name; s2[5] = PDF; s2[7] = PREVIEW;
+    const p2 = montar(s2);
+    cifras.pasos2 = pasosDe(p2.arbol).join();
+    if (cifras.pasos2 !== 'hecho,actual,pendiente') F('[C]: con la lectura lista el paso actual es Revision y Documento queda hecho: ' + cifras.pasos2);
+    const volver = buscarNodo(nodosConClase(p2.arbol, 'ia-paso')[0], n => n.type === 'button');
+    if (!volver) F('[C]: el paso hecho debe poder abrirse de nuevo');
+    else { volver.props.onClick(); const v = p2.c.__setState.filter(x => x.ranura === 16).pop(); if (!v || v.valor !== 1) F('[C]: pulsar Documento debe volver al paso 1'); }
+    const plegado = nodosConClase(p2.arbol, 'ia-texto')[0];
+    if (!plegado || plegado.type !== 'details') F('[C]: el texto extraido debe ir en un plegable');
+    else {
+      if (plegado.props.open) F('[C]: el texto crudo debe ir PLEGADO por defecto ("Ver texto extraído")');
+      if (!buscarNodo(plegado, n => n.type === 'mark')) F('[C]: lo oculto debe verse como etiqueta dentro del texto');
+      if (texto(plegado).indexOf('[DATO_OCULTO]') !== -1) F('[C]: el marcador crudo [DATO_OCULTO] no debe verse tal cual');
+    }
+    const aviso = nodosConClase(p2.arbol, 'ia-aviso').map(texto).join(' | ');
+    if (!/se envían a OpenAI/.test(aviso) || !/créditos/.test(aviso)) F('[C]: junto a "Analizar" debe decirse que se envia y a quien: ' + aviso.slice(0, 120));
+    const modelo = buscarNodo(p2.arbol, n => n.type === 'select' && n.props.id === 'ia-modelo');
+    const bAnalizar = boton(p2.arbol, /^Analizar con IA$/);
+    if (!modelo || modelo.props.disabled) F('[C]: el selector de modelo debe estar disponible antes de analizar');
+    if (!bAnalizar || bAnalizar.props.disabled) F('[C]: falta "Analizar con IA" habilitado');
+    if (texto(p2.arbol).indexOf('Datos ocultos') === -1 || texto(p2.arbol).indexOf('1 nombre y 1 número de tarjeta') === -1) F('[C]: el resumen debe decir que datos se ocultaron, en castellano');
+    const sCurso = s2.slice(); sCurso[12] = true;
+    const curso = montar(sCurso).arbol;
+    const modeloC = buscarNodo(curso, n => n.type === 'select' && n.props.id === 'ia-modelo');
+    const bCurso = boton(curso, /Analizando/);
+    if (!bCurso || !bCurso.props.disabled || !modeloC || !modeloC.props.disabled || !buscarNodo(curso, n => n.props && n.props.role === 'progressbar')) F('[C]: en curso, el boton gira deshabilitado, el modelo queda fijo y hay una barra de progreso');
+    const sErr = s2.slice(); sErr[14] = 'Limite de uso alcanzado (rate limit) o sin credito disponible.';
+    const err = montar(sErr).arbol;
+    const caja = nodosConClase(err, 'ia-error')[0];
+    if (!caja || texto(caja).indexOf('Limite de uso alcanzado') === -1) F('[C]: el error del proveedor debe mostrarse con su mensaje');
+    if (!boton(err, /Intentar de nuevo/)) F('[C]: tras un error, el boton dice "Intentar de nuevo"');
+
+    // ── [D] Paso 3: el resultado se dibuja con IaResultado ──
+    const s3 = s2.slice(); s3[13] = { conciliacion_pago_minimo: { pago_minimo_extracto: 200, pago_minimo_app: 100 }, discrepancias: [] };
+    const p3m = montar(s3), p3 = p3m.arbol;
+    cifras.pasos3 = pasosDe(p3).join();
+    if (cifras.pasos3 !== 'hecho,hecho,actual') F('[D]: con resultado el paso actual es Conciliacion: ' + cifras.pasos3);
+    if (!buscarNodo(p3, n => n.type === p3m.c.IaResultado)) F('[D]: el paso 3 debe dibujar IaResultado');
+
+    // ── [E] Lo que no se ve en el arbol: el raton, la letra y el encabezado ──
+    const css = leer(INDEX(raiz));
+    ['.ia-dif .b { visibility: hidden; }', '.ia-dif:hover .b { visibility: visible; }', '.ia-paso.actual .num'].forEach(r => { if (css.indexOf(r) === -1) F('[E]: falta en el CSS: ' + r); });
+    if (/\.ia-[a-z-]+:focus-within/.test(css)) F('[E]: las acciones de fila aparecen solo con el raton encima, sin :focus-within');
+    const ia = leer(path.join(raiz, 'public', 'js', 'ia.js'));
+    if (/monospace|Consolas/.test(ia)) F('[E]: volvio la letra monoespaciada al Asistente');
+    if (/view === 'ia' \? 'IA Asistente'/.test(leer(path.join(raiz, 'public', 'js', 'app.js')))) F('[E]: el encabezado repite el titulo que ya trae la pantalla');
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'el texto crudo del extracto vuelve a mostrarse abierto en la revision (deja de ir plegado)',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'ia.js');
+    const src = leer(p);
+    const aguja = "e('details', { className: 'ia-texto' },";
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro el plegable del texto extraido en ia.js');
+    fs.writeFileSync(p, src.replace(aguja, "e('details', { className: 'ia-texto', open: true },"), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;
