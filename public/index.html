@@ -1243,6 +1243,251 @@ select.cf-input option { background: var(--surface); color: var(--text); }
 .cf-btn.prim:disabled:hover { opacity: .45; }
 .cf-chip-ok { height: 22px; margin-left: 8px; vertical-align: -4px; }
 .cf-agregar > .cf-input { flex: 1; min-width: 0; }
+/* ═══ IA ASISTENTE v7 ═══ */
+/* Tres pasos arriba (Documento, Revision, Conciliacion); debajo, solo el paso que se esta viendo. */
+.ia-hd { display: flex; align-items: center; gap: 10px; }
+.ia-punto { width: 7px; height: 7px; border-radius: 50%; background: var(--good); flex-shrink: 0; }
+.ia-punto.demo { background: var(--accent); }
+.ia-punto.off { background: var(--text-3); }
+.ia-pasos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 4px 0 30px; padding: 0; list-style: none; }
+.ia-paso { display: flex; align-items: center; min-width: 0; }
+.ia-paso:not(:last-child)::after { content: ''; flex: 1 1 24px; min-width: 24px; height: 1px; margin: 0 20px 0 14px; background: var(--line-strong); }
+.ia-paso.hecho:not(:last-child)::after { background: color-mix(in srgb, var(--text-3) 70%, transparent); }
+.ia-paso-ir { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 4px 8px 4px 0; border: 0; border-radius: 10px; background: none; font: inherit; color: inherit; text-align: left; }
+button.ia-paso-ir { cursor: pointer; }
+button.ia-paso-ir:hover .t { color: var(--text); }
+button.ia-paso-ir:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ia-paso .num { width: 28px; height: 28px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid var(--line-strong); font-size: 13px; font-weight: 600; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.ia-paso .txt { min-width: 0; }
+.ia-paso .t { display: block; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--text-3); white-space: nowrap; }
+.ia-paso .s { display: block; font-size: 12.5px; line-height: 18px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ia-paso.hecho .num { border-color: transparent; background: var(--surface-3); color: var(--text); }
+.ia-paso.hecho .t { color: var(--text-2); }
+.ia-paso.actual .num { border-color: transparent; background: var(--inverse-bg); color: var(--inverse-text); }
+.ia-paso.actual .t { color: var(--text); }
+.ia-paso.actual .s { color: var(--text-2); }
+
+/* Paneles: el par del Resumen (uno ancho y uno lateral). */
+.ia-top { align-items: start; }
+.ia-h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; }
+.ia-p { font-size: 13.5px; color: var(--text-2); line-height: 1.55; margin-top: 8px; max-width: 640px; }
+.ia-acciones { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 14px; margin-top: 26px; }
+.ia-acciones .nota { font-size: 12.5px; color: var(--text-3); line-height: 1.45; }
+.ia-nota { display: block; font-size: 12px; color: var(--text-3); margin-top: 7px; line-height: 1.45; }
+.ia-nota-demo { font-size: 12.5px; margin-top: 14px; }
+.ia .btn-v7.off, .ia .btn-v7:disabled { opacity: .32; cursor: not-allowed; }
+.ia .btn-v7.off:hover, .ia .btn-v7:disabled:hover { opacity: .32; }
+.ia .btn-v7:focus-visible, .ia .btn-ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Campos: los de la Calculadora. */
+.ia-fila2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 22px; }
+.ia-campo > label { display: block; font-size: 12.5px; color: var(--text-3); margin-bottom: 8px; }
+.ia-control { position: relative; }
+.ia-input { width: 100%; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--text); font: inherit; font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; appearance: none; -webkit-appearance: none; transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
+.ia-input::placeholder { color: var(--text-3); opacity: .7; font-weight: 400; }
+.ia-input:hover { border-color: var(--line-strong); }
+.ia-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+.ia-input:disabled { color: var(--text-3); cursor: default; }
+.ia-input:disabled:hover { border-color: var(--line); }
+select.ia-input { padding-right: 40px; cursor: pointer; }
+select.ia-input:disabled { cursor: default; }
+select.ia-input option { background: var(--surface); color: var(--text); }
+.ia-control > .ia-flecha { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.ia-control > .ia-izq { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.ia-control.con-izq .ia-input { padding-left: 42px; }
+.ia-campo.error .ia-input { border-color: var(--crit); }
+.ia-campo.error .ia-input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--crit) 18%, transparent); }
+.ia-error-linea { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--crit-text); margin-top: 7px; }
+
+/* Avisos: neutros, con el icono como unica senal de color. El error lleva un borde rojo tenue. */
+.ia-aviso { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; margin-top: 18px; border-radius: 12px; background: var(--surface-2); font-size: 13px; color: var(--text-2); line-height: 1.5; }
+.ia-aviso > svg, .ia-error > svg, .ia-aviso-pdf > svg { flex-shrink: 0; margin-top: 2px; }
+.ia-aviso b, .ia-error b, .ia-aviso-pdf b { display: block; font-weight: 600; color: var(--text); }
+.ia-aviso .ia-link, .ia-error .ia-link { display: flex; margin-top: 8px; }
+.ia-demo { margin: 0 0 22px; }
+.ia-demo b { display: inline; }
+.ia-error { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; padding: 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--crit) 40%, transparent); font-size: 13px; color: var(--text-2); line-height: 1.5; overflow-wrap: anywhere; }
+.ia-error-suelto { margin: 0 0 22px; }
+
+/* Sin conexion: los proveedores son filas, como en Configuracion. */
+.ia-provs { margin-top: 22px; border-top: 1px solid var(--line); }
+.ia-prov { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.ia-prov .txt { flex: 1; min-width: 0; }
+.ia-prov .n { display: block; font-size: 14px; font-weight: 500; }
+.ia-prov .s { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 2px; line-height: 1.45; }
+.ia-prov .dom { opacity: .8; }
+.ia-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: transparent; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.ia-btn:hover { background: var(--surface-2); color: var(--text); border-color: var(--line-strong); }
+.ia-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Que pasa con el extracto: tres lineas con icono, sin cajas. */
+.ia-viaje { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 18px; }
+.ia-viaje li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; align-items: start; font-size: 13.5px; color: var(--text-2); line-height: 1.5; }
+.ia-viaje .ic { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--surface-3); color: var(--text-2); }
+.ia-viaje b { display: block; font-weight: 500; color: var(--text); }
+
+/* Paso 1: la zona para soltar el PDF y, ya elegido, su fila (con la contrasena en linea si la pide). */
+.ia-soltar { width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 216px; margin-top: 22px; padding: 28px; border: 1.5px dashed var(--line-strong); border-radius: 16px; background: transparent; font: inherit; color: inherit; text-align: center; cursor: pointer; transition: background .15s var(--ease), border-color .15s var(--ease); }
+.ia-soltar:hover, .ia-soltar.encima { background: var(--surface-2); border-color: color-mix(in srgb, var(--text-3) 70%, transparent); }
+.ia-soltar.encima { border-style: solid; }
+.ia-soltar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ia-soltar .circ { width: 46px; height: 46px; margin-bottom: 10px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--surface-3); color: var(--text-2); }
+.ia-soltar .t { font-size: 15px; font-weight: 500; color: var(--text); }
+.ia-soltar .s { font-size: 13px; color: var(--text-3); }
+.ia-soltar .s u { color: var(--text-2); text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.ia-soltar .m { font-size: 12px; color: var(--text-3); margin-top: 12px; opacity: .85; }
+.ia-archivo { margin-top: 22px; border: 1px solid var(--line); border-radius: 14px; }
+.ia-archivo-fila { display: flex; align-items: center; gap: 14px; padding: 14px 12px 14px 16px; }
+.ia-archivo .doc { width: 36px; height: 42px; flex-shrink: 0; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--surface-3); color: var(--text-2); }
+.ia-archivo .txt { flex: 1; min-width: 0; }
+.ia-archivo .n { display: block; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ia-archivo .s { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+.ia-ib { width: 32px; height: 32px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 9px; background: transparent; color: var(--text-3); cursor: pointer; }
+.ia-ib:hover { background: var(--surface-3); color: var(--text); }
+.ia-ib.peligro:hover { color: var(--crit-text); }
+.ia-ib:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ia-clave { padding: 16px 16px 18px; border-top: 1px solid var(--line); }
+.ia-clave .ia-campo { max-width: 420px; }
+.ia-aviso-pdf { display: flex; gap: 10px; align-items: flex-start; padding: 14px 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--text-2); line-height: 1.5; }
+
+/* Paso 2: lo que se leyo, en cifras; al lado, el modelo y el boton de analizar. */
+.ia-archivo-nombre { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ia-kvs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px 24px; margin-top: 18px; }
+.ia-kvs.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ia-kvs .ds-kv .v { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ia-kv-s { display: block; font-size: 12px; color: var(--text-3); margin-top: 3px; line-height: 1.4; }
+.ia-bloque + .ia-bloque, .ia-aviso + .ia-bloque { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--line); }
+.ia-bloque-t { font-size: 12.5px; color: var(--text-3); }
+.ia-bloque-t b { font-weight: 500; color: var(--text-2); }
+.ia-analizar .ia-campo { margin-top: 20px; }
+.ia-analizar .btn-v7.ancho { width: 100%; height: 44px; justify-content: center; margin-top: 18px; }
+.ia-link { display: inline-flex; align-items: center; gap: 7px; margin-top: 16px; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--text-2); cursor: pointer; }
+.ia-link:hover { color: var(--text); }
+.ia-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.ia-link-s { display: block; font-size: 12px; color: var(--text-3); margin-top: 3px; }
+.ia-analizar .ia-link { display: flex; }
+
+/* Analizando: el boton gira y una barra fina avanza. Nada mas se mueve. */
+.ia .btn-v7.ocupado, .ia .btn-v7.ocupado:disabled { opacity: .78; cursor: progress; }
+.ia-girando { width: 15px; height: 15px; flex-shrink: 0; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--inverse-text) 28%, transparent); border-top-color: var(--inverse-text); animation: ia-giro .8s linear infinite; }
+.ia-girando.tenue { border-color: color-mix(in srgb, var(--text-3) 35%, transparent); border-top-color: var(--text-2); }
+@keyframes ia-giro { to { transform: rotate(360deg); } }
+.ia-barra { position: relative; height: 3px; margin-top: 18px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.ia-barra::after { content: ''; position: absolute; top: 0; bottom: 0; left: -35%; width: 35%; border-radius: 2px; background: var(--text-3); animation: ia-barra 1.6s var(--ease) infinite; }
+@keyframes ia-barra { to { left: 100%; } }
+.ia-espera { font-size: 12.5px; color: var(--text-3); line-height: 1.5; margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) { .ia-girando, .ia-barra::after { animation: none; } .ia-barra::after { left: 0; width: 40%; } }
+
+/* El texto extraido: plegado. Lo oculto se ve como una etiqueta. */
+.ia-texto, .ia-explicacion, .ia-resueltas, .ia-reanalizar { margin-top: 28px; }
+:is(.ia-texto, .ia-explicacion, .ia-resueltas, .ia-reanalizar) > summary { display: inline-flex; align-items: center; gap: 8px; list-style: none; font-size: 13.5px; font-weight: 500; color: var(--text-2); cursor: pointer; user-select: none; }
+:is(.ia-texto, .ia-explicacion, .ia-resueltas, .ia-reanalizar) > summary::-webkit-details-marker { display: none; }
+:is(.ia-texto, .ia-explicacion, .ia-resueltas, .ia-reanalizar) > summary:hover { color: var(--text); }
+:is(.ia-texto, .ia-explicacion, .ia-resueltas, .ia-reanalizar) > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+:is(.ia-texto, .ia-explicacion, .ia-resueltas, .ia-reanalizar) > summary > svg { transition: transform .15s var(--ease); }
+:is(.ia-texto, .ia-explicacion, .ia-resueltas, .ia-reanalizar)[open] > summary > svg { transform: rotate(90deg); }
+.ia-texto > summary .s { font-weight: 400; color: var(--text-3); }
+.ia-crudo { margin: 14px 0 0; max-height: 360px; overflow: auto; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-size: 12.5px; line-height: 1.7; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.ia-crudo mark { padding: 1px 6px; border-radius: 5px; background: var(--surface-3); color: var(--text-3); font-size: 11px; font-weight: 500; letter-spacing: .02em; }
+
+/* Paso 3: la diferencia en grande y la comparacion Extracto contra App en dos barras. */
+.ia-hero .dash-hero-figure { font-size: clamp(40px, 2.4vw + 18px, 58px); }
+.ia-dif-sub { font-size: 13.5px; color: var(--text-2); margin-top: 12px; }
+.ia-comp { display: grid; gap: 14px; margin-top: 30px; }
+.ia-comp-fila { display: grid; grid-template-columns: 136px minmax(0, 1fr) 112px; align-items: center; gap: 16px; font-size: 13px; }
+.ia-comp-fila .k { color: var(--text-3); }
+.ia-comp-fila .v { text-align: right; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ia-comp-barra { display: flex; gap: 2px; height: 8px; }
+.ia-comp-barra i { display: block; height: 100%; min-width: 0; border-radius: 4px; }
+.ia-comp-barra .base { background: var(--text-3); }
+.ia-comp-barra .dif { background: var(--warn); }
+.ia-comp-barra .vacio { background: var(--track); }
+.ia-chip-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+.ia-explicacion { margin-top: 22px; }
+.ia-explicacion ul { margin: 12px 0 0; padding-left: 18px; font-size: 13px; color: var(--text-2); line-height: 1.55; }
+.ia-explicacion li + li { margin-top: 4px; }
+.ia-explica { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 26px; font-size: 13px; color: var(--text-2); }
+.ia-explica > svg { flex-shrink: 0; }
+.ia-del-analisis .ds-rows { margin-top: 10px; padding-top: 0; }
+.ia-del-analisis .ds-row { padding: 10px 0; }
+.ia-del-analisis .ds-row .v { white-space: nowrap; }
+
+/* La lista: el libro de Mis compras y Terceros, de mayor a menor impacto. */
+.ia-lista-cab, .ia-dif { display: grid; grid-template-columns: minmax(0, 1fr) 112px 112px 116px 236px; gap: 0 16px; align-items: start; }
+.ia-lista-cab { padding: 6px 12px 12px; font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--line-strong); }
+.ia-lista-cab .r, .ia-dif .r { text-align: right; }
+.ia-dif { padding: 15px 12px; border-bottom: 1px solid var(--line); }
+.ia-dif:hover { background: var(--surface-2); }
+.ia-dif-txt { min-width: 0; }
+.ia-dif .n { display: block; font-size: 14px; font-weight: 500; line-height: 21px; overflow-wrap: anywhere; }
+.ia-dif .desc { display: block; font-size: 13px; color: var(--text-3); line-height: 1.45; margin-top: 3px; overflow-wrap: anywhere; }
+.ia-dif .desc b { font-weight: 500; color: var(--text-2); }
+.ia-dif .en-linea { display: none; font-size: 12.5px; color: var(--text-2); margin-top: 5px; font-variant-numeric: tabular-nums; }
+.ia-extra { display: block; margin-top: 6px; font-size: 12.5px; color: var(--text-2); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.ia-extra > span { display: block; }
+.ia-nota-fila { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; font-size: 12.5px; color: var(--text-2); line-height: 1.45; }
+.ia-nota-fila > svg { flex-shrink: 0; margin-top: 1px; }
+.ia-nota-fila b { font-weight: 600; color: var(--text); }
+.ia-dif .m { font-size: 13.5px; line-height: 21px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ia-dif .imp { font-size: 14px; font-weight: 600; line-height: 21px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ia-dif .nada { color: var(--text-3); font-weight: 400; }
+.ia-dif .acc { display: flex; justify-content: flex-end; align-items: center; gap: 4px; margin-top: -4px; }
+.ia-dif .b { visibility: hidden; }
+.ia-dif:hover .b { visibility: visible; }
+.ia-accion { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.ia-accion:hover:not(:disabled) { background: var(--surface-3); }
+.ia-accion:disabled { opacity: .4; cursor: not-allowed; }
+.ia-accion:focus-visible, .ia-descartar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ia-descartar { display: inline-flex; align-items: center; height: 30px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text-3); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.ia-descartar:hover { background: var(--surface-3); color: var(--text); }
+.ia-quedan { display: flex; justify-content: space-between; gap: 16px; padding: 14px 12px 0; font-size: 12.5px; color: var(--text-3); }
+.ia-lista-vacia { display: flex; align-items: center; gap: 8px; padding: 26px 12px; font-size: 13.5px; color: var(--text-2); border-bottom: 1px solid var(--line); }
+.ia-resueltas { margin-top: 22px; }
+.ia-res-lista { margin-top: 10px; }
+.ia-res-fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.ia-res-fila .n { font-weight: 500; color: var(--text-2); overflow-wrap: anywhere; }
+.ia-res-fila .s { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+.ia-res-fila .ok { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); white-space: nowrap; }
+
+/* El cierre: fijar la cifra del banco es lo ultimo, cuando la lista ya quedo resuelta. */
+.ia-cierre { display: flex; align-items: center; gap: 24px; margin-top: 40px; padding: 24px 28px; }
+.ia-cierre .txt { flex: 1; min-width: 0; }
+.ia-cierre .t { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.ia-cierre .s { font-size: 13px; color: var(--text-3); line-height: 1.5; margin-top: 4px; max-width: 760px; }
+.ia-cierre-ok { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+
+/* Reanalizar con una aclaracion: plegado al final. */
+.ia-reanalizar { margin-top: 30px; }
+.ia-reanalizar-cuerpo { margin-top: 14px; max-width: 760px; }
+.ia-reanalizar .ia-nota { margin: 0 0 12px; font-size: 12.5px; }
+.ia-area { height: auto; min-height: 92px; padding: 12px 14px; line-height: 1.5; resize: vertical; font-size: 14px; font-weight: 400; }
+.ia-reanalizar .ia-acciones { margin-top: 14px; }
+
+/* La confirmacion: lo que va a cambiar, en limpio, dentro del modal base. */
+.ia-confirmar-txt { font-size: 14px; color: var(--text-2); line-height: 1.55; }
+.ia-filas { margin-top: 16px; padding: 2px 16px; border: 1px solid var(--line); border-radius: 12px; }
+.ia-filas > div { display: flex; justify-content: space-between; gap: 18px; padding: 11px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.ia-filas > div:first-child { border-top: 0; }
+.ia-filas .k { color: var(--text-3); flex-shrink: 0; }
+.ia-filas .v { color: var(--text); font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ia-confirmar .ia-aviso { margin-top: 12px; }
+
+@media (max-width: 1320px) {
+  .ia-lista-cab, .ia-dif { grid-template-columns: minmax(0, 1fr) 116px 236px; }
+  .ia-lista-cab .col-ext, .ia-lista-cab .col-app, .ia-dif .col-ext, .ia-dif .col-app { display: none; }
+  .ia-dif .en-linea { display: block; }
+  .ia-kvs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1240px) {
+  .ia-kvs, .ia-kvs.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
+  .ia-paso .s { display: none; }
+  .ia-lista-cab, .ia-dif { grid-template-columns: minmax(0, 1fr) 104px 216px; gap: 0 12px; }
+  .ia-cierre { flex-wrap: wrap; }
+  .ia-kvs, .ia-kvs.tres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ia-comp-fila { grid-template-columns: 134px minmax(0, 1fr) 104px; gap: 12px; }
+}
 </style>
 </head>
 <body>

@@ -90,7 +90,6 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
   const c = (resultado && resultado.conciliacion_pago_minimo) || {};
   const disc = Array.isArray(resultado && resultado.discrepancias) ? resultado.discrepancias : [];
   const pagos = Array.isArray(resultado && resultado.pagos_detectados) ? resultado.pagos_detectados : [];
-  const sevColor = (s) => s === 'alta' ? '#f87171' : (s === 'media' ? 'var(--warning)' : 'var(--text-muted)');
   const [accionSel, setAccionSel] = useState(null);   // { d, idx }
   const [aplicando, setAplicando] = useState(false);
   const [aplicadas, setAplicadas] = useState({});
@@ -151,7 +150,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       tasa_intl_incorrecta: 'Tasa internacional incorrecta', fecha_pago_movida: 'Fecha de pago movida',
       reverso_detectado: 'Reverso detectado', mover_ciclo: 'Mover de ciclo', diferida_omitida: 'Diferida omitida',
       pago_omitido: 'Pago no registrado', compra_no_facturada: 'Compra que el banco no facturó',
-      pago_minimo_oficial: 'Pago mínimo del extracto', intereses_corrientes: 'Intereses del extracto',
+      pago_minimo_oficial: 'Pago mínimo del extracto', intereses_corrientes: 'Intereses del extracto', corte_desfasado: 'Desfase de la fecha de corte',
       fecha_corrida: 'Fecha corrida junto al corte', otro: 'Otra discrepancia'
     };
     if (map[tipo]) return map[tipo];
@@ -166,7 +165,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       reprogramar_cuotas: 'Reprogramar cuotas', actualizar_tasa_intl: 'Actualizar tasa internacional',
       actualizar_fecha_pago: 'Actualizar fecha de pago', fecha_corte_movida: 'Aplicar corte adelantado',
       convertir_a_diferida: 'Convertir a diferida', crear_diferida_omitida: 'Crear diferida omitida', reversar_compra: 'Reversar compra', anular_plan: 'Anular compra',
-      registrar_pago: 'Registrar pago', fijar_pago_minimo_oficial: 'Usar el pago minimo del extracto', ninguna: 'Sin acción',
+      registrar_pago: 'Registrar pago', fijar_pago_minimo_oficial: 'Usar el pago mínimo del extracto', ninguna: 'Sin acción',
       marcar_nacional: 'Marcar como nacional (0%)', marcar_internacional: 'Marcar como internacional'
     };
     if (map[op]) return map[op];
@@ -219,30 +218,30 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     const op = d.accion_sugerida ? d.accion_sugerida.operacion : 'ninguna';
     const p = paramsDe(d);
     const cid = p.compra_id != null ? p.compra_id : d.compra_id;
-    if (op === 'crear_compra') return { titulo: 'Crear compra nueva', endpoint: 'POST /api/compras', filas: [['Descripcion', p.descripcion || d.descripcion || ''], ['Valor', fmtCOP(p.valor_cop != null ? p.valor_cop : d.valor_extracto)], ['Ciclo', ciclo], ['Fecha', p.fecha || (ciclo + '-15')]] };
+    if (op === 'crear_compra') return { titulo: 'Crear la compra', endpoint: 'POST /api/compras', filas: [['Descripción', p.descripcion || d.descripcion || ''], ['Valor', fmtCOP(p.valor_cop != null ? p.valor_cop : d.valor_extracto)], ['Ciclo', ciclo], ['Fecha', p.fecha || (ciclo + '-15')]] };
     if (op === 'eliminar_compra') {
       // Accion DESTRUCTIVA e irreversible: el resumen se arma con los datos REALES de la compra tomados
       // de la tabla (no los que reporta la IA), para que la confirmacion no sea a ciegas.
       const t = comprasTj.find(x => String(x.id) === String(cid));
       if (!t) return { titulo: 'Eliminar la compra de la app', endpoint: 'DELETE /api/compras/' + cid, filas: [
         ['Compra', '#' + cid],
-        ['ATENCION', 'no se encontro esa compra en esta tarjeta: no se eliminara nada']
+        ['ATENCION', 'no se encontró esa compra en esta tarjeta: no se eliminará nada']
       ] };
       const filas = [
         ['Compra', '#' + t.id + ' - ' + (t.descripcion || '')],
         ['Valor', fmtCOP(t.valor_cop)],
         ['Fecha', t.fecha || ''],
-        ['Motivo', 'el banco no la facturo en este extracto']
+        ['Motivo', 'el banco no la facturó en este extracto']
       ];
       if (t.persona_nombre || t.persona_id) filas.push(['Responsable', t.persona_nombre || ('persona #' + t.persona_id)]);
       if (t.monto_bolsillo > 0) filas.push(['Dinero apartado', fmtCOP(t.monto_bolsillo)]);
       // Borrar la ultima compra que referencia una diferida borra TAMBIEN la diferida: el usuario debe
       // saber que se lleva por delante la tabla de amortizacion completa, no una sola cuota.
-      if (t.diferida_id) filas.push(['OJO', 'es una compra a cuotas: se elimina tambien su plan de amortizacion']);
+      if (t.diferida_id) filas.push(['OJO', 'es una compra a cuotas: se elimina también su plan de amortización']);
       filas.push(['ATENCION', 'se borra de forma definitiva y no se puede deshacer']);
       return { titulo: 'Eliminar la compra de la app', endpoint: 'DELETE /api/compras/' + cid, filas };
     }
-    if (op === 'editar_valor') return { titulo: 'Editar valor de la compra', endpoint: 'PUT /api/compras/' + cid, filas: [['Compra', '#' + cid], ['Valor actual (app)', fmtCOP(d.valor_app)], ['Nuevo valor (extracto)', fmtCOP(p.valor_cop != null ? p.valor_cop : d.valor_extracto)]] };
+    if (op === 'editar_valor') return { titulo: 'Cambiar el valor de la compra', endpoint: 'PUT /api/compras/' + cid, filas: [['Compra', '#' + cid], ['Valor actual (app)', fmtCOP(d.valor_app)], ['Nuevo valor (extracto)', fmtCOP(p.valor_cop != null ? p.valor_cop : d.valor_extracto)]] };
     if (op === 'mover_ciclo') {
       // El resumen se arma con los datos REALES de la tabla, no con los que reporta la IA. En una compra
       // DIVIDIDA se listan todas las partes: el usuario tiene que ver que se mueven juntas y por cuanto.
@@ -250,22 +249,22 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       const destino = p.ciclo || ciclo;
       const partes = partesDeGrupo(comprasTj, t);
       if (partes.length > 1) {
-        return { titulo: 'Reasignar al ciclo (compra dividida)', endpoint: 'PUT /api/compras/:id  (x' + partes.length + ')', filas: [
+        return { titulo: 'Mover la compra dividida de ciclo', endpoint: 'PUT /api/compras/:id  (x' + partes.length + ')', filas: [
           ['Compra', (t.descripcion || '') + '  ·  ' + partes.length + ' partes'],
           ['Partes', partes.map(x => '#' + x.id + ' ' + fmtCOP(x.valor_cop)).join('   |   ')],
           ['Total', fmtCOP(partes.reduce((s, x) => s + (Number(x.valor_cop) || 0), 0))],
           ['Ciclo actual', t.ciclo],
           ['Nuevo ciclo', destino],
-          ['Alcance', 'se mueven TODAS las partes juntas (una compra dividida vive entera en un solo ciclo)'],
+          ['Alcance', 'se mueven todas las partes juntas: una compra dividida vive entera en un solo ciclo'],
           ['Dinero apartado', 'se conserva en cada parte'],
-          ['Conserva su fecha real', 'si']
+          ['Conserva su fecha real', 'sí']
         ] };
       }
-      return { titulo: 'Reasignar al ciclo (manual)', endpoint: 'PUT /api/compras/' + cid, filas: [
+      return { titulo: 'Mover la compra de ciclo', endpoint: 'PUT /api/compras/' + cid, filas: [
         ['Compra', '#' + cid + (t ? '  ' + (t.descripcion || '') : '')],
         ['Ciclo actual', t ? t.ciclo : '(no se pudo leer)'],
         ['Nuevo ciclo', destino],
-        ['Conserva su fecha real', 'si']
+        ['Conserva su fecha real', 'sí']
       ] };
     }
     if (op === 'reprogramar_cuotas') {
@@ -278,7 +277,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       filasRepro.push(['Cuotas ya facturadas', 'se sellan como registro histórico; solo el saldo vivo recibe el plan nuevo']);
       return { titulo: 'Reprogramar número de cuotas', endpoint: 'POST /api/compras/' + cid + '/reprogramar-saldo (si el plan ya facturó cuotas) · POST /api/diferidas/(de #' + cid + ')/reprogramar (si no)', filas: filasRepro };
     }
-    if (op === 'convertir_a_diferida') return { titulo: 'Convertir compra de contado a cuotas (diferida)', endpoint: 'POST /api/compras/' + cid + '/convertir-a-diferida', filas: [['Compra', '#' + cid], ['Pasa de', '1 cuota (contado)'], ['Nuevo total de cuotas', String(p.num_cuotas || '')], ['Cobra intereses', (p.cobrar_intereses === false ? 'no' : 'si')], ['Conserva su fecha real', 'si']] };
+    if (op === 'convertir_a_diferida') return { titulo: 'Pasar la compra de contado a cuotas', endpoint: 'POST /api/compras/' + cid + '/convertir-a-diferida', filas: [['Compra', '#' + cid], ['Pasa de', '1 cuota (contado)'], ['Nuevo total de cuotas', String(p.num_cuotas || '')], ['Cobra intereses', (p.cobrar_intereses === false ? 'no' : 'sí')], ['Conserva su fecha real', 'sí']] };
     if (op === 'actualizar_tasa_intl') {
       const grupos = Array.isArray(p.grupos) ? p.grupos : (p.tasa_intl != null ? [{ tasa_intl: p.tasa_intl, compra_ids: p.compra_ids || [] }] : []);
       const nTotal = grupos.reduce((s, g) => s + ((g.compra_ids || []).length), 0);
@@ -290,26 +289,26 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       const ids = Array.isArray(p.compra_ids) ? p.compra_ids : (cid != null ? [cid] : []);
       const filas = [['Compra', ((/"([^"]+)"/.exec(d.descripcion || '') || [])[1]) || ('#' + ids[0])], ['Partes', String(ids.length)], ['Ciclo', ciclo]];
       if (op === 'marcar_internacional') filas.push(['Tasa del extracto', fmtPct(p.tasa_intl)]);
-      filas.push(['Efecto', op === 'marcar_nacional' ? 'deja de sumarle interes internacional (el banco la cobra al 0%)' : 'empieza a sumarle interes internacional con la tasa del extracto']);
+      filas.push(['Efecto', op === 'marcar_nacional' ? 'deja de sumarle interés internacional (el banco la cobra al 0%)' : 'empieza a sumarle interés internacional con la tasa del extracto']);
       return { titulo: op === 'marcar_nacional' ? 'Marcar como compra nacional' : 'Marcar como compra internacional', endpoint: 'POST /api/compras/clasificar-intl', filas };
     }
     if (op === 'actualizar_fecha_pago') {
       const fp = p.fecha_pago != null ? p.fecha_pago : d.fecha_extracto;
       return { titulo: 'Ajustar la fecha de pago de este ciclo', endpoint: 'PUT /api/extractos/fecha-pago-custom',
-        filas: [['Fecha en la app', fmtDate(d.fecha_app)], ['Fecha del extracto', fmtDate(fp)], ['Ciclo', ciclo], ['Alcance', 'solo cambia lo que ves; no afecta intereses ni pago minimo']] };
+        filas: [['Fecha en la app', fmtDate(d.fecha_app)], ['Fecha del extracto', fmtDate(fp)], ['Ciclo', ciclo], ['Alcance', 'solo cambia lo que ves; no afecta intereses ni el pago mínimo']] };
     }
     if (op === 'fecha_corte_movida') {
       const fc = p.fecha_corte != null ? p.fecha_corte : d.fecha_extracto;
       return { titulo: 'Fijar el corte adelantado de este ciclo', endpoint: 'POST /api/compras/aplicar-corte-ciclo',
-        filas: [['Corte que calculo la app', fmtDate(d.fecha_app)], ['Corte real del extracto', fmtDate(fc)], ['Ciclo', p.ciclo || ciclo], ['Efecto', 'las compras posteriores al corte pasan al ciclo siguiente (ahora y a futuro)']] };
+        filas: [['Corte que calculó la app', fmtDate(d.fecha_app)], ['Corte real del extracto', fmtDate(fc)], ['Ciclo', p.ciclo || ciclo], ['Efecto', 'las compras posteriores al corte pasan al ciclo siguiente (ahora y a futuro)']] };
     }
     if (op === 'anular_plan') {
       // ANULACION: el banco cargo y anulo el mismo dia con la misma autorizacion, asi que nunca entro
       // al extracto. Distinto de un reverso, donde el cargo SI se facturo.
-      return { titulo: 'Anular compra (el banco la anulo, no entro al extracto)',
+      return { titulo: 'Anular la compra (el banco la anuló y no entró al extracto)',
         endpoint: 'POST /api/compras/' + cid + '/anular-plan',
         filas: [['Compra', '#' + cid + '  ' + (d.descripcion || '')],
-          ['Efecto', 'deja de proyectar cuotas y de contar como deuda; la fila se conserva para auditoria'],
+          ['Efecto', 'deja de proyectar cuotas y de contar como deuda; la fila se conserva para auditoría'],
           ['Si es de un tercero', 'lo que ya te haya adelantado queda como saldo a favor suyo']] };
     }
     if (op === 'reversar_compra') {
@@ -327,12 +326,12 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       let co = ciclo;
       try { const pr = String(ciclo).split('-'); let y = Number(pr[0]), mm = Number(pr[1]) - (N - 1); while (mm < 1) { mm += 12; y -= 1; } co = y + '-' + String(mm).padStart(2, '0'); } catch (e) {}
       return { titulo: 'Crear diferida omitida (compra a cuotas que la app no tiene)', endpoint: 'POST /api/diferidas/crear-omitida', filas: [
-        ['Descripcion', p.descripcion || d.descripcion || ''],
+        ['Descripción', p.descripcion || d.descripcion || ''],
         ['Capital por cuota (extracto)', fmtCOP(cap)],
-        ['Numero de cuotas', String(M)],
+        ['Número de cuotas', String(M)],
         ['Valor total (capital x cuotas)', fmtCOP(total)],
         ['Ciclo de origen (calculado)', co],
-        ['Cobra intereses', (p.cobrar_intereses === false ? 'no' : 'si')]
+        ['Cobra intereses', (p.cobrar_intereses === false ? 'no' : 'sí')]
       ] };
     }
     if (op === 'fijar_pago_minimo_oficial') {
@@ -344,17 +343,17 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       const estimadoVivo = (minimoAppVivo != null ? minimoAppVivo : d.valor_app);
       const filasPmo = [
         ['Ciclo', p.ciclo || ciclo],
-        ['Pago minimo del extracto', fmtCOP(pmExtracto)],
-        ['Estimado de la app', fmtCOP(estimadoVivo) + (minimoAppVivo != null ? '' : '  (del analisis, no se pudo leer el actual)')]
+        ['Pago mínimo del extracto', fmtCOP(pmExtracto)],
+        ['Estimado de la app', fmtCOP(estimadoVivo) + (minimoAppVivo != null ? '' : ' (del análisis: no se pudo leer el actual)')]
       ];
       if (Number.isFinite(Number(pmExtracto)) && Number.isFinite(Number(estimadoVivo))) {
         filasPmo.push(['Diferencia', fmtCOP(Number(pmExtracto) - Number(estimadoVivo))]);
       }
       filasPmo.push(
-        ['Efecto', 'al pagar, la app propondra el valor exacto del banco (no hay que copiarlo a mano)'],
-        ['No cambia', 'la deuda, el cupo ni las proyecciones siguen saliendo del calculo de la app']
+        ['Efecto', 'al pagar, la app propondrá el valor exacto del banco (no hay que copiarlo a mano)'],
+        ['No cambia', 'la deuda, el cupo y las proyecciones siguen saliendo del cálculo de la app']
       );
-      return { titulo: 'Usar el pago minimo que exige el extracto', endpoint: 'POST /api/extractos/pago-oficial', filas: filasPmo };
+      return { titulo: 'Usar el pago mínimo que exige el extracto', endpoint: 'POST /api/extractos/pago-oficial', filas: filasPmo };
     }
     if (op === 'registrar_pago') {
       const pg = d.pago || {};
@@ -362,7 +361,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       return { titulo: 'Registrar el pago del extracto anterior', endpoint: 'POST /api/extractos/registrar-pago', filas: [
         ['Ciclo que se salda', p.ciclo || pg.ciclo || ''],
         ['Monto del pago', fmtCOP(mo)],
-        ['Tipo', pg.tipo_pago === 'total' ? 'Pago total' : 'Pago minimo'],
+        ['Tipo', pg.tipo_pago === 'total' ? 'Pago total' : 'Pago mínimo'],
         ['Fecha', p.fecha || pg.fecha || 'hoy'],
         ['Efecto', 'marca ese extracto como pagado y lo asienta en el historial de Pagos']
       ] };
@@ -377,7 +376,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     const p = paramsDe(d);
     // Modo Demo: el análisis es un EJEMPLO fabricado (mock, sin API key). NUNCA escribir en la BD real
     // aunque el usuario confirme (evita sembrar datos de ejemplo como "SUSCRIPCION DEMO" en su tarjeta).
-    if (isMock) { toast('Modo Demo: este es un resultado de ejemplo; las acciones no se aplican.'); setAccionSel(null); return; }
+    if (isMock) { toast('Modo demo: es un resultado de ejemplo; las acciones no se aplican.'); setAccionSel(null); return; }
     setAplicando(true); setErrAplicar('');
     try {
       if (!tarjetaId) throw new Error('No hay tarjeta seleccionada.');
@@ -585,7 +584,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       }
       setAplicadas(prev => Object.assign({}, prev, { [idx]: true }));
       setAccionSel(null);
-      toast('Accion aplicada correctamente.');
+      toast('Acción aplicada.');
       // Releer compras y pago minimo: lo que este panel muestre a partir de ahora debe describir la BD
       // DESPUES de esta accion, no la foto del analisis.
       recargarContexto();
@@ -605,201 +604,278 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     if (!ESTRUCTURAL[opj] || dd.posible_falso_positivo || dd.ya_aplicado) return n;
     return (aplicadas[j] || descartadas[j]) ? n : n + 1;
   }, 0);
-  const btnDescartar = (i) => e('button', {
-    className: 'btn btn-sm', style: { fontSize: 11 },
-    title: 'Marcar como revisada sin aplicarla (deja de bloquear la cifra del extracto)',
-    onClick: () => setDescartadas(prev => Object.assign({}, prev, { [i]: true }))
-  }, 'Descartar');
-  const btnDeshacerDescarte = (i) => e('button', {
-    className: 'btn btn-sm', style: { fontSize: 10, padding: '1px 6px' },
-    onClick: () => setDescartadas(prev => { const n = Object.assign({}, prev); delete n[i]; return n; })
-  }, 'Deshacer');
+  // ── Render v7: la diferencia arriba, la lista por impacto y la cifra oficial como cierre ──
+  // Un numero o null. Number(null) es 0, y "no vino" no es lo mismo que "vino en cero".
+  const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) ? null : Number(v);
+  const opDe = (dd) => (dd.accion_sugerida ? dd.accion_sugerida.operacion : 'ninguna');
+  const mesTxt = DS.mesLargo(ciclo);
+  const fCorta = (f) => /^\d{4}-\d{2}-\d{2}/.test(String(f || '')) ? DS.fechaCorta(String(f).slice(0, 10)) : (f ? String(f) : '');
+  const conSigno = (v) => (v > 0 ? '+' : '−') + fmtCOP(Math.abs(v));
+  const pmExt = num(c.pago_minimo_extracto), pmApp = num(c.pago_minimo_app);
+  // La direccion de la diferencia sale de las dos cifras, no de `diferencia`: la IA la manda a veces
+  // en valor absoluto y entonces no dice quien pide mas.
+  const dif = (pmExt != null && pmApp != null) ? pmExt - pmApp : num(c.diferencia);
+  const difAbs = dif != null ? Math.abs(Math.round(dif)) : null;
+  const residual = num(c.residual_no_explicado);
+  const impactoDe = (dd) => { const v = num(dd.impacto_pago_minimo); return (v != null && Math.round(v) !== 0) ? v : null; };
 
-  return e('div', { style: { marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 14 } },
-    isMock && e('div', { style: { fontSize: 11, color: 'var(--warning)', marginBottom: 8 } }, 'Resultado de ejemplo (modo Demo).'),
-    e('div', { style: { fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 10 } }, 'Conciliacion del pago minimo'),
-    e('div', { style: { display: 'flex', gap: 18, flexWrap: 'wrap', marginBottom: 10 } },
-      e('div', null, e('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'Extracto'), e('div', { style: { fontSize: 15, fontWeight: 700 } }, fmtCOP(c.pago_minimo_extracto))),
-      e('div', null, e('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'App'), e('div', { style: { fontSize: 15, fontWeight: 700 } }, fmtCOP(c.pago_minimo_app))),
-      e('div', null, e('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'Diferencia'), e('div', { style: { fontSize: 15, fontWeight: 700, color: Math.abs(Number(c.diferencia) || 0) > 0 ? 'var(--warning)' : 'var(--success)' } }, fmtCOP(c.diferencia)))
-    ),
-    Array.isArray(c.explicacion) && c.explicacion.length > 0 && e('ul', { style: { margin: '0 0 10px 0', paddingLeft: 18, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 } }, c.explicacion.map((x, i) => e('li', { key: i }, String(x)))),
-    // Con impactos CON SIGNO (v5.6.3) un residual NEGATIVO es posible (el analisis sobre-explica la
-    // diferencia) y tambien hay que mostrarlo: con el guard viejo (> 0) quedaba invisible justo el caso
-    // que delata un razonamiento mal cerrado.
-    Number.isFinite(Number(c.residual_no_explicado)) && Math.round(Number(c.residual_no_explicado)) !== 0 && e('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginBottom: 10 } }, 'Residual no explicado: ', e('strong', null, fmtCOP(c.residual_no_explicado))),
-    pagos.length > 0 && e('div', { style: { marginBottom: 10 } },
-      e('div', { style: { fontSize: 12.5, fontWeight: 600, marginBottom: 4 } }, 'Pagos detectados (no son compras faltantes)'),
-      pagos.map((p, i) => e('div', { key: i, style: { fontSize: 12, color: 'var(--text-secondary)' } }, (p.fecha || '') + '  ' + fmtCOP(p.monto) + '  ' + (p.etiqueta_extracto || '') + (p.coincide_con_pago_app ? '  (coincide con un pago en la app)' : '')))
-    ),
-    (resultado && resultado.cruce_determinista && resultado.cruce_determinista.conciliadas > 0) && e('div', { style: { fontSize: 12, color: 'var(--success)', background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.22)', borderRadius: 8, padding: '8px 10px', marginBottom: 10, lineHeight: 1.45 } },
-      e('strong', null, 'Cruce exacto: ' + resultado.cruce_determinista.conciliadas + ' compra(s) conciliada(s) automaticamente'),
-      ' con el extracto por monto + fecha + descripcion (antes de consultar a la IA). Estas no se reportan como discrepancia.'
-    ),
-    e('div', { style: { fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', margin: '12px 0 8px' } },
-      'Discrepancias (' + disc.length + ')',
-      (resultado && resultado.discrepancias_omitidas) ? e('span', { style: { fontSize: 11.5, fontWeight: 400, color: 'var(--text-muted)', marginLeft: 8 } }, resultado.discrepancias_omitidas + ' de redondeo/division omitidas') : null
-    ),
-    disc.length === 0
-      ? e('div', { style: { fontSize: 12.5, color: 'var(--success)' } }, 'No se encontraron discrepancias accionables.')
-      : disc.map((d, i) => {
-          const op = d.accion_sugerida ? d.accion_sugerida.operacion : 'ninguna';
-          const aplicada = !!aplicadas[i];
-          const descartada = !aplicada && !!descartadas[i];
-          // Aviso INFORMATIVO (no accionable, operacion 'ninguna'): el banco corto en una fecha
-          // distinta a la calculada. Estilo de "aviso" (borde punteado + fondo azul tenue) que
-          // contrasta con las tarjetas accionables. Las compras que cayeron fuera se listan abajo
-          // como acciones mover_ciclo separadas (con su badge "por desfase de corte").
-          if (d.tipo === 'corte_desfasado') {
-            const afc = Array.isArray(d.compras_afectadas) ? d.compras_afectadas : [];
-            const inverso = d.sentido === 'inverso';
-            return e('div', { key: i, style: { border: '1px dashed rgba(79,140,255,0.5)', background: 'rgba(79,140,255,0.06)', borderRadius: 8, padding: '10px 12px', marginBottom: 8 } },
-              e('div', { style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 } },
-                e(Ico, { name: 'bulb', size: 14, color: 'var(--accent)' }),
-                e('span', { style: { fontSize: 11, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: 0.4 } }, 'Aviso · desfase de fecha de corte')
-              ),
-              e('div', { style: { fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 } },
-                inverso
-                  ? ['El banco cerró el ', e('strong', { key: 'e', style: { color: 'var(--text-primary)' } }, fmtDate(d.fecha_extracto)), ', después del corte que calculó la app (', e('strong', { key: 'a', style: { color: 'var(--text-primary)' } }, fmtDate(d.fecha_app)), ').']
-                  : ['El banco cortó el ', e('strong', { key: 'e', style: { color: 'var(--text-primary)' } }, fmtDate(d.fecha_extracto)), ', pero la app calculó el ', e('strong', { key: 'a', style: { color: 'var(--text-primary)' } }, fmtDate(d.fecha_app)), '.']),
-              afc.length > 0
-                ? e('div', { style: { marginTop: 6, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.4 } },
-                    inverso
-                      ? ('Estas ' + afc.length + ' compra(s) que la app puso en ' + (d.ciclo_origen || 'el próximo ciclo') + ' el banco las facturó en ESTE ciclo. Abajo aparecen como acciones para traerlas:')
-                      : ('Estas ' + afc.length + ' compra(s) quedaron después del corte real; el banco las factura en ' + (afc[0].ciclo_destino || 'el próximo ciclo') + '. Al aplicar el corte adelantado se reubicarán automáticamente:'),
-                    afc.map((cc, ci) => e('div', { key: ci, style: { color: 'var(--text-secondary)', marginTop: 2 } }, '· ' + (cc.descripcion || ('#' + cc.compra_id)) + '  (' + fmtDate(cc.fecha) + ')')))
-                : e('div', { style: { marginTop: 6, fontSize: 11.5, color: 'var(--text-muted)' } }, inverso
-                    ? 'No hay compras del mes siguiente dentro de la ventana del desfase; es solo informativo.'
-                    : (d.hay_compras_ventana
-                        ? 'Hay compras en esta ventana de desfase que se reubicarán automáticamente al siguiente ciclo al aplicar el corte.'
-                        : 'No hay compras en la ventana por ahora; aplica el corte para que las próximas (después del corte real) entren al ciclo correcto.')),
-              // Adelanto: botón para PERSISTIR el corte real (cortes_custom). Al aplicarlo se reubican
-              // las compras de la ventana y las futuras se auto-asignan. El inverso no es accionable.
-              op === 'fecha_corte_movida' && (aplicada
-                ? e('div', { key: 'ap', style: { marginTop: 8, fontSize: 11.5, color: 'var(--success)', fontWeight: 600 } }, 'Corte aplicado: las compras de la ventana se reubicaron en su ciclo correcto.')
-                : descartada
-                  // Tambien lleva "Descartar": es una operacion ESTRUCTURAL y sin salida propia dejaria
-                  // bloqueada la cifra oficial cuando el usuario decide no aplicar el corte.
-                  ? e('div', { key: 'ds', style: { marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11.5, color: 'var(--text-muted)' } },
-                      'Descartada: ya no bloquea la cifra del extracto.', btnDeshacerDescarte(i))
-                  : e('div', { key: 'btn', style: { marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                      e('button', { className: 'btn btn-sm btn-primary', onClick: () => { setErrAplicar(''); setAccionSel({ d: d, idx: i }); } }, 'Aplicar corte adelantado'),
-                      btnDescartar(i)))
-            );
-          }
-          return e('div', { key: i, style: { border: '1px solid var(--border)', borderRadius: 8, padding: '10px 12px', marginBottom: 8, background: 'var(--bg-input)' } },
-            e('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } },
-              e('span', { style: { fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: sevColor(d.severidad) } }, d.severidad || ''),
-              e('span', { style: { fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' } }, fmtTipoDiscrepancia(d.tipo)),
-              d.motivo === 'corte_desfasado' && e('span', { style: { fontSize: 10, fontWeight: 600, color: 'var(--accent)', background: 'rgba(79,140,255,0.12)', borderRadius: 4, padding: '1px 6px' } }, 'por desfase de corte'),
-              aplicada
-                ? e('span', { style: { marginLeft: 'auto', fontSize: 11, fontWeight: 600, color: 'var(--success)' } }, 'Aplicada')
-                : descartada
-                  ? e('span', { style: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 } },
-                      e('span', { style: { fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' } }, 'Descartada'), btnDeshacerDescarte(i))
-                  : null
-            ),
-            e('div', { style: { fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 4, lineHeight: 1.45 } }, d.descripcion || ''),
-            d.tipo === 'tasa_intl_incorrecta'
-              ? e('div', { style: { fontSize: 12, color: 'var(--text-muted)' } },
-                  (Array.isArray(d.grupos) ? d.grupos : (Array.isArray(d.compras_afectadas) ? [{ tasa_intl: d.tasa_extracto, meses: [], compras_afectadas: d.compras_afectadas }] : [])).map((g, gi) =>
-                    e('div', { key: gi, style: { marginTop: gi ? 8 : 0 } },
-                      e('div', { style: { fontSize: 11.5, marginBottom: 2, fontWeight: 600, color: 'var(--text-secondary)' } },
-                        (Array.isArray(g.meses) && g.meses.length ? (g.meses.join(', ') + ' · ') : '') + 'tasa del extracto: ', e('strong', { style: { color: 'var(--accent)' } }, fmtPct(g.tasa_intl))),
-                      (g.compras_afectadas || []).map((cc, ci) => e('div', { key: ci, style: { fontSize: 11.5, color: 'var(--text-secondary)' } },
-                        '· ' + (cc.descripcion || ('#' + cc.id)) + ': ' + fmtCOP(cc.interes_actual) + ' -> ' + fmtCOP(cc.interes_nuevo) + (cc.tasa_actual == null ? '  (sin tasa fijada)' : '')))
-                    ))
-                )
-              : (d.valor_extracto != null || d.valor_app != null) && e('div', { style: { fontSize: 12, color: 'var(--text-muted)' } }, 'Extracto: ' + fmtCOP(d.valor_extracto) + '   App: ' + fmtCOP(d.valor_app)),
-            // Cuanto de la diferencia del pago minimo explica ESTA causa (con signo): es la cifra que
-            // permite ver si las discrepancias suman la diferencia total o si todavia falta una causa.
-            // Number.isFinite descarta un valor no numerico (el modelo podria devolverlo formateado):
-            // sin ese guard, NaN pasaba el "!== 0" y pintaba un enganoso "Explica $0".
-            Number.isFinite(Number(d.impacto_pago_minimo)) && Math.round(Number(d.impacto_pago_minimo)) !== 0 && e('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 2 } },
-              'Explica ' + (Number(d.impacto_pago_minimo) > 0 ? '+' : '') + fmtCOP(d.impacto_pago_minimo) + ' del pago minimo'),
-            d.posible_falso_positivo && e('div', { style: { marginTop: 6, fontSize: 11.5, color: 'var(--warning)', background: 'rgba(251,191,36,0.10)', border: '1px solid rgba(251,191,36,0.25)', borderRadius: 6, padding: '6px 8px', lineHeight: 1.4 } },
-              e('div', { style: { fontWeight: 700, marginBottom: 2 } }, 'Posible falso positivo'),
-              e('div', { style: { color: 'var(--text-secondary)' } }, 'Tu app ya tiene una compra de este monto bien clasificada; la IA pudo confundir estas:'),
-              (d.candidatas || []).map((cc, ci) => e('div', { key: ci, style: { color: 'var(--text-secondary)', marginTop: 2 } }, '· ' + (cc.descripcion || ('#' + cc.id)) + ' → ' + ((cc.es_internacional || cc.interes_intl > 0) ? 'internacional' : 'no internacional')))
-            ),
-            // Reverso ya aplicado (idempotencia): la compra ya está reversada en la BD -> sin botón.
-            d.ya_aplicado && e('div', { style: { marginTop: 6, fontSize: 11.5, color: 'var(--text-muted)', fontStyle: 'italic' } }, 'Ya aplicado: esta compra ya está reversada en la app.'),
-            // Bloque de acciones. Se arma en UN solo sitio, con los dos motivos de bloqueo como
-            // banderas, en vez de tres ramas paralelas. Razon: con ramas separadas, la de "compra
-            // dividida" no renderizaba "Descartar", asi que una discrepancia estructural bloqueada por
-            // grupo contaba para el candado del pago minimo y NO se podia resolver desde el Asistente:
-            // el candado se volvia una trampa sin salida. Aqui el boton "Descartar" depende solo de que
-            // la operacion sea ESTRUCTURAL, que es exactamente el mismo predicado que la cuenta —
-            // asi el invariante "todo lo que bloquea se puede resolver" no se puede romper por descuido.
-            (!aplicada && !descartada && !d.posible_falso_positivo && (AUTO[op] || ESTRUCTURAL[op])) && (function () {
-              const bloqGrupo = !!(AUTO[op] && afectaGrupo(d));
-              // JERARQUIA: la cifra del extracto se fija DE ULTIMO. Es lo que habilita el sellado del
-              // mes, y sellar da por pagadas todas las compras del ciclo; si todavia falta mover o
-              // corregir alguna, ese sellado la congela en el mes equivocado y no tiene reversa.
-              const bloqJerarquia = (op === 'fijar_pago_minimo_oficial' && pendientesEstructurales > 0);
-              const bloqueado = bloqGrupo || bloqJerarquia;
-              const nota = bloqGrupo
-                ? 'Compra dividida: edítala manualmente en la tabla.'
-                : bloqJerarquia
-                  ? ('Resuelve primero ' + pendientesEstructurales + (pendientesEstructurales === 1 ? ' cambio' : ' cambios') +
-                     ' de estructura de esta lista. Fijar la cifra del extracto es lo que permite cerrar el mes, y al cerrarlo ' +
-                     'se dan por pagadas TODAS las compras del ciclo: hazlo cuando la lista de compras ya sea la correcta. ' +
-                     'Si alguno es un error de la IA, usa "Descartar".')
-                  : null;
-              return e('div', { style: { marginTop: 6 } },
-                e('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                  (!bloqueado && AUTO[op]) ? e('span', { style: { fontSize: 11.5, color: 'var(--text-muted)' } },
-                    'Accion sugerida: ', e('strong', { style: { color: 'var(--accent)' } }, fmtOperacion(op))) : null,
-                  AUTO[op] ? e('button', {
-                    className: 'btn btn-sm btn-primary', disabled: bloqueado,
-                    style: bloqueado ? { opacity: 0.5, cursor: 'not-allowed' } : null,
-                    onClick: bloqueado ? undefined : () => { setErrAplicar(''); setAccionSel({ d: d, idx: i }); }
-                  }, 'Aplicar') : null,
-                  (ESTRUCTURAL[op] && !d.ya_aplicado) ? btnDescartar(i) : null
-                ),
-                nota ? e('div', { style: { fontSize: 11.5, color: bloqJerarquia ? 'var(--warning)' : 'var(--text-muted)', marginTop: 4, lineHeight: 1.45, maxWidth: 620 } }, nota) : null
-              );
-            })()
-          );
-        }),
-    // Re-análisis iterativo: el usuario aclara/corrige y la IA vuelve a analizar (mismo PDF y
-    // movimientos, + contexto_usuario). El resultado anterior se mantiene visible mientras corre.
-    onReanalizar && e('div', { style: { marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 14 } },
-      e('div', { style: { fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 } },
-        e(Ico, { name: 'sparkles', size: 14, color: 'var(--accent)' }), 'Re-analizar con tu contexto'),
-      e('div', { style: { fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8, lineHeight: 1.45 } },
-        'Si algo no cuadra, dale una aclaración a la IA y vuelve a analizar (mismo PDF y datos, sin re-subir nada).'),
-      e('textarea', { className: 'form-input', value: contextoUser, onChange: ev => setContextoUser(ev.target.value), rows: 3, disabled: reanalizando,
-        placeholder: "Aclaraciones sobre este análisis (ej. 'La compra de Apple la pasé a 2 cuotas en el banco')...", style: { resize: 'vertical', minHeight: 64, fontFamily: 'inherit' } }),
-      e('div', { style: { marginTop: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' } },
-        e('button', { className: 'btn btn-primary', disabled: reanalizando || !contextoUser.trim(), onClick: () => onReanalizar(contextoUser.trim()) },
-          e(Ico, { name: 'refresh', size: 14 }), reanalizando ? ' Re-analizando...' : ' Re-analizar'),
-        contextoUser.trim() && !reanalizando && e('button', { className: 'btn', onClick: () => setContextoUser('') }, 'Limpiar')
-      )
-    ),
-    // Modal de confirmación: muestra exactamente qué se enviará antes de ejecutar.
-    accionSel && (function () {
-      const rs = resumenAccion(accionSel.d);
-      return e(Modal, { show: true, onClose: () => { if (!aplicando) setAccionSel(null); }, title: 'Confirmar accion' },
-        e('div', null,
-          e('div', { style: { fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 10 } }, rs.titulo),
-          e('div', { style: { background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: 8, padding: 12, marginBottom: 10 } },
-            rs.filas.map((f, k) => e('div', { key: k, style: { display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 12.5, padding: '3px 0' } },
-              e('span', { style: { color: 'var(--text-muted)' } }, f[0]),
-              e('span', { style: { color: 'var(--text-primary)', fontWeight: 600, textAlign: 'right' } }, String(f[1]))
-            ))
-          ),
-          e('div', { style: { fontSize: 11, color: 'var(--text-muted)', fontFamily: "'SF Mono','Consolas',monospace", marginBottom: 10 } }, rs.endpoint),
-          e('div', { style: { fontSize: 12, color: 'var(--text-secondary)', marginBottom: 14, lineHeight: 1.45 } }, 'Se modificaran tus datos reales usando los endpoints de la app (con sus validaciones). Si el extracto del ciclo ya esta pagado, no se aplicara.'),
-          errAplicar && e('div', { style: { fontSize: 12.5, color: '#f87171', background: 'rgba(248,113,113,0.10)', border: '1px solid rgba(248,113,113,0.25)', borderRadius: 8, padding: '8px 10px', marginBottom: 12 } }, errAplicar),
-          e('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end' } },
-            e('button', { className: 'btn', onClick: () => setAccionSel(null), disabled: aplicando }, 'Cancelar'),
-            e('button', { className: 'btn btn-primary', onClick: ejecutarAccion, disabled: aplicando }, aplicando ? 'Aplicando...' : 'Confirmar y aplicar')
-          )
-        )
-      );
-    })()
-  );
+  // La lista es todo menos la cifra oficial, que va aparte como CIERRE. Orden: impacto ABSOLUTO en el
+  // pago minimo, de mayor a menor; a igual impacto, el del analisis. Cada fila conserva su indice
+  // ORIGINAL: aplicadas y descartadas se guardan por ese indice, y el candado de abajo tambien.
+  const fijarIdx = disc.findIndex(dd => opDe(dd) === 'fijar_pago_minimo_oficial');
+  const filasDisc = disc.map((dd, i) => ({ d: dd, i: i }))
+    .filter(x => opDe(x.d) !== 'fijar_pago_minimo_oficial')
+    .sort((a, b) => (Math.abs(impactoDe(b.d) || 0) - Math.abs(impactoDe(a.d) || 0)) || (a.i - b.i));
+  const resueltaDe = (x) => !!aplicadas[x.i] || !!descartadas[x.i] || !!x.d.ya_aplicado;
+  const pendientesLista = filasDisc.filter(x => !resueltaDe(x));
+  const resueltasLista = filasDisc.filter(resueltaDe);
+
+  // El nombre de la fila: la compra REAL de la tabla si se identifica; si no, la que nombra la IA.
+  const nombreDe = (dd) => {
+    const t = compraDe(dd), p = paramsDe(dd);
+    return String((t && t.descripcion) || p.descripcion || ((/"([^"]+)"/.exec(dd.descripcion || '') || [])[1]) || (dd.reverso && dd.reverso.compra_descripcion) || '').trim();
+  };
+  const textoDe = (dd) => {
+    if (dd.tipo !== 'corte_desfasado') return dd.descripcion || '';
+    return dd.sentido === 'inverso'
+      ? 'El banco cerró el ' + fCorta(dd.fecha_extracto) + ', después del corte que calculó la app (' + fCorta(dd.fecha_app) + ').'
+      : 'El banco cortó el ' + fCorta(dd.fecha_extracto) + ', pero la app calculó el ' + fCorta(dd.fecha_app) + '.';
+  };
+  // Lo que una fila necesita decir de mas: las compras que mueve un corte desfasado y el detalle de
+  // la tasa internacional (cuanto interes tiene cada compra hoy y cuanto tendria con la del extracto).
+  const extrasDe = (dd) => {
+    const out = [];
+    if (dd.tipo === 'corte_desfasado') {
+      const afc = Array.isArray(dd.compras_afectadas) ? dd.compras_afectadas : [];
+      const inverso = dd.sentido === 'inverso';
+      if (afc.length) {
+        out.push(inverso
+          ? 'Estas compras que la app puso en ' + (dd.ciclo_origen || 'el próximo ciclo') + ' el banco las facturó en este ciclo; aparecen en la lista como acciones para traerlas:'
+          : 'Estas compras quedaron después del corte real y el banco las cobra en ' + (afc[0].ciclo_destino || 'el próximo ciclo') + '. Al aplicar el corte pasan solas:');
+        afc.forEach(cc => out.push('· ' + (cc.descripcion || ('#' + cc.compra_id)) + ' (' + fCorta(cc.fecha) + ')'));
+      } else {
+        out.push(inverso
+          ? 'No hay compras del mes siguiente en la ventana del desfase: es solo informativo.'
+          : (dd.hay_compras_ventana
+            ? 'Hay compras en la ventana del desfase: al aplicar el corte pasan solas al ciclo siguiente.'
+            : 'No hay compras en la ventana por ahora. Aplica el corte para que las próximas entren al ciclo correcto.'));
+      }
+    }
+    if (dd.tipo === 'tasa_intl_incorrecta') {
+      const grupos = Array.isArray(dd.grupos) ? dd.grupos : (Array.isArray(dd.compras_afectadas) ? [{ tasa_intl: dd.tasa_extracto, meses: [], compras_afectadas: dd.compras_afectadas }] : []);
+      grupos.forEach(g => {
+        out.push((Array.isArray(g.meses) && g.meses.length ? g.meses.join(', ') + ' · ' : '') + 'tasa del extracto: ' + fmtPct(g.tasa_intl));
+        (g.compras_afectadas || []).forEach(cc => out.push('· ' + (cc.descripcion || ('#' + cc.id)) + ': ' + fmtCOP(cc.interes_actual) + ' → ' + fmtCOP(cc.interes_nuevo) + (cc.tasa_actual == null ? ' (sin tasa fijada)' : '')));
+      });
+    }
+    return out;
+  };
+  const celda = (v, f) => { const n = num(v); return n != null ? fmtCOP(n) : (f ? fCorta(f) : null); };
+  const nada = (t) => e('span', { className: 'nada' }, t || '—');
+
+  const filaDisc = (x) => {
+    const d = x.d, i = x.i, op = opDe(d);
+    const nombre = nombreDe(d);
+    const tipoTxt = fmtTipoDiscrepancia(d.tipo) + (d.motivo === 'corte_desfasado' ? ' · por desfase de corte' : '');
+    const texto = textoDe(d);
+    const imp = impactoDe(d);
+    const accionable = (AUTO[op] || op === 'fecha_corte_movida') && !d.posible_falso_positivo && !d.ya_aplicado;
+    const bloqGrupo = !!(AUTO[op] && afectaGrupo(d));
+    const ext = celda(d.valor_extracto, d.fecha_extracto), app = celda(d.valor_app, d.fecha_app);
+    const extras = extrasDe(d);
+    return e('div', { key: i, className: 'ia-dif', role: 'row' },
+      e('div', { className: 'ia-dif-txt', role: 'cell' },
+        e('span', { className: 'n' }, nombre || tipoTxt),
+        e('span', { className: 'desc' }, nombre ? e('b', null, tipoTxt) : null, nombre && texto ? ' · ' : null, texto),
+        (ext || app) && e('span', { className: 'en-linea' }, 'Extracto ' + (ext || '—') + ' · En la app ' + (app || '—')),
+        extras.length > 0 && e('span', { className: 'ia-extra' }, extras.map((t, k) => e('span', { key: k }, t))),
+        d.posible_falso_positivo && e('span', { className: 'ia-nota-fila' }, e(Ico, { name: 'alert', size: 14, color: 'var(--warn)' }),
+          e('span', null, e('b', null, 'Posible falso positivo. '), 'Tu app ya tiene una compra de este monto bien clasificada; la IA pudo confundir estas: ' +
+            (d.candidatas || []).map(cc => (cc.descripcion || ('#' + cc.id)) + ' (' + ((cc.es_internacional || cc.interes_intl > 0) ? 'internacional' : 'nacional') + ')').join(', ') + '.')),
+        bloqGrupo && e('span', { className: 'ia-nota-fila' }, e(Ico, { name: 'users', size: 14 }), e('span', null, 'Compra dividida: edítala a mano en la tabla.'))),
+      e('span', { className: 'r m col-ext', role: 'cell' }, ext || nada()),
+      e('span', { className: 'r m col-app', role: 'cell' }, app || nada()),
+      e('span', { className: 'r imp', role: 'cell' }, imp != null ? conSigno(imp) : nada(num(d.impacto_pago_minimo) === 0 ? 'Sin impacto' : '—')),
+      e('span', { className: 'acc', role: 'cell' },
+        accionable && e('button', {
+          type: 'button', className: 'ia-accion', disabled: bloqGrupo,
+          onClick: bloqGrupo ? undefined : () => { setErrAplicar(''); setAccionSel({ d: d, idx: i }); }
+        }, fmtOperacion(op)),
+        e('button', {
+          type: 'button', className: 'ia-descartar b',
+          title: 'Marcar como revisada sin aplicarla (deja de bloquear la cifra del extracto)',
+          onClick: () => setDescartadas(prev => Object.assign({}, prev, { [i]: true }))
+        }, 'Descartar')));
+  };
+  const filaResuelta = (x) => {
+    const d = x.d, i = x.i, op = opDe(d);
+    const estado = aplicadas[i] ? 'aplicada' : (d.ya_aplicado ? 'ya' : 'descartada');
+    const detalle = estado === 'aplicada'
+      ? (op === 'fecha_corte_movida' ? 'Corte aplicado: las compras de la ventana pasaron a su ciclo.' : 'Se aplicó: ' + fmtOperacion(op).toLowerCase())
+      : estado === 'ya' ? 'Ya estaba aplicada en la app.' : fmtTipoDiscrepancia(d.tipo) + ' · no se cambió nada';
+    return e('div', { key: i, className: 'ia-res-fila' },
+      e('span', null, e('span', { className: 'n' }, nombreDe(d) || fmtTipoDiscrepancia(d.tipo)), e('span', { className: 's' }, detalle)),
+      estado === 'descartada'
+        ? e('span', { className: 'ok' }, 'Descartada', e('button', {
+            type: 'button', className: 'ia-descartar',
+            onClick: () => setDescartadas(prev => { const n = Object.assign({}, prev); delete n[i]; return n; })
+          }, 'Deshacer'))
+        : e('span', { className: 'ok' }, e(Ico, { name: 'check-circle', size: 14, color: 'var(--good)' }), estado === 'ya' ? 'Ya aplicada' : 'Aplicada'));
+  };
+
+  // Arriba: la diferencia en grande y las dos cifras en barras; al lado, lo que dejo el analisis.
+  const comparacion = (pmExt != null && pmApp != null && Math.max(pmExt, pmApp) > 0) ? (function () {
+    const max = Math.max(pmExt, pmApp), base = (Math.min(pmExt, pmApp) / max * 100).toFixed(2) + '%';
+    const fila = (k, v, mayor) => e('div', { className: 'ia-comp-fila' },
+      e('span', { className: 'k' }, k),
+      e('span', { className: 'ia-comp-barra', 'aria-hidden': 'true' },
+        e('i', { className: 'base', style: { flex: '0 0 ' + base } }),
+        e('i', { className: mayor ? 'dif' : 'vacio', style: { flex: '1 1 auto' } })),
+      e('span', { className: 'v' }, fmtCOP(v)));
+    return e('div', { className: 'ia-comp' }, fila('Extracto del banco', pmExt, pmExt > pmApp), fila('Calculado por la app', pmApp, pmApp > pmExt));
+  })() : null;
+  const explica = (difAbs && residual != null)
+    ? (Math.round(residual) === 0
+      ? e('div', { className: 'ia-explica' }, e(Ico, { name: 'check-circle', size: 15, color: 'var(--good)' }), 'Las diferencias de abajo explican los ' + fmtCOP(difAbs) + ' completos.')
+      : e('div', { className: 'ia-explica' }, e(Ico, { name: 'alert', size: 15, color: 'var(--warn)' }), residual > 0
+        ? 'Sin explicar: ' + fmtCOP(Math.abs(residual)) + ' de la diferencia. Puede faltar una causa que la IA no encontró.'
+        : 'Las diferencias suman ' + fmtCOP(Math.abs(residual)) + ' más que la diferencia: alguna puede sobrar.'))
+    : null;
+  const hero = e('article', { className: 'ds-panel dash-hero ia-hero' },
+    e('div', { className: 'ds-panel-head' },
+      e('h2', { className: 'ds-panel-title' }, 'Pago mínimo de ' + mesTxt),
+      difAbs == null ? null : difAbs === 0
+        ? e('span', { className: 'ds-chip ds-chip-good' }, e(Ico, { name: 'check-circle', size: 14 }), 'Cuadra')
+        : e('span', { className: 'ds-chip ds-chip-neutral' }, e('i', { className: 'ia-chip-dot', 'aria-hidden': 'true' }), 'Difiere')),
+    e('div', { className: 'dash-hero-figure' }, e('span', { className: 'cur' }, '$'),
+      difAbs == null ? '—' : fmtCOP(difAbs === 0 ? pmExt : difAbs).replace('$', '')),
+    e('p', { className: 'ia-dif-sub' }, difAbs == null
+      ? 'El análisis no trajo las dos cifras del pago mínimo.'
+      : difAbs === 0 ? 'El extracto y la app coinciden.'
+        : 'El banco pide ' + fmtCOP(difAbs) + (dif > 0 ? ' más' : ' menos') + ' de lo que calculó la app.'),
+    comparacion,
+    Array.isArray(c.explicacion) && c.explicacion.length > 0 && e('details', { className: 'ia-explicacion' },
+      e('summary', null, e(Ico, { name: 'chevron-right', size: 14 }), 'Cómo lo explica la IA'),
+      e('ul', null, c.explicacion.map((x, k) => e('li', { key: k }, String(x))))),
+    explica);
+  const cruce = resultado && resultado.cruce_determinista;
+  const filasAnalisis = [];
+  if (cruce && cruce.conciliadas > 0) filasAnalisis.push(['Cuadraron solas, por valor, fecha y nombre', cruce.conciliadas + (cruce.conciliadas === 1 ? ' compra' : ' compras')]);
+  filasAnalisis.push(['Diferencias encontradas', String(filasDisc.length)]);
+  pagos.forEach(pg => filasAnalisis.push([
+    'Pago' + (pg.fecha ? ' del ' + fCorta(pg.fecha) : '') + (pg.coincide_con_pago_app ? ': coincide con uno tuyo' : ': no es una compra faltante'),
+    fmtCOP(pg.monto)]));
+  if (resultado && resultado.discrepancias_omitidas) filasAnalisis.push(['Diferencias de redondeo omitidas', String(resultado.discrepancias_omitidas)]);
+  const delAnalisis = e('article', { className: 'ds-panel ia-del-analisis' },
+    e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Del análisis'), isMock && e('span', { className: 'ds-panel-aside' }, 'De ejemplo')),
+    e('div', { className: 'ds-rows' }, filasAnalisis.map((f, k) => e('div', { key: k, className: 'ds-row' }, e('span', { className: 'k' }, f[0]), e('span', { className: 'v' }, f[1])))));
+
+  const lista = e('section', { className: 'ia-lista-sec', 'aria-label': 'Diferencias' },
+    e('div', { className: 'res-section-head' }, e('div', null,
+      e('h2', null, 'Diferencias por revisar'),
+      e('p', { className: 'res-sub' }, filasDisc.length
+        ? 'De mayor a menor impacto en el pago mínimo. Aplica la que corresponda o descártala si la IA se equivocó.'
+        : 'La IA no encontró nada que corregir en la lista de compras.'))),
+    filasDisc.length > 0 && e('div', { className: 'ia-lista', role: 'table', 'aria-label': 'Diferencias por revisar' },
+      e('div', { className: 'ia-lista-cab', role: 'row' },
+        e('span', { role: 'columnheader' }, 'Diferencia'),
+        e('span', { className: 'r col-ext', role: 'columnheader' }, 'Extracto'),
+        e('span', { className: 'r col-app', role: 'columnheader' }, 'En la app'),
+        e('span', { className: 'r', role: 'columnheader' }, 'Impacto'),
+        e('span', { role: 'columnheader' }, e('span', { className: 'sr-only' }, 'Acciones'))),
+      pendientesLista.map(filaDisc),
+      pendientesLista.length === 0 && e('div', { className: 'ia-lista-vacia' }, e(Ico, { name: 'check-circle', size: 16, color: 'var(--good)' }), 'No quedan diferencias por revisar.'),
+      e('div', { className: 'ia-quedan' },
+        e('span', null, pendientesLista.length ? 'Por revisar: ' + pendientesLista.length : ''),
+        e('span', null, isMock ? 'En modo demo las acciones no cambian tus datos.' : 'Las acciones usan las mismas validaciones de la app.'))),
+    resueltasLista.length > 0 && e('details', { className: 'ia-resueltas', open: true },
+      e('summary', null, e(Ico, { name: 'chevron-right', size: 14 }), e('span', null, 'Resueltas (' + resueltasLista.length + ')')),
+      e('div', { className: 'ia-res-lista' }, resueltasLista.map(filaResuelta))));
+
+  // El CIERRE: fijar la cifra del extracto es lo ultimo. Es lo que habilita sellar el mes, y sellar da
+  // por pagadas TODAS las compras del ciclo (ver ESTRUCTURAL): mientras quede un cambio de estructura
+  // sin resolver, el boton esta deshabilitado y sin onClick, y el texto dice cuantos faltan.
+  const cierre = fijarIdx >= 0 && (function () {
+    const dF = disc[fijarIdx], pF = paramsDe(dF);
+    const pm = num(pF.pago_minimo != null ? pF.pago_minimo : dF.valor_extracto);
+    const hecha = !!aplicadas[fijarIdx];
+    const bloqJerarquia = pendientesEstructurales > 0;
+    const sinBoton = !!dF.posible_falso_positivo;
+    const bloqueado = bloqJerarquia || sinBoton;
+    return e('article', { className: 'ds-panel ia-cierre' + (hecha ? ' hecho' : '') },
+      e('div', { className: 'txt' },
+        e('div', { className: 't' }, 'Usar ' + (pm != null ? fmtCOP(pm) : 'la cifra del extracto') + ' como pago mínimo de ' + mesTxt),
+        e('p', { className: 's' }, hecha
+          ? 'Listo: al pagar ' + mesTxt + ', la app te propone ' + (pm != null ? fmtCOP(pm) : 'la cifra del banco') + '.'
+          : bloqJerarquia
+            ? 'Es el último paso. Primero resuelve la lista (' + pendientesEstructurales + (pendientesEstructurales === 1 ? ' cambio pendiente que toca compras' : ' cambios pendientes que tocan compras') +
+              '): fijar la cifra del banco permite cerrar el mes, y al cerrarlo se dan por pagadas todas las compras del ciclo. Si alguno es un error de la IA, usa «Descartar».'
+            : 'Al pagar, la app te propondrá el valor exacto del banco. La deuda, el cupo y las proyecciones siguen saliendo de su propio cálculo.')),
+      hecha
+        ? e('span', { className: 'ia-cierre-ok' }, e(Ico, { name: 'check-circle', size: 15, color: 'var(--good)' }), 'Cifra del extracto fijada')
+        : e('button', {
+            type: 'button', className: 'btn-v7 ia-fijar' + (bloqueado ? ' off' : ''), disabled: bloqueado,
+            onClick: bloqueado ? undefined : () => { setErrAplicar(''); setAccionSel({ d: dF, idx: fijarIdx }); }
+          }, bloqJerarquia && e(Ico, { name: 'lock', size: 15 }), 'Usar la cifra del extracto'));
+  })();
+
+  // Reanalisis iterativo: el usuario aclara y la IA vuelve a analizar (mismo PDF y movimientos, mas
+  // contexto_usuario). El resultado anterior sigue visible mientras corre.
+  const reanalizar = onReanalizar && e('details', { className: 'ia-reanalizar', open: reanalizando || undefined },
+    e('summary', null, e(Ico, { name: 'chevron-right', size: 14 }), 'Aclararle algo a la IA y volver a analizar'),
+    e('div', { className: 'ia-reanalizar-cuerpo' },
+      e('p', { className: 'ia-nota' }, 'Si algo no cuadra, dale una aclaración y vuelve a analizar con el mismo PDF y tus datos: no hay que subir nada de nuevo.'),
+      e('textarea', {
+        className: 'ia-input ia-area', id: 'ia-contexto', 'aria-label': 'Tu aclaración para la IA', rows: 3, disabled: reanalizando,
+        value: contextoUser, onChange: ev => setContextoUser(ev.target.value),
+        placeholder: 'Por ejemplo: «La compra de Apple la pasé a 2 cuotas en el banco»'
+      }),
+      e('div', { className: 'ia-acciones' },
+        e('button', { type: 'button', className: 'btn-ghost alto', disabled: reanalizando || !contextoUser.trim(), onClick: () => onReanalizar(contextoUser.trim()) },
+          reanalizando ? e('span', { className: 'ia-girando tenue', 'aria-hidden': 'true' }) : e(Ico, { name: 'refresh', size: 15 }),
+          reanalizando ? 'Analizando…' : 'Volver a analizar'),
+        contextoUser.trim() && !reanalizando && e('button', { type: 'button', className: 'btn-ghost alto', onClick: () => setContextoUser('') }, 'Limpiar'),
+        !isMock && e('span', { className: 'nota' }, 'Consume créditos de tu cuenta.'))));
+
+  // Confirmacion: el modal base v7, con exactamente lo que se va a cambiar.
+  const modal = accionSel && (function () {
+    const rs = resumenAccion(accionSel.d);
+    const opSel = accionSel.d.accion_sugerida ? accionSel.d.accion_sugerida.operacion : '';
+    const esAviso = (f) => f[0] === 'ATENCION' || f[0] === 'OJO';
+    const legible = (v) => {
+      const t = String(v);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return DS.fechaCorta(t) + ' ' + t.slice(0, 4);
+      if (/^\d{4}-\d{2}$/.test(t)) return DS.capital(DS.mesLargo(t)) + ' ' + t.slice(0, 4);
+      return t;
+    };
+    return e(Modal, {
+      show: true, onClose: () => { if (!aplicando) setAccionSel(null); },
+      title: rs.titulo, subtitulo: 'Ciclo de ' + mesTxt + (isMock ? ' · modo demo' : '')
+    },
+      e('div', { className: 'ia-confirmar' },
+        e('p', { className: 'ia-confirmar-txt' }, isMock
+          ? 'Es un resultado de ejemplo: en modo demo las acciones no cambian tus datos.'
+          : 'Se aplica sobre tus datos con las mismas validaciones de la app. Si el extracto de este ciclo ya está pagado, no se aplica.'),
+        rs.filas.some(f => !esAviso(f)) && e('div', { className: 'ia-filas' },
+          rs.filas.filter(f => !esAviso(f)).map((f, k) => e('div', { key: k }, e('span', { className: 'k' }, f[0]), e('span', { className: 'v' }, legible(f[1]))))),
+        rs.filas.filter(esAviso).map((f, k) => e('div', { key: 'a' + k, className: 'ia-aviso' }, e(Ico, { name: 'alert', size: 15, color: 'var(--warn)' }), e('span', null, String(f[1])))),
+        errAplicar && e('div', { className: 'ia-error', role: 'alert' }, e(Ico, { name: 'alert', size: 15, color: 'var(--crit-text)' }), e('span', null, errAplicar)),
+        e('div', { className: 'modal-actions' },
+          e('button', { type: 'button', className: 'btn', onClick: () => setAccionSel(null), disabled: aplicando }, 'Cancelar'),
+          e('button', {
+            type: 'button', className: 'btn ' + (opSel === 'eliminar_compra' ? 'btn-danger' : 'btn-primary') + ' ia-confirmar-btn',
+            onClick: ejecutarAccion, disabled: aplicando
+          }, aplicando ? 'Aplicando…' : fmtOperacion(opSel)))));
+  })();
+
+  return e('div', { className: 'ia-resultado' },
+    isMock && e('div', { className: 'ia-aviso ia-demo' }, e(Ico, { name: 'sparkles', size: 15 }),
+      e('span', null, e('b', null, 'Resultado de ejemplo (modo demo). '), 'Sirve para conocer la pantalla: las acciones no cambian tus datos.')),
+    e('section', { className: 'res-top ia-top' }, hero, delAnalisis),
+    lista,
+    cierre,
+    reanalizar,
+    modal);
 }
 
 // ── IA Asistente — Conciliación de extractos (config, extracción y análisis) ──
@@ -833,6 +909,18 @@ function IaAsistente({ iaConfig, onIaConfigChange, tarjetas, onGoConfig, demoMod
   // Modelo seleccionable para este análisis (default = el configurado o el por defecto del proveedor).
   const [modeloSel, setModeloSel] = useState('');
   useEffect(() => { setModeloSel(cfg.model || iaProviderDefaultModel(cfg.provider)); }, [cfg.provider, cfg.model]);
+  // Paso abierto a mano desde los tres de arriba (null = el ultimo alcanzado).
+  const [pasoVer, setPasoVer] = useState(null);
+  // Hay un archivo encima de la zona para soltar el PDF.
+  const [arrastrando, setArrastrando] = useState(false);
+  // Un archivo soltado FUERA de la zona haria que la ventana navegara al PDF y se perdiera la app:
+  // mientras el Asistente este montado (no se desmonta al cambiar de vista), la ventana lo ignora.
+  useEffect(() => {
+    const ignorar = (ev) => { if (ev.dataTransfer && Array.prototype.indexOf.call(ev.dataTransfer.types || [], 'Files') !== -1) ev.preventDefault(); };
+    window.addEventListener('dragover', ignorar);
+    window.addEventListener('drop', ignorar);
+    return () => { window.removeEventListener('dragover', ignorar); window.removeEventListener('drop', ignorar); };
+  }, []);
 
   // Dep estable: solo cambia si cambia el conjunto de tarjetas activas (no en cada
   // render de App, que recrearia el array y dispararia el efecto de mas).
@@ -883,7 +971,13 @@ function IaAsistente({ iaConfig, onIaConfigChange, tarjetas, onGoConfig, demoMod
   useEffect(() => { setPreview(null); setNeedPassword(false); setPasswordError(false); setExtraerError(''); setPdfPassword(''); setResultado(null); setErrorIA(''); }, [tarjetaId, ciclo, pdfName]);
 
   function openLink(url) { if (window.electronAPI && window.electronAPI.openExternal) window.electronAPI.openExternal(url); }
-  function onPickFile(ev) { const f = ev.target.files && ev.target.files[0]; setPdfFile(f || null); setPdfName(f ? f.name : ''); }
+  // Un PDF elegido en el selector o soltado en la zona. Lo que no es PDF se rechaza aqui, antes de leerlo.
+  function tomarArchivo(f) {
+    if (!f) return;
+    if (!/pdf$/i.test(f.type || '') && !/\.pdf$/i.test(f.name || '')) { toastErr('Solo se aceptan archivos PDF.'); return; }
+    setPdfFile(f); setPdfName(f.name);
+  }
+  function onPickFile(ev) { tomarArchivo(ev.target.files && ev.target.files[0]); }
   function quitarPdf() { setPdfFile(null); setPdfName(''); if (fileRef.current) fileRef.current.value = ''; }
   function fileToBase64(file) {
     return new Promise((resolve, reject) => {
@@ -900,21 +994,20 @@ function IaAsistente({ iaConfig, onIaConfigChange, tarjetas, onGoConfig, demoMod
       const b64 = await fileToBase64(pdfFile);
       const r = await api('/ia/extraer', { method: 'POST', body: { tarjeta_id: Number(tarjetaId), ciclo: ciclo, pdf_base64: b64, password: pdfPassword || undefined } });
       if (r && r.necesita_password) { setNeedPassword(true); setPasswordError(!!r.password_incorrecta); setPreview(null); setAnalizando(false); return; }
-      if (r && r.sin_texto) { setExtraerError('El PDF no contiene texto seleccionable (parece escaneado). No hay OCR disponible.'); setAnalizando(false); return; }
+      if (r && r.sin_texto) { setExtraerError('Parece una imagen escaneada y no tiene texto que se pueda leer. Descarga el extracto original desde la banca virtual del banco.'); setAnalizando(false); return; }
       if (r && r.error) { setExtraerError(r.error); setAnalizando(false); return; }
-      setNeedPassword(false); setPasswordError(false); setPreview(r); setAnalizando(false);
-    } catch (err) { setExtraerError('Error al procesar el PDF.'); setAnalizando(false); }
+      setNeedPassword(false); setPasswordError(false); setPreview(r); setPasoVer(null); setAnalizando(false);
+    } catch (err) { setExtraerError('Ocurrió un error al procesar el PDF.'); setAnalizando(false); }
   }
-  function resumenRedaccion(c) {
-    if (!c) return 'ninguno';
-    const p = [];
-    if (c.tarjetas) p.push(c.tarjetas + ' tarjeta(s)');
-    if (c.nombres) p.push(c.nombres + ' nombre(s)');
-    if (c.documentos) p.push(c.documentos + ' documento(s)');
-    if (c.emails) p.push(c.emails + ' email(s)');
-    if (c.telefonos) p.push(c.telefonos + ' telefono(s)');
-    if (c.direcciones) p.push(c.direcciones + ' direccion(es)');
-    return p.length ? p.join(', ') : 'ninguno';
+  // Los datos personales que se ocultaron, contados y dichos en castellano ("1 nombre y 2 tarjetas").
+  function datosOcultos(c) {
+    const NOM = [['nombres', 'nombre', 'nombres'], ['documentos', 'documento', 'documentos'], ['direcciones', 'dirección', 'direcciones'],
+      ['telefonos', 'teléfono', 'teléfonos'], ['emails', 'correo', 'correos'], ['tarjetas', 'número de tarjeta', 'números de tarjeta']];
+    const partes = [];
+    let n = 0;
+    NOM.forEach(([k, uno, varios]) => { const v = Number(c && c[k]) || 0; if (v > 0) { n += v; partes.push(v + ' ' + (v === 1 ? uno : varios)); } });
+    const texto = partes.length > 1 ? partes.slice(0, -1).join(', ') + ' y ' + partes[partes.length - 1] : (partes[0] || 'ninguno');
+    return { n: n, texto: texto };
   }
   function construirPromptManual(pv) {
     if (!pv) return '';
@@ -941,7 +1034,7 @@ function IaAsistente({ iaConfig, onIaConfigChange, tarjetas, onGoConfig, demoMod
   function copiarPrompt() {
     const txt = construirPromptManual(preview);
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(txt).then(function () { toast('Prompt copiado. Pegalo en tu IA preferida.'); }, function () { toastErr('No se pudo copiar al portapapeles'); });
+      navigator.clipboard.writeText(txt).then(function () { toast('Mensaje copiado. Pégalo en tu IA preferida.'); }, function () { toastErr('No se pudo copiar al portapapeles'); });
     } else { toastErr('Portapapeles no disponible'); }
   }
   async function analizarConIA(contextoUsuario) {
@@ -955,10 +1048,10 @@ function IaAsistente({ iaConfig, onIaConfigChange, tarjetas, onGoConfig, demoMod
       const body = { provider: prov, model: modeloSel || cfg.model || undefined, texto_redactado: preview.texto_redactado, movimientos: preview.movimientos };
       if (esReanalisis) body.contexto_usuario = contextoUsuario.trim();
       const r = await api('/ia/analizar', { method: 'POST', body });
-      if (r && r.ok && r.resultado) setResultado(r.resultado);
-      else setErrorIA((r && r.error) || 'No se pudo completar el analisis.');
+      if (r && r.ok && r.resultado) { setResultado(r.resultado); setPasoVer(null); }
+      else setErrorIA((r && r.error) || 'No se pudo completar el análisis.');
       setAnalizandoIA(false);
-    } catch (err) { setErrorIA('Error de conexion con el analisis.'); setAnalizandoIA(false); }
+    } catch (err) { setErrorIA('Error de conexión con el análisis.'); setAnalizandoIA(false); }
   }
   // Refresh tras aplicar una accion: recarga los movimientos del ciclo (nuevo pago minimo de
   // la app) y los agregados globales, para ver el impacto sin re-subir el PDF.
@@ -972,176 +1065,245 @@ function IaAsistente({ iaConfig, onIaConfigChange, tarjetas, onGoConfig, demoMod
     if (onRefrescarTarjetas) onRefrescarTarjetas();
   }
 
-  const titulo = e('div', { className: 'section-title' }, e(Ico, { name: 'sparkles', size: 18, color: 'var(--accent)', className: 'ai-glow' }), ' IA Asistente');
+  // ── Render v7: tres pasos arriba y, debajo, solo el paso que se esta viendo ──
+  // El paso MAXIMO lo decide el estado (sin vista previa, el 1; con ella, el 2; con resultado, el 3).
+  // Los pasos ya alcanzados se pueden volver a abrir desde arriba sin perder nada: lo unico que
+  // descarta la lectura o el analisis es cambiar la tarjeta, el periodo o el PDF (efecto de arriba).
+  const pasoMax = resultado ? 3 : (preview ? 2 : 1);
+  const paso = (pasoVer && pasoVer <= pasoMax) ? pasoVer : pasoMax;
+  const provLabel = iaProviderLabel(cfg.provider);
+  const tarjetaSel = activas.find(t => String(t.id) === String(tarjetaId));
+  const mesAnio = (c) => c ? DS.mesLargo(c) + ' ' + String(c).slice(0, 4) : '';
+  const plural = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios);
+  const ocultos = datosOcultos(preview && preview.redaccion);
+  const modeloLabel = (iaProviderModels(cfg.provider).find(m => m.id === modeloSel) || {}).label || modeloSel;
+  const cpm = (resultado && resultado.conciliacion_pago_minimo) || {};
+  const difRes = (cpm.pago_minimo_extracto != null && cpm.pago_minimo_app != null && Number.isFinite(Number(cpm.pago_minimo_extracto)) && Number.isFinite(Number(cpm.pago_minimo_app)))
+    ? Math.abs(Math.round(Number(cpm.pago_minimo_extracto) - Number(cpm.pago_minimo_app))) : null;
+  const nDif = resultado && Array.isArray(resultado.discrepancias)
+    ? resultado.discrepancias.filter(dd => !(dd.accion_sugerida && dd.accion_sugerida.operacion === 'fijar_pago_minimo_oficial')).length : 0;
 
-  // Sin proveedor operativo (sin key real y sin Demo de sesion) → tutorial
+  function pasos(subs, activos) {
+    return e('ol', { className: 'ia-pasos', 'aria-label': 'Pasos de la conciliación' },
+      ['Documento', 'Revisión', 'Conciliación'].map((t, k) => {
+        const n = k + 1;
+        const est = !activos ? '' : (n === paso ? 'actual' : (n <= pasoMax ? 'hecho' : ''));
+        const dentro = [
+          e('span', { key: 'n', className: 'num' }, est === 'hecho' ? e(Ico, { name: 'check', size: 14 }) : n),
+          e('span', { key: 't', className: 'txt' }, e('span', { className: 't' }, t), e('span', { className: 's' }, subs[k]))];
+        return e('li', { key: t, className: 'ia-paso' + (est ? ' ' + est : ''), 'aria-current': est === 'actual' ? 'step' : undefined },
+          est === 'hecho'
+            ? e('button', { type: 'button', className: 'ia-paso-ir', title: 'Ir a este paso', onClick: () => setPasoVer(n) }, dentro)
+            : e('span', { className: 'ia-paso-ir' }, dentro));
+      }));
+  }
+  const cabecera = e('div', { className: 'res-head' },
+    e('div', { className: 'res-title' },
+      e('h1', null, 'IA Asistente'),
+      e('p', null, 'Compara el extracto del banco con lo que registraste y te explica por qué no cuadra el pago mínimo.')),
+    !operativo
+      ? e('span', { className: 'ds-chip ds-chip-neutral' }, e('i', { className: 'ia-punto off', 'aria-hidden': 'true' }), 'Sin IA conectada')
+      : isMock
+        ? e('div', { className: 'ia-hd' },
+            e('span', { className: 'ds-chip ds-chip-neutral' }, e('i', { className: 'ia-punto demo', 'aria-hidden': 'true' }), 'Modo demo'),
+            e('button', { type: 'button', className: 'btn-ghost', onClick: onSalirDemo }, 'Salir del demo'))
+        : e('span', { className: 'ds-chip ds-chip-neutral' }, e('i', { className: 'ia-punto', 'aria-hidden': 'true' }), provLabel + ' conectado'));
+  // Que pasa con el extracto: lo local, lo que se oculta y lo que sale (y a quien).
+  const viaje = e('article', { className: 'ds-panel ia-viaje-panel' },
+    e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Qué pasa con tu extracto')),
+    e('ol', { className: 'ia-viaje' }, [
+      ['monitor', 'Se lee en este equipo', 'Abrir el PDF y sacar su texto no envía nada a ninguna parte.'],
+      ['eye-off', 'Se ocultan tus datos', 'Antes de seguir se reemplazan el número de la tarjeta y tus datos personales (los de Privacidad, en Configuración).'],
+      isMock
+        ? ['send', 'En modo demo no sale nada', 'El análisis es un ejemplo hecho en la app: no gasta créditos ni envía datos.']
+        : ['send', 'Solo al pulsar Analizar', 'se envían a ' + (operativo ? provLabel : 'la IA que conectes') + ' el texto ya limpio y tus movimientos del ciclo.'],
+    ].map(([ic, b, t]) => e('li', { key: ic }, e('span', { className: 'ic' }, e(Ico, { name: ic, size: 15 })), e('span', null, e('b', null, b), t)))));
+
   if (!operativo) {
     const provInfo = [
-      { id: 'openai', como: 'Crea una cuenta en OpenAI y genera una clave en la seccion API keys.' },
-      { id: 'anthropic', como: 'Entra a la consola de Anthropic y crea una API key.' },
+      { id: 'openai', como: 'Crea una cuenta y genera una clave en la sección API keys.' },
+      { id: 'anthropic', como: 'Entra a la consola de Anthropic y crea una clave de API.' },
       { id: 'gemini', como: 'Abre Google AI Studio y genera tu clave de Gemini.' },
-      { id: 'deepseek', como: 'Crea una cuenta en DeepSeek y genera tu API key en su plataforma.' },
+      { id: 'deepseek', como: 'Crea una cuenta en DeepSeek y genera la clave en su plataforma.' },
     ];
-    return e('div', null, titulo,
-      e('div', { style: { maxWidth: 760 } },
-        e('div', { style: { background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 12, padding: '18px 20px', marginBottom: 18 } },
-          e('div', { style: { fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 } }, 'Conecta una IA para conciliar tus extractos'),
-          e('div', { style: { fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 } },
-            'Subis el PDF del extracto y la app lo contrasta con tus movimientos para explicarte por que no cuadra el pago minimo. ',
-            'Para usarlo necesitas una API key de alguno de estos proveedores. Tambien podes empezar con el modo ',
-            e('strong', null, 'Demo (sin conexion)'), ', que muestra un analisis de ejemplo sin gastar creditos ni enviar datos.'
-          )
-        ),
-        provInfo.map(pi => e('div', { key: pi.id, style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10, padding: '12px 14px', marginBottom: 10 } },
-          e('div', null,
-            e('div', { style: { fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 2 } }, iaProviderLabel(pi.id)),
-            e('div', { style: { fontSize: 12, color: 'var(--text-secondary)' } }, pi.como),
-            e('div', { style: { fontSize: 11, color: 'var(--text-muted)', fontFamily: "'SF Mono','Consolas',monospace", marginTop: 3 } }, IA_LINKS[pi.id])
-          ),
-          e('button', { className: 'btn btn-sm', onClick: () => openLink(IA_LINKS[pi.id]) }, e(Ico, { name: 'globe', size: 14 }), ' Abrir')
-        )),
-        e('div', { style: { marginTop: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' } },
-          e('button', { className: 'btn btn-primary', onClick: onGoConfig }, e(Ico, { name: 'settings', size: 14 }), ' Ir a Configuracion'),
-          e('button', { className: 'btn', onClick: onActivarDemo }, e(Ico, { name: 'sparkles', size: 14 }), ' Probar modo Demo'),
-          e('span', { style: { fontSize: 12, color: 'var(--text-muted)' } }, 'El modo Demo dura solo esta sesion; no se guarda.')
-        )
-      )
-    );
+    return e('div', { className: 'res ia' }, cabecera,
+      pasos(['Subes el PDF del extracto', 'Ves qué se leyó y qué se oculta', 'La IA explica qué no cuadra'], false),
+      e('section', { className: 'res-top ia-top' },
+        e('article', { className: 'ds-panel ia-conectar' },
+          e('h2', { className: 'ia-h2' }, 'Conecta una IA para conciliar tus extractos'),
+          e('p', { className: 'ia-p' }, 'Subes el PDF del extracto y la IA lo compara con lo que registraste para explicarte por qué no cuadra el pago mínimo. Necesitas una clave de API de alguno de estos proveedores.'),
+          e('div', { className: 'ia-provs' }, provInfo.map(pi => e('div', { key: pi.id, className: 'ia-prov' },
+            e('span', { className: 'txt' },
+              e('span', { className: 'n' }, iaProviderLabel(pi.id)),
+              e('span', { className: 's' }, pi.como + ' ', e('span', { className: 'dom' }, String(IA_LINKS[pi.id] || '').replace(/^https?:\/\//, '').split('/')[0]))),
+            e('button', { type: 'button', className: 'ia-btn', onClick: () => openLink(IA_LINKS[pi.id]) }, e(Ico, { name: 'external', size: 14 }), 'Abrir')))),
+          e('div', { className: 'ia-acciones' },
+            e('button', { type: 'button', className: 'btn-v7', onClick: onGoConfig }, e(Ico, { name: 'settings', size: 15 }), 'Ir a Configuración'),
+            e('button', { type: 'button', className: 'btn-ghost alto', onClick: onActivarDemo }, e(Ico, { name: 'sparkles', size: 15 }), 'Probar modo demo')),
+          e('p', { className: 'ia-nota ia-nota-demo' }, 'El modo demo muestra un análisis de ejemplo, sin gastar créditos ni enviar datos. Dura solo esta sesión.')),
+        viaje));
   }
 
-  // Operativo (key real o Demo de sesion) → interfaz de conciliación (análisis: Fase 2-3)
-  return e('div', null, titulo,
-    e('div', { style: { maxWidth: 760 } },
-      e('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18, flexWrap: 'wrap' } },
-        e('span', { style: { fontSize: 11.5, fontWeight: 600, color: isMock ? 'var(--warning)' : 'var(--accent)', background: isMock ? 'rgba(251,191,36,0.12)' : 'var(--accent-bg)', borderRadius: 99, padding: '4px 12px' } }, isMock ? 'Modo Demo (sin conexion)' : iaProviderLabel(cfg.provider)),
-        !isMock && e('span', { style: { fontSize: 12, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 } },
-          'Modelo:',
-          e('select', {
-            value: modeloSel, onChange: ev => setModeloSel(ev.target.value),
-            title: 'Modelos más avanzados ofrecen mejor razonamiento, pero consumen más tokens',
-            style: { background: 'var(--bg-input)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 6px', fontSize: 12 }
-          },
-            (function () {
-              // Cada modelo es { id, label }: se muestra el nombre corto y se envia el id exacto.
-              // Un modelo guardado en Configuracion que no este en la lista se anade igualmente
-              // como opcion (rotulado con su id), para no bloquear a quien use uno nuevo o de
-              // acceso restringido antes de que aparezca aqui.
-              const ms = iaProviderModels(cfg.provider);
-              const opts = ms.slice();
-              if (modeloSel && !opts.some(m => m.id === modeloSel)) opts.unshift({ id: modeloSel, label: modeloSel });
-              if (opts.length === 0) {
-                const d = iaProviderDefaultModel(cfg.provider) || '';
-                opts.push({ id: d, label: d });
-              }
-              return opts.map(m => e('option', { key: m.id, value: m.id }, m.label));
-            })()
-          )
-        ),
-        isMock && e('button', { className: 'btn btn-sm', onClick: onSalirDemo, style: { marginLeft: 'auto' } }, 'Salir del Demo')
-      ),
-      !isMock && e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: -10, marginBottom: 14 } }, 'Modelos más avanzados ofrecen mejor razonamiento, pero consumen más tokens.'),
+  // ── Paso 1: Documento ──
+  const campo = (id, etiqueta, control, nota, error) => e('div', { className: 'ia-campo' + (error ? ' error' : '') },
+    e('label', { htmlFor: id }, etiqueta), control,
+    error ? e('span', { className: 'ia-error-linea' }, e(Ico, { name: 'alert', size: 13 }), error) : null,
+    nota ? e('span', { className: 'ia-nota' }, nota) : null);
+  const selectIa = (id, value, onChange, opciones, dis) => e('div', { className: 'ia-control' },
+    e('select', { id: id, className: 'ia-input', value: value, onChange: onChange, disabled: !!dis }, opciones),
+    e(Ico, { name: 'chevron-down', size: 16, className: 'ia-flecha' }));
+  const vigLocal = tarjetaSel ? cicloVigente(tarjetaSel.dia_corte) : null;
+  const vigSel = tarjetaSel ? (tarjetaSel.ciclo_vigente || vigLocal) : null;
+  const vigAvanzo = !!(vigSel && vigLocal && vigSel !== vigLocal);
+  const primerCerrado = ciclosTarjeta.find(c => c !== vigSel);
+  const controlPeriodo = loadingCiclos
+    ? selectIa('ia-periodo', '', () => {}, [e('option', { key: 'c', value: '' }, 'Cargando periodos…')], true)
+    : ciclosTarjeta.length
+      ? selectIa('ia-periodo', ciclo, ev => setCiclo(ev.target.value), ciclosTarjeta.map(c => e('option', { key: c, value: c },
+          cicloLabel(c) + (c === vigSel ? ' · en curso' : ''))))
+      : selectIa('ia-periodo', '', () => {}, [e('option', { key: 'n', value: '' }, 'Sin periodos disponibles')], true);
+  const notaPeriodo = !ciclo ? null : ciclo === primerCerrado ? 'Es el último extracto que cerró.'
+    : ciclo === vigSel ? (vigAvanzo ? 'El ciclo en curso.' : 'El ciclo en curso: úsalo solo si el banco cortó antes de lo previsto (corte adelantado).') : null;
+  const tamano = pdfFile && pdfFile.size
+    ? (pdfFile.size >= 1048576 ? (pdfFile.size / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(pdfFile.size / 1024)) + ' KB') : '';
+  const puedeLeer = !!pdfFile && !analizando && !!ciclo;
+  const abrirSelector = () => { if (fileRef.current) fileRef.current.click(); };
+  const zona = !pdfName
+    ? e('button', {
+        type: 'button', className: 'ia-soltar' + (arrastrando ? ' encima' : ''), onClick: abrirSelector,
+        onDragOver: ev => { ev.preventDefault(); if (!arrastrando) setArrastrando(true); },
+        onDragLeave: () => setArrastrando(false),
+        onDrop: ev => { ev.preventDefault(); setArrastrando(false); tomarArchivo(ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0]); }
+      },
+        e('span', { className: 'circ' }, e(Ico, { name: 'upload', size: 20 })),
+        e('span', { className: 't' }, arrastrando ? 'Suéltalo para cargarlo' : 'Suelta aquí el PDF del extracto'),
+        e('span', { className: 's' }, 'o ', e('u', null, 'elígelo en tu equipo')),
+        e('span', { className: 'm' }, 'El que descargas de la banca virtual. Si tiene contraseña, te la pedimos aquí mismo.'))
+    : e('div', { className: 'ia-archivo' },
+        e('div', { className: 'ia-archivo-fila' },
+          e('span', { className: 'doc' }, e(Ico, { name: 'file', size: 18 })),
+          e('span', { className: 'txt' },
+            e('span', { className: 'n', title: pdfName }, pdfName),
+            e('span', { className: 's' }, needPassword ? [e(Ico, { key: 'i', name: 'lock', size: 13 }), (tamano ? tamano + ' · ' : '') + 'protegido con contraseña'] : (preview ? 'Leído' + (tamano ? ' · ' + tamano : '') : tamano))),
+          e('button', { type: 'button', className: 'ia-ib', title: 'Cambiar el PDF', 'aria-label': 'Cambiar el PDF', onClick: abrirSelector }, e(Ico, { name: 'refresh', size: 15 })),
+          e('button', { type: 'button', className: 'ia-ib peligro', title: 'Quitar el PDF', 'aria-label': 'Quitar el PDF', onClick: quitarPdf }, e(Ico, { name: 'trash', size: 15 }))),
+        needPassword && e('div', { className: 'ia-clave' },
+          campo('ia-clave-pdf', 'Contraseña del PDF',
+            e('div', { className: 'ia-control con-izq' },
+              e(Ico, { name: 'lock', size: 16, className: 'ia-izq' }),
+              e('input', {
+                id: 'ia-clave-pdf', type: 'password', className: 'ia-input', value: pdfPassword, autoFocus: true,
+                onChange: ev => setPdfPassword(ev.target.value), placeholder: 'La que te indicó el banco', autoComplete: 'off', spellCheck: false,
+                onKeyDown: ev => { if (ev.key === 'Enter') analizar(); }
+              })),
+            'Solo se usa para abrir el archivo en este equipo. No se guarda ni se envía a la IA.',
+            passwordError ? 'Esa contraseña no abre el PDF. Revísala e intenta de nuevo.' : null)),
+        extraerError && e('div', { className: 'ia-aviso-pdf', role: 'alert' },
+          e(Ico, { name: 'alert', size: 15, color: 'var(--text-3)' }),
+          e('span', null, e('b', null, 'No se pudo leer el PDF'), extraerError)));
+  const paso1 = e('section', { className: 'res-top ia-top' },
+    e('article', { className: 'ds-panel ia-doc' },
+      e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Extracto a conciliar')),
       activas.length === 0
-        ? e('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, 'No hay tarjetas activas para conciliar.')
+        ? e('p', { className: 'tb-vacio' }, 'No hay tarjetas activas para conciliar.')
         : e(Fragment, null,
-            e('div', { className: 'form-row' },
-              e('div', { className: 'form-group' },
-                e('label', { className: 'form-label' }, 'Tarjeta'),
-                e('select', { className: 'form-input', value: tarjetaId, onChange: ev => setTarjetaId(ev.target.value) },
-                  activas.map(t => e('option', { key: t.id, value: String(t.id) }, t.nombre + (t.franquicia ? ' - ' + t.franquicia : '')))
-                )
-              ),
-              e('div', { className: 'form-group' },
-                e('label', { className: 'form-label' }, 'Periodo a conciliar'),
-                loadingCiclos
-                  ? e('div', { className: 'form-input', style: { color: 'var(--text-muted)', display: 'flex', alignItems: 'center' } }, 'Cargando periodos...')
-                  : ciclosTarjeta.length
-                    ? (function() {
-                        // Vigente consciente del corte (backend). vigAvanzo = el banco YA cortó y el
-                        // ciclo en curso avanzó al siguiente → el mes que cerró es un "cerrado" normal
-                        // ("Ultimo extracto cerrado"), no "en curso". Si NO avanzó (sin corte registrado),
-                        // se conserva el rótulo de v4.5.6 para poder conciliar el mes en curso por adelanto.
-                        const cardSel = activas.find(t => String(t.id) === String(tarjetaId));
-                        const vigLocal = cardSel ? cicloVigente(cardSel.dia_corte) : null;
-                        const vigSel = cardSel ? (cardSel.ciclo_vigente || vigLocal) : null;
-                        const vigAvanzo = !!(vigSel && vigLocal && vigSel !== vigLocal);
-                        const primerCerrado = ciclosTarjeta.find(c => c !== vigSel);
-                        return e('select', { className: 'form-input', value: ciclo, onChange: ev => setCiclo(ev.target.value) },
-                          ciclosTarjeta.map(c => e('option', { key: c, value: c },
-                            cicloLabel(c) + (c === vigSel
-                              ? (vigAvanzo ? ' (Ciclo en curso)' : ' (Ciclo en curso / Corte adelantado)')
-                              : (c === primerCerrado ? ' (Ultimo extracto cerrado)' : '')))));
-                      })()
-                    : e('div', { className: 'form-input', style: { color: 'var(--text-muted)', display: 'flex', alignItems: 'center' } }, 'Sin periodos disponibles')
-              )
-            ),
-            // Zona de carga del PDF (con boton para quitar/reemplazar)
-            e('input', { ref: fileRef, type: 'file', accept: 'application/pdf,.pdf', style: { display: 'none' }, onChange: onPickFile }),
-            !pdfName
-              ? e('div', { onClick: () => fileRef.current && fileRef.current.click(), style: { display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, border: '1.5px dashed var(--border)', borderRadius: 12, padding: '26px 16px', cursor: 'pointer', background: 'var(--bg-card)', marginTop: 6 } },
-                  e(Ico, { name: 'download', size: 22, color: 'var(--text-muted)' }),
-                  e('div', { style: { fontSize: 13, color: 'var(--text-secondary)' } }, 'Selecciona el PDF del extracto')
-                )
-              : e('div', { style: { display: 'flex', alignItems: 'center', gap: 10, border: '1px solid var(--border)', borderRadius: 12, padding: '12px 14px', background: 'var(--bg-card)', marginTop: 6 } },
-                  e(Ico, { name: 'clipboard', size: 18, color: 'var(--accent)' }),
-                  e('span', { style: { flex: 1, fontSize: 13, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, pdfName),
-                  e('button', { className: 'btn btn-sm', onClick: () => fileRef.current && fileRef.current.click(), title: 'Reemplazar documento' }, e(Ico, { name: 'refresh', size: 14 })),
-                  e('button', { className: 'btn btn-sm btn-danger', onClick: quitarPdf, title: 'Quitar documento' }, e(Ico, { name: 'trash', size: 14 }))
-                ),
-            !isMock && e('div', { style: { fontSize: 11.5, color: 'var(--warning)', background: 'rgba(251,191,36,0.10)', border: '1px solid rgba(251,191,36,0.25)', borderRadius: 8, padding: '8px 10px', marginTop: 14, lineHeight: 1.45 } },
-              'Al analizar, el texto del extracto (sin tus datos personales) y tus movimientos se envian a ', iaProviderLabel(cfg.provider), '. Cada analisis consume creditos.'),
-            // Campo de contraseña si el PDF está protegido
-            needPassword && e('div', { style: { marginTop: 12 } },
-              e('label', { className: 'form-label', style: passwordError ? { color: '#f87171' } : null }, passwordError ? 'Contraseña incorrecta. Intenta de nuevo' : 'El PDF está protegido. Ingresa la contraseña de apertura'),
-              e('input', { type: 'password', className: 'form-input', value: pdfPassword, onChange: ev => setPdfPassword(ev.target.value), placeholder: 'Contraseña del PDF', autoComplete: 'off', spellCheck: false, onKeyDown: ev => { if (ev.key === 'Enter') analizar(); } }),
-              e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 4 } }, 'La contraseña solo se usa para abrir el PDF; no se guarda ni se envia a la IA.')
-            ),
-            extraerError && e('div', { style: { marginTop: 12, fontSize: 12.5, color: '#f87171', background: 'rgba(248,113,113,0.10)', border: '1px solid rgba(248,113,113,0.25)', borderRadius: 8, padding: '8px 10px' } }, extraerError),
-            e('div', { style: { marginTop: 16, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' } },
-              e('button', { className: 'btn btn-primary', onClick: analizar, disabled: !pdfFile || analizando || !ciclo }, e(Ico, { name: 'sparkles', size: 14 }), analizando ? ' Procesando...' : (needPassword ? ' Reintentar' : ' Analizar extracto')),
-              !pdfFile && e('span', { style: { fontSize: 12, color: 'var(--text-muted)' } }, 'Adjunta el PDF del extracto para analizar.')
-            ),
-            // Vista previa de la extracción (el usuario confirma antes de enviar a la IA)
-            preview && e('div', { style: { marginTop: 18, border: '1px solid var(--border)', borderRadius: 12, padding: 16, background: 'var(--bg-card)' } },
-              e('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 } },
-                e(Ico, { name: 'check', size: 16, color: 'var(--success)' }),
-                e('div', { style: { fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' } }, 'Vista previa de la extraccion'),
-                e('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--text-muted)' } }, (preview.paginas || 0) + ' pag.')
-              ),
-              (preview.perfil_configurado === false) && e('div', { style: { fontSize: 12, color: '#f87171', background: 'rgba(248,113,113,0.10)', border: '1px solid rgba(248,113,113,0.35)', borderRadius: 8, padding: '10px 12px', marginBottom: 12, lineHeight: 1.45 } },
-                e('div', { style: { fontWeight: 700, marginBottom: 4 } }, 'No configuraste tus datos personales a ocultar'),
-                e('div', { style: { marginBottom: 8 } }, 'Tu nombre, ciudad o direccion pueden viajar a la IA tal cual aparecen en el extracto. Configuralos una vez y se ocultaran en cada analisis (revisa el texto de abajo).'),
-                e('button', { className: 'btn btn-sm btn-primary', onClick: onGoConfig }, e(Ico, { name: 'settings', size: 14 }), ' Configurar mis datos a ocultar')
-              ),
-              e('div', { style: { fontSize: 12, color: 'var(--text-secondary)', marginBottom: 12, lineHeight: 1.5 } },
-                'Revisa que el texto y los movimientos sean correctos antes de enviar a la IA. Datos personales ocultados: ',
-                e('strong', null, resumenRedaccion(preview.redaccion)), '.',
-                (preview.movimientos && preview.movimientos.banco_doc)
-                  ? e(Fragment, null, ' Reglas del banco: ', e('strong', null, preview.movimientos.banco_doc))
-                  : ' (no hay doc de reglas para este banco)'
-              ),
-              e('div', { style: { display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12.5, marginBottom: 12 } },
-                e('div', null, e('span', { style: { color: 'var(--text-muted)' } }, 'Pago minimo (app): '), e('strong', null, fmtCOP(preview.movimientos ? preview.movimientos.pago_minimo_app : 0))),
-                e('div', null, e('span', { style: { color: 'var(--text-muted)' } }, 'Compras: '), String(preview.movimientos && preview.movimientos.compras ? preview.movimientos.compras.length : 0)),
-                e('div', null, e('span', { style: { color: 'var(--text-muted)' } }, 'Cuotas diferidas: '), String(preview.movimientos && preview.movimientos.diferidas ? preview.movimientos.diferidas.length : 0)),
-                e('div', null, e('span', { style: { color: 'var(--text-muted)' } }, 'Avances: '), String(preview.movimientos && preview.movimientos.avances ? preview.movimientos.avances.length : 0))
-              ),
-              e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 } }, 'Texto del extracto (datos personales ocultados):'),
-              e('pre', { style: { maxHeight: 220, overflow: 'auto', background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, fontSize: 11.5, lineHeight: 1.45, whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: 0, fontFamily: "'SF Mono','Consolas',monospace" } }, preview.texto_redactado || ''),
-              e('div', { style: { marginTop: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' } },
-                e('button', { className: 'btn', onClick: copiarPrompt }, e(Ico, { name: 'clipboard', size: 14 }), ' Copiar prompt para IA'),
-                e('button', { className: 'btn btn-primary', onClick: () => analizarConIA(), disabled: analizandoIA }, e(Ico, { name: 'sparkles', size: 14 }), analizandoIA ? ' Analizando...' : (isMock ? ' Analizar (Demo)' : ' Confirmar y analizar con IA')),
-                e('button', { className: 'btn', onClick: () => { setPreview(null); setResultado(null); setErrorIA(''); } }, 'Descartar')
-              ),
-              // Mientras analiza se avisa de que la espera larga es normal: los modelos que razonan
-              // tardan uno o dos minutos con un ciclo completo, y sin este aviso la pantalla quieta
-              // parece un cuelgue (fue justo lo que ocurrio en el QA).
-              analizandoIA && !isMock && e('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--accent)' } },
-                'Analizando el extracto. Con los modelos mas avanzados esto puede tardar uno o dos minutos: no cierres esta vista.'),
-              e('div', { style: { marginTop: 8, fontSize: 11.5, color: 'var(--text-muted)' } }, 'Tip: "Copiar prompt para IA" arma un mensaje listo para pegar en ChatGPT, Claude o Gemini, sin gastar tokens de mas.'),
-              errorIA && e('div', { style: { marginTop: 12, fontSize: 12.5, color: '#f87171', background: 'rgba(248,113,113,0.10)', border: '1px solid rgba(248,113,113,0.25)', borderRadius: 8, padding: '8px 10px' } }, errorIA),
-              resultado && e(IaResultado, { resultado: resultado, isMock: isMock, tarjetaId: tarjetaId, ciclo: ciclo, onAplicada: recargarMovimientos, onReanalizar: analizarConIA, reanalizando: analizandoIA })
-            )
-          )
-    )
-  );
+            e('div', { className: 'ia-fila2' },
+              campo('ia-tarjeta', 'Tarjeta', selectIa('ia-tarjeta', tarjetaId, ev => setTarjetaId(ev.target.value),
+                activas.map(t => e('option', { key: t.id, value: String(t.id) }, t.nombre)))),
+              campo('ia-periodo', 'Periodo a conciliar', controlPeriodo, notaPeriodo)),
+            zona,
+            e('div', { className: 'ia-acciones' },
+              preview
+                ? e('button', { type: 'button', className: 'btn-v7', onClick: () => setPasoVer(2) }, 'Continuar')
+                : e('button', { type: 'button', className: 'btn-v7' + (puedeLeer ? '' : ' off'), disabled: !puedeLeer, onClick: analizar },
+                    analizando && e('span', { className: 'ia-girando', 'aria-hidden': 'true' }),
+                    analizando ? 'Leyendo…' : (needPassword ? 'Abrir y leer extracto' : 'Leer extracto')),
+              e('span', { className: 'nota' }, !pdfFile ? 'Elige el PDF para continuar.' : 'Se lee en este equipo: todavía no se envía nada.')))),
+    viaje);
+
+  // ── Paso 2: Revision ──
+  const paso2 = preview && (function () {
+    const mv = preview.movimientos || {};
+    const largo = (a) => Array.isArray(a) ? a.length : 0;
+    const kv = (k, v, s) => e('div', { className: 'ds-kv' }, e('span', { className: 'k' }, k), e('span', { className: 'v' }, v), s ? e('span', { className: 'ia-kv-s' }, s) : null);
+    const paginas = Number(preview.paginas) || 0;
+    const reglas = mv.banco_doc && mv.banco_doc_existe !== false ? String(mv.banco_doc).replace(/_/g, ' ') : null;
+    const lectura = e('article', { className: 'ds-panel ia-lectura' },
+      e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Lo que se leyó'), e('span', { className: 'ds-panel-aside ia-archivo-nombre', title: pdfName }, pdfName)),
+      e('div', { className: 'ia-bloque' }, e('div', { className: 'ia-kvs tres' },
+        kv('Páginas', String(paginas), 'con texto que se puede leer'),
+        kv('Datos ocultos', String(ocultos.n), ocultos.texto),
+        kv('Reglas del banco', reglas || 'Generales', reglas ? 'guían a la IA al leer este extracto' : 'no hay reglas propias para este banco'))),
+      preview.perfil_configurado === false && e('div', { className: 'ia-aviso' },
+        e(Ico, { name: 'alert', size: 15, color: 'var(--warn)' }),
+        e('span', null, e('b', null, 'No has configurado qué datos ocultar'),
+          'Tu nombre, ciudad o dirección pueden viajar a la IA tal como salen en el extracto. Configúralos una vez y se ocultan en cada análisis; mientras tanto, revisa el texto extraído.',
+          e('button', { type: 'button', className: 'ia-link', onClick: onGoConfig }, e(Ico, { name: 'settings', size: 14 }), 'Configurar datos a ocultar'))),
+      e('div', { className: 'ia-bloque' },
+        e('div', { className: 'ia-bloque-t' }, 'Se compara con ', e('b', null, 'tus movimientos de ' + DS.mesLargo(ciclo)), tarjetaSel ? ' en ' + tarjetaSel.nombre : ''),
+        e('div', { className: 'ia-kvs' },
+          kv('Compras', String(largo(mv.compras))), kv('Cuotas diferidas', String(largo(mv.diferidas))),
+          kv('Avances', String(largo(mv.avances))), kv('Pago mínimo (app)', fmtCOP(mv.pago_minimo_app || 0)))));
+    const opcionesModelo = (function () {
+      const opts = iaProviderModels(cfg.provider).slice();
+      if (modeloSel && !opts.some(m => m.id === modeloSel)) opts.unshift({ id: modeloSel, label: modeloSel });
+      if (opts.length === 0) { const d = iaProviderDefaultModel(cfg.provider) || ''; opts.push({ id: d, label: d }); }
+      return opts.map(m => e('option', { key: m.id, value: m.id }, m.label));
+    })();
+    const analizarPanel = e('article', { className: 'ds-panel ia-analizar' },
+      e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Análisis con IA'), e('span', { className: 'ds-panel-aside' }, isMock ? 'Modo demo' : provLabel)),
+      !isMock && campo('ia-modelo', 'Modelo', selectIa('ia-modelo', modeloSel, ev => setModeloSel(ev.target.value), opcionesModelo, analizandoIA),
+        'Los más avanzados razonan mejor, tardan más y gastan más créditos.'),
+      errorIA && !analizandoIA && e('div', { className: 'ia-error', role: 'alert' },
+        e(Ico, { name: 'alert', size: 15, color: 'var(--crit-text)' }),
+        e('span', null, e('b', null, 'El análisis no terminó'), errorIA,
+          !isMock && e('button', { type: 'button', className: 'ia-link', onClick: onGoConfig }, e(Ico, { name: 'settings', size: 14 }), 'Revisar la clave en Configuración'))),
+      analizandoIA
+        ? e(Fragment, null,
+            e('button', { type: 'button', className: 'btn-v7 ancho ocupado', disabled: true }, e('span', { className: 'ia-girando', 'aria-hidden': 'true' }), 'Analizando…'),
+            e('div', { className: 'ia-barra', role: 'progressbar', 'aria-label': 'Análisis en curso' }),
+            e('p', { className: 'ia-espera' }, isMock
+              ? 'Armando el resultado de ejemplo…'
+              : 'Con ' + (modeloLabel || 'este modelo') + ' puede tardar uno o dos minutos. No cierres esta vista: el resultado aparece aquí.'))
+        : e(Fragment, null,
+            e('div', { className: 'ia-aviso' }, e(Ico, { name: 'info', size: 15, color: 'var(--text-3)' }), e('span', null, isMock
+              ? 'En modo demo el resultado es un ejemplo: no se envía nada ni se gastan créditos.'
+              : 'Al analizar se envían a ' + provLabel + ' el texto del extracto, ya sin tus datos, y tus movimientos de ' + DS.mesLargo(ciclo) + '. Cada análisis consume créditos de tu cuenta.')),
+            e('button', { type: 'button', className: 'btn-v7 ancho', onClick: () => analizarConIA() },
+              e(Ico, { name: errorIA ? 'refresh' : 'sparkles', size: 15 }),
+              errorIA ? 'Intentar de nuevo' : (isMock ? 'Analizar (demo)' : 'Analizar con IA')),
+            e('button', { type: 'button', className: 'ia-link', onClick: copiarPrompt }, e(Ico, { name: 'clipboard', size: 14 }), 'Copiar el mensaje para otra IA'),
+            e('span', { className: 'ia-link-s' }, 'Para pegarlo en un chat de IA sin gastar créditos de la app.')));
+    const trozos = String(preview.texto_redactado || '').split('[DATO_OCULTO]');
+    return e(Fragment, null,
+      e('section', { className: 'res-top ia-top' }, lectura, analizarPanel),
+      e('details', { className: 'ia-texto' },
+        e('summary', null, e(Ico, { name: 'chevron-right', size: 14 }), 'Ver texto extraído',
+          e('span', { className: 's' }, ' · ' + plural(paginas, 'página', 'páginas') + ', con tus datos ya ocultos')),
+        e('pre', { className: 'ia-crudo' }, trozos.map((t, k) => k === 0 ? t : e(Fragment, { key: k }, e('mark', null, 'DATO OCULTO'), t)))));
+  })();
+
+  // ── Paso 3: Conciliacion ──
+  const paso3 = resultado && e(Fragment, null,
+    errorIA && !analizandoIA && e('div', { className: 'ia-error ia-error-suelto', role: 'alert' },
+      e(Ico, { name: 'alert', size: 15, color: 'var(--crit-text)' }),
+      e('span', null, e('b', null, 'El nuevo análisis no terminó; sigue a la vista el anterior.'), errorIA)),
+    e(IaResultado, { resultado: resultado, isMock: isMock, tarjetaId: tarjetaId, ciclo: ciclo, onAplicada: recargarMovimientos, onReanalizar: analizarConIA, reanalizando: analizandoIA }));
+
+  const subs = [
+    preview ? (tarjetaSel ? tarjetaSel.nombre + ' · ' : '') + mesAnio(ciclo) : (needPassword ? 'Falta la contraseña del PDF' : 'Elige la tarjeta, el periodo y el PDF'),
+    (analizandoIA && !resultado) ? 'Analizando' + (isMock ? ' el ejemplo' : (modeloLabel ? ' con ' + modeloLabel : ''))
+      : (errorIA && !resultado) ? 'El análisis no terminó'
+        : preview ? plural(Number(preview.paginas) || 0, 'página', 'páginas') + ' · ' + plural(ocultos.n, 'dato oculto', 'datos ocultos') : 'Lo que se leyó del extracto',
+    resultado
+      ? (difRes == null ? plural(nDif, 'diferencia', 'diferencias') : difRes === 0 ? 'Cuadra' : 'Difiere ' + fmtCOP(difRes) + ' · ' + plural(nDif, 'diferencia', 'diferencias'))
+      : 'Qué no cuadra y cómo arreglarlo',
+  ];
+  return e('div', { className: 'res ia' }, cabecera, pasos(subs, true),
+    e('input', { ref: fileRef, type: 'file', accept: 'application/pdf,.pdf', hidden: true, onChange: onPickFile }),
+    paso === 1 && paso1,
+    paso === 2 && paso2,
+    // El resultado NO se desmonta al abrir otro paso: guarda lo aplicado y lo descartado. Desmontarlo
+    // y volver dejaria pulsar otra vez una accion ya aplicada (crear dos veces la misma compra).
+    resultado && e('div', { className: 'ia-paso3', hidden: paso !== 3 }, paso3));
 }
