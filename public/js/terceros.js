@@ -189,7 +189,7 @@ function Terceros({ tarjeta }) {
   const abrirFavor = p => { setAplicarSel(null); setFavorModal({ persona_id: p.persona_id, nombre: p.nombre, color: p.color }); };
 
   // El estado del reembolso ES el botón del bolsillo, como en el Resumen.
-  const botonEstado = (icono, texto, titulo, onClick, estilo) => e('button', { key: 'e', type: 'button', className: 'tb-est', title: titulo, onClick, style: estilo }, icono, texto);
+  const botonEstado = (icono, texto, titulo, onClick, clase) => e('button', { key: 'e', type: 'button', className: 'tb-est' + (clase ? ' ' + clase : ''), title: titulo, onClick }, icono, texto);
   const icoRecibido = (color) => e(Ico, { key: 'i', name: 'check-circle', size: 15, color: color || 'var(--good)' });
   const icoPendiente = () => e(Ico, { key: 'i', name: 'circle', size: 15, color: 'var(--text-3)' });
   const lineasParcial = (abono, falta) => [
@@ -215,7 +215,7 @@ function Terceros({ tarjeta }) {
     // Con cruce al 100%: protegido. Si el cruce es PARCIAL sigue activo para completar el resto en
     // efectivo (el backend impide bajar del monto ya cruzado). v4.8.1.
     if (compraIdsConCruce.has(String(c.id)) && (cubre || c.tercero_pagado)) {
-      return botonEstado(icoRecibido(), 'Recibido', 'Esta compra recibió un saldo a favor cruzado. Gestiónalo desde "Dinero a favor".', () => abrirFavor(p), { cursor: 'not-allowed' });
+      return botonEstado(icoRecibido(), 'Recibido', 'Esta compra recibió un saldo a favor cruzado. Gestiónalo desde "Dinero a favor".', () => abrirFavor(p), 'bloqueado');
     }
     if (c.tercero_pagado) return e('span', { className: 'tb-est' }, icoRecibido(), 'Recibido');
     const abrir = () => openBolsilloTercero(c, objetivo);

@@ -1251,7 +1251,7 @@ function CardResumen({ tarjeta, onDataChange }) {
           e('span', null, actual >= 0 ? (n - actual - 1) + ' por facturar' : null)),
       ];
     };
-    const kv = (k, v, estilo) => e('div', { key: k, className: 'ds-kv' }, e('span', { className: 'k' }, k), e('span', { className: 'v ds-num', style: estilo }, v));
+    const kv = (k, v, clase) => e('div', { key: k, className: 'ds-kv' }, e('span', { className: 'k' }, k), e('span', { className: 'v ds-num' + (clase ? ' ' + clase : '') }, v));
     const cro = (columnas, filas) => e('div', { className: 'tb-cro-wrap' }, e('table', { className: 'tb-cro ds-num' },
       e('thead', null, e('tr', null, columnas.map(c => e('th', { key: c[0], scope: 'col', className: c[1] || undefined }, c[0])))),
       e('tbody', null, filas)));
@@ -1300,7 +1300,7 @@ function CardResumen({ tarjeta, onDataChange }) {
         r && e('div', { className: 'tb-kpis' },
           kv('Cuota capital fija', fmtCOP(r.cuotaCapitalFija)), kv('Intereses pagados', conCentavos(r.interesesPagados)), kv('Saldo actual', fmtCOP(r.saldoActual)),
           kv('Cuotas restantes', r.cuotasRestantes + ' de ' + ad.amortizacion.length),
-          r.ahorroIntereses > 0 && kv('Interés ahorrado', conCentavos(r.ahorroIntereses), { color: 'var(--good-text)' })),
+          r.ahorroIntereses > 0 && kv('Interés ahorrado', conCentavos(r.ahorroIntereses), 'ok')),
         ad.abonos && ad.abonos.length > 0 && e('div', { className: 'tb-abonos' },
           e('span', { className: 'k' }, 'Abonos a capital'),
           ad.abonos.map(ab => e('span', { key: ab.id, className: 'tb-abono ds-num' }, fc(ab.fecha) + ' · ', e('b', null, fmtCOP(ab.monto)),

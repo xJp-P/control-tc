@@ -1445,6 +1445,7 @@ function sembrarTerceros(db) {
 // Recolector propio: botonesDe() solo mira `disabled`, y el boton ATENUADO de un cruce al 100% NO
 // esta disabled — lleva opacity 0.5 + cursor not-allowed y ADEMAS un onClick que abre el chip.
 // Distinguirlos por `disabled` daria los dos como iguales, que es justo el defecto de v4.8.1.
+// Desde la limpieza de v7 el atenuado va por clase (`tb-est bloqueado`), no en linea: valen las dos.
 function botonesConEstilo(nodo) {
   const out = [];
   recorrerArbol(nodo, n => {
@@ -1452,7 +1453,7 @@ function botonesConEstilo(nodo) {
     const st = n.props.style || {};
     out.push({
       texto: textoDe(n).trim(),
-      atenuado: st.cursor === 'not-allowed' || Number(st.opacity) === 0.5,
+      atenuado: st.cursor === 'not-allowed' || Number(st.opacity) === 0.5 || /(^| )bloqueado( |$)/.test(n.props.className || ''),
       onClick: typeof n.props.onClick === 'function',
       title: n.props.title || '',
     });

@@ -70,7 +70,6 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
   // y el backend acepta el PUT completo (solo conserva el candado de PAGADOS). Por eso isCicloCerrado
   // —que gobierna disabled/opacidad de TODOS los inputs de abajo— queda fijo en false.
   const isCicloCerrado = false;
-  const lockStyle = undefined;
   // "Libertad total" de cuotas: en edición el campo Cuotas queda libre para compras individuales
   // sin abonos — 1→N convierte, N→M reprograma y N→1 revierte; cada acción la ejecuta su
   // endpoint transaccional DESPUÉS del PUT, conservando SIEMPRE la fila original de la compra
@@ -487,7 +486,7 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
   const enDolares = (props) => e('span', { className: 'mf-dinero usd' }, e('span', { className: 'pre', 'aria-hidden': 'true' }, 'USD'), e('input', props));
   const campoFecha = e('div', { className: 'form-group' },
     e('label', { className: 'form-label' }, 'Fecha'),
-    e('input', { type: 'date', className: 'form-input', value: fecha, onChange: ev => setFecha(ev.target.value), required: true, disabled: isCicloCerrado, style: lockStyle }));
+    e('input', { type: 'date', className: 'form-input', value: fecha, onChange: ev => setFecha(ev.target.value), required: true, disabled: isCicloCerrado }));
   const pistaTrm = !tasaUsd && trmInfo && trmInfo.trm && nota('Si lo dejas vacío se usa la TRM ' + (trmInfo.de_fecha_compra ? 'de la fecha de la compra' : 'del día') + ': $' + new Intl.NumberFormat('es-CO').format(Math.round(trmInfo.trm)) +
     (trmInfo.fecha ? ' (' + trmInfo.fecha + ')' : '') + (trmInfo.ok === false ? ', valor guardado: sin conexión' : '') +
     (!trmInfo.de_fecha_compra && fecha && fecha < todayISO() ? '. No se encontró la TRM de esa fecha: revisa el valor' : ''));
@@ -539,32 +538,32 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
         e('div', { key: 'usd-row', className: 'form-row' },
           e('div', { className: 'form-group' },
             e('label', { className: 'form-label' }, 'Valor en dólares'),
-            enDolares({ type: 'number', step: '0.01', className: 'form-input', value: valorUsd, onChange: ev => onUsdChange(ev.target.value), placeholder: 'Ej: 9.99', required: true, disabled: isCicloCerrado, style: lockStyle })),
+            enDolares({ type: 'number', step: '0.01', className: 'form-input', value: valorUsd, onChange: ev => onUsdChange(ev.target.value), placeholder: 'Ej: 9.99', required: true, disabled: isCicloCerrado })),
           campoFecha),
         e('div', { key: 'cop-row', className: 'form-row' },
           e('div', { className: 'form-group' },
             e('label', { className: 'form-label' }, 'Tasa del dólar ', e('span', { className: 'mf-opc' }, '(recomendado)')),
-            e(MoneyInput, { value: tasaUsd, onChange: val => onTasaChange(val), disabled: isCicloCerrado, style: lockStyle, placeholder: trmInfo && trmInfo.trm ? (trmInfo.de_fecha_compra ? 'TRM del ' + trmInfo.fecha + ': ' : 'TRM día: ') + new Intl.NumberFormat('es-CO').format(Math.round(trmInfo.trm)) : 'Ej: 4.150' }),
+            e(MoneyInput, { value: tasaUsd, onChange: val => onTasaChange(val), disabled: isCicloCerrado, placeholder: trmInfo && trmInfo.trm ? (trmInfo.de_fecha_compra ? 'TRM del ' + trmInfo.fecha + ': ' : 'TRM día: ') + new Intl.NumberFormat('es-CO').format(Math.round(trmInfo.trm)) : 'Ej: 4.150' }),
             pistaTrm),
           e('div', { className: 'form-group' },
             e('label', { className: 'form-label' }, 'Valor en pesos ', e('span', { className: 'mf-opc' }, '(opcional)')),
-            e(MoneyInput, { value: valorCop, onChange: val => setValorCop(val), placeholder: '0', disabled: isCicloCerrado, style: lockStyle }),
+            e(MoneyInput, { value: valorCop, onChange: val => setValorCop(val), placeholder: '0', disabled: isCicloCerrado }),
             nota('El banco la factura en dólares.')))
       ]
       : [
         e('div', { key: 'cop-row', className: 'form-row' },
           e('div', { className: 'form-group' },
             e('label', { className: 'form-label' }, 'Valor'),
-            e(MoneyInput, { value: valorCop, onChange: val => esInternacional ? onCopUsdChange(val) : setValorCop(val), required: true, disabled: isCicloCerrado, style: lockStyle }),
+            e(MoneyInput, { value: valorCop, onChange: val => esInternacional ? onCopUsdChange(val) : setValorCop(val), required: true, disabled: isCicloCerrado }),
             esInternacional && lastUsdField.current === 'cop' && tasaUsd && nota('Tasa calculada: ' + fmtCOP(tasaUsd) + ' por dólar')),
           campoFecha),
         esInternacional && e('div', { key: 'usd-row', className: 'form-row' },
           e('div', { className: 'form-group' },
             e('label', { className: 'form-label' }, 'Valor en dólares ', e('span', { className: 'mf-opc' }, '(opcional)')),
-            enDolares({ type: 'number', step: '0.01', className: 'form-input', value: valorUsd, onChange: ev => onUsdChange(ev.target.value), placeholder: 'Ej: 9.99', disabled: isCicloCerrado, style: lockStyle })),
+            enDolares({ type: 'number', step: '0.01', className: 'form-input', value: valorUsd, onChange: ev => onUsdChange(ev.target.value), placeholder: 'Ej: 9.99', disabled: isCicloCerrado })),
           e('div', { className: 'form-group' },
             e('label', { className: 'form-label' }, 'Tasa del dólar ', e('span', { className: 'mf-opc' }, '(opcional)')),
-            e(MoneyInput, { value: tasaUsd, onChange: val => onTasaChange(val), placeholder: 'Ej: 4.150', disabled: isCicloCerrado, style: lockStyle })))
+            e(MoneyInput, { value: tasaUsd, onChange: val => onTasaChange(val), placeholder: 'Ej: 4.150', disabled: isCicloCerrado })))
       ],
 
     // ── De quien es: mia, de una persona o dividida ──
@@ -579,7 +578,7 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
         })),
       duenio === 'tercero' && e('div', { className: 'mf-sub' },
         e('label', { className: 'form-label' }, 'Persona'),
-        e('select', { className: 'form-select', value: personaId, onChange: ev => setPersonaId(ev.target.value), disabled: isCicloCerrado, style: lockStyle },
+        e('select', { className: 'form-select', value: personaId, onChange: ev => setPersonaId(ev.target.value), disabled: isCicloCerrado },
           personas.map(p => e('option', { key: p.id, value: p.id }, p.nombre))),
         nota('Queda en Terceros como deuda de esa persona.')),
       // Conversion: una compra dividida a la que se le quita la division se fusiona en una compra tuya.
@@ -592,12 +591,12 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
         splits.map((sp, i) => {
           const usadas = new Set(splits.filter((s, j) => j !== i).map(s => String(s.persona_id)));
           return e('div', { key: i, className: 'mf-parte' },
-            e('select', { className: 'form-select', value: sp.persona_id, disabled: isCicloCerrado, style: lockStyle, 'aria-label': 'Quién asume esta parte',
+            e('select', { className: 'form-select', value: sp.persona_id, disabled: isCicloCerrado, 'aria-label': 'Quién asume esta parte',
               onChange: ev => setSplits(prev => prev.map((s, j) => j === i ? { ...s, persona_id: ev.target.value } : s)) },
               e('option', { value: '' }, 'Elegir persona'),
               !usadas.has('personal') && e('option', { value: 'personal' }, 'Mi parte (Yo)'),
               personas.filter(p => !usadas.has(String(p.id))).map(p => e('option', { key: p.id, value: p.id }, p.nombre))),
-            e(MoneyInput, { value: sp.monto, placeholder: '0', disabled: isCicloCerrado, style: lockStyle,
+            e(MoneyInput, { value: sp.monto, placeholder: '0', disabled: isCicloCerrado,
               onChange: val => setSplits(prev => prev.map((s, j) => j === i ? { ...s, monto: val } : s)) }),
             splits.length > 1 && !isCicloCerrado
               ? e('button', { type: 'button', className: 'mf-quitar', title: 'Quitar esta fila', 'aria-label': 'Quitar esta fila', onClick: () => setSplits(prev => prev.filter((_, j) => j !== i)) }, e(Ico, { name: 'trash', size: 15 }))
@@ -659,7 +658,7 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
       esInternacional && aplicaIntlForm && e('div', { className: 'form-group mf-dentro' },
         e('label', { className: 'form-label' }, 'Tasa de interés del extracto ', e('span', { className: 'mf-opc' }, '(% mensual, opcional)')),
         e('div', { className: 'mf-sufijo' },
-          e('input', { type: 'number', step: '0.0001', className: 'form-input', value: tasaIntl, onChange: ev => setTasaIntl(ev.target.value), disabled: isCicloCerrado, style: lockStyle,
+          e('input', { type: 'number', step: '0.0001', className: 'form-input', value: tasaIntl, onChange: ev => setTasaIntl(ev.target.value), disabled: isCicloCerrado,
             placeholder: tarjeta && tarjeta.tasa_mv_avances ? (tarjeta.tasa_mv_avances * 100).toFixed(4) + ' (tasa actual)' : 'Ej: 2.0849' }),
           e('span', { className: 'suf', 'aria-hidden': 'true' }, '% MV')),
         nota('Congela la tasa que el banco aplicó a esta compra (la imprime el extracto). Si la dejas vacía, se usa la que regía en la fecha de la compra.')),
@@ -677,7 +676,7 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
       // hecha el dia del corte que el banco factura en el ciclo siguiente).
       item && numCuotas <= 1 && e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, 'Ciclo ', e('span', { className: 'mf-opc' }, '(avanzado)')),
-        e('input', { type: 'month', className: 'form-input', value: cicloManualVal, onChange: ev => setCicloManualVal(ev.target.value), disabled: isCicloCerrado, style: lockStyle }),
+        e('input', { type: 'month', className: 'form-input', value: cicloManualVal, onChange: ev => setCicloManualVal(ev.target.value), disabled: isCicloCerrado }),
         nota(isCicloCerrado
           ? 'El ciclo no se puede cambiar: la compra pertenece a un extracto que el banco ya generó.'
           : cicloManualVal
