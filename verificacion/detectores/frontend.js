@@ -1911,7 +1911,7 @@ const F11 = {
             const cQ = montarConEstado(raiz, semilla, { fetch: espia });
             cQ.window.__addToast = (msg, tipo) => avisos.push({ msg: String(msg), tipo: tipo });
             const arbolQ = cQ.Terceros({ tarjeta: tarjetaC });
-            const btnQ = buscarNodo(arbolQ, n => n.type === 'button' && /Quitar de bolsillo/.test(textoDe(n)));
+            const btnQ = buscarNodo(arbolQ, n => n.type === 'button' && /Quitar del? bolsillo/.test(textoDe(n)));
             if (!btnQ) {
               notas.push('FALLO de sanidad [E7]: no se dibujo el boton "Quitar de bolsillo" -> la ranura de bolsilloModal se movio');
             } else {
@@ -4594,7 +4594,168 @@ const F26 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26];
+// ─── F27: avisos y dialogos v7 ───────────────────────────────────────────────
+//
+// POR QUE EXISTE: los avisos son lo que la app dice cuando algo sale bien, sale mal o hay que decidir,
+// y casi todos viven en la raiz (App) o en globales que ningun otro detector dibuja. Lo que se mide son
+// las decisiones aprobadas: el error se puede cerrar y dura mas que un exito; toda confirmacion lleva
+// titulo propio y la X real; la pantalla de reinicio dice POR QUE y donde queda la base; el modal de
+// Bancolombia no deja guardar hasta que TODAS las tarjetas tienen su eleccion; y las novedades sacan
+// el titulo en negrita de la entrada del changelog.
+const F27 = {
+  id: 'F27',
+  nombre: 'Avisos y dialogos v7: toasts, confirmaciones con titulo, reinicio con motivo, Bancolombia y novedades',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const texto = n => textoDe(n).replace(/\s+/g, ' ').trim();
+    const aplicar = (v, prev) => (typeof v === 'function' ? v(prev) : v);
+
+    // ── [A] Toasts: icono siempre, X solo en el error, y el error dura mas ──
+    try {
+      const c = montarConEstado(raiz, [[{ id: 1, msg: 'ERROR F27', type: 'error' }, { id: 2, msg: 'OK F27', type: 'success' }, { id: 3, msg: 'INFO F27', type: 'info' }]]);
+      const arbol = c.ToastContainer();
+      const ts = nodosConClase(arbol, 'toast');
+      if (ts.length !== 3) F('[A]: se esperaban 3 avisos dibujados y hay ' + ts.length);
+      else {
+        if (ts.some(t => !nodosConClase(t, 'toast-ic').length)) F('[A]: cada aviso lleva su icono');
+        const conX = ts.map(t => !!buscarNodo(t, n => n.type === 'button' && /\btoast-x\b/.test(n.props.className || '')));
+        if (conX.join() !== 'true,false,false') F('[A]: solo el error lleva X para cerrarlo: ' + conX.join());
+      }
+      const demoras = {};
+      const c2 = montarConEstado(raiz, []);
+      c2.setTimeout = (fn, ms) => { (demoras.actual = demoras.actual || []).push(ms); return 0; };
+      c2.ToastContainer();
+      c2.window.__addToast('x', 'error'); demoras.error = Math.min.apply(null, demoras.actual); demoras.actual = [];
+      c2.window.__addToast('x', 'success'); demoras.exito = Math.min.apply(null, demoras.actual);
+      cifras.duraError = demoras.error; cifras.duraExito = demoras.exito;
+      if (!(demoras.error > demoras.exito)) F('[A]: el error debe quedarse mas que un exito (' + demoras.error + ' ms vs ' + demoras.exito + ' ms)');
+    } catch (e) { F('[A] dibujando los avisos: ' + e.message); }
+
+    // ── [B] ConfirmDialog: titulo, X real, rojo solo al borrar, informativo con un boton ──
+    try {
+      const respuestas = [];
+      const estado = (opts) => ({ message: 'MENSAJE F27', resolve: v => respuestas.push(v), opts: opts });
+      const dibujar = (opts) => montarConEstado(raiz, [estado(opts)]).ConfirmDialog();
+      const borrar = dibujar({ title: '¿Eliminar F27?', confirmText: 'Eliminar', resumen: { nombre: 'COMPRA F27', detalle: '3 nov', valor: '$1.000' } });
+      const cab = nodosConClase(borrar, 'modal-cab')[0];
+      if (!cab || texto(cab).indexOf('¿Eliminar F27?') === -1) F('[B]: la confirmacion debe llevar su titulo en el encabezado del modal base');
+      const x = buscarNodo(borrar, n => n.type === 'button' && /\bmodal-close-btn\b/.test(n.props.className || ''));
+      if (!x) F('[B]: falta la X real del encabezado');
+      else { x.props.onClick(); if (respuestas.pop() !== false) F('[B]: la X de una confirmacion debe cancelar'); }
+      if (texto(nodosConClase(borrar, 'av-resumen')[0] || {}).indexOf('COMPRA F27') === -1) F('[B]: el resumen de lo que se va a tocar no se muestra');
+      const bts = []; recorrerArbol(borrar, n => { if (n.type === 'button') bts.push(n); });
+      const ok = bts.find(b => /Eliminar/.test(texto(b)));
+      if (!ok || !/\bbtn-danger\b/.test(ok.props.className)) F('[B]: borrar va en rojo');
+      const decidir = dibujar({ title: 'DECIDIR F27', confirmText: 'Abrir', danger: false });
+      const okD = buscarNodo(decidir, n => n.type === 'button' && /Abrir/.test(texto(n)));
+      if (!okD || /btn-danger/.test(okD.props.className)) F('[B]: una eleccion normal (danger: false) no va en rojo');
+      const info = dibujar({ mode: 'info', title: 'INFO F27' });
+      const btsI = []; recorrerArbol(info, n => { if (n.type === 'button' && !/modal-close-btn/.test(n.props.className || '')) btsI.push(n); });
+      if (btsI.length !== 1 || texto(btsI[0]) !== 'Entendido') F('[B]: el informativo lleva un solo boton "Entendido"');
+      const xI = buscarNodo(info, n => n.type === 'button' && /modal-close-btn/.test(n.props.className || ''));
+      if (xI) { xI.props.onClick(); if (respuestas.pop() !== true) F('[B]: cerrar un informativo con la X equivale a "Entendido"'); }
+    } catch (e) { F('[B] dibujando la confirmacion: ' + e.message); }
+
+    // ── [C] Toda confirmacion de la app lleva un titulo propio ──
+    const sinTitulo = [];
+    let llamadas = 0;
+    fs.readdirSync(path.join(raiz, 'public', 'js')).filter(f => f.endsWith('.js')).forEach(f => {
+      const src = leer(path.join(raiz, 'public', 'js', f));
+      const re = /\b(confirmDialog|infoDialog)\(/g;
+      let m;
+      while ((m = re.exec(src))) {
+        const antes = src.slice(Math.max(0, m.index - 30), m.index);
+        const linea = src.slice(src.lastIndexOf(String.fromCharCode(10), m.index) + 1, m.index);
+        if (/function\s+$/.test(antes) || linea.indexOf('//') !== -1) continue;
+        // Los argumentos de la llamada: hasta cerrar el parentesis que abre.
+        let prof = 0, i = m.index + m[0].length - 1, fin = -1;
+        for (; i < src.length; i++) { const ch = src[i]; if (ch === '(') prof++; else if (ch === ')') { prof--; if (prof === 0) { fin = i; break; } } }
+        const args = src.slice(m.index, fin + 1);
+        llamadas++;
+        const conTitulo = m[1] === 'infoDialog' ? /,\s*['"][^'"]+['"]\s*\)$/.test(args.replace(/\s+/g, ' ')) : /\btitle\s*:/.test(args);
+        if (!conTitulo) sinTitulo.push(f + ': ' + args.slice(0, 70).replace(/\s+/g, ' '));
+      }
+    });
+    cifras.confirmaciones = llamadas;
+    if (llamadas < 15) F('[C]: se esperaban al menos 15 confirmaciones en la app y se hallaron ' + llamadas + ' (cambio el patron de la busqueda)');
+    if (sinTitulo.length) F('[C]: ' + sinTitulo.length + ' confirmacion(es) sin titulo propio: ' + sinTitulo.slice(0, 3).join(' | '));
+
+    // ── [D] La raiz: reinicio con motivo, franja de descarga, novedades y Bancolombia ──
+    try {
+      const sonda = montarConEstado(raiz, []);
+      sonda.App();
+      const h = sonda.__hooks;
+      let iUpd = -1, iBc = -1;
+      for (let i = 0; i < h.length - 3; i++) if (iUpd < 0 && h[i] === null && h[i + 1] === false && h[i + 2] === null && h[i + 3] === '') iUpd = i;
+      for (let i = 0; i < h.length - 2; i++) if (iBc < 0 && Array.isArray(h[i]) && h[i].length === 0 && h[i + 1] && typeof h[i + 1] === 'object' && !Array.isArray(h[i + 1]) && Object.keys(h[i + 1]).length === 0 && h[i + 2] === false) iBc = i;
+      if (iUpd < 0 || iBc < 0) { F('de sanidad [D]: cambiaron las ranuras de App (actualizacion, reinicio, novedades / pendientes de Bancolombia)'); }
+      else {
+        cifras.ranuras = iUpd + '/' + iBc;
+        const PEND = [{ id: 1, nombre: 'TJ F27 A', banco: 'Bancolombia', franquicia: 'Visa', color: '#123456' }, { id: 2, nombre: 'TJ F27 B', banco: 'Bancolombia', franquicia: 'Mastercard', color: '#654321' }];
+        const sem = (selecciones, extra) => { const s = []; s[iBc] = PEND; s[iBc + 1] = selecciones; Object.assign(s, extra || {}); return s; };
+        const ex = {}; ex[iUpd] = { status: 'downloading', version: '9.9.9', percent: 42 }; ex[iUpd + 1] = { motivo: 'mover', ruta: 'X:\\F27\\data.db' };
+        ex[iUpd + 2] = { version: '9.9.9', items: ['EL ASISTENTE DE IA, RENOVADO. Texto F27.', 'Una entrada sin titulo.'] };
+        const cA = montarConEstado(raiz, sem({ 1: 0 }, ex));
+        const app = cA.App();
+        const rein = nodosConClase(app, 'av-reinicio')[0];
+        if (!rein || texto(rein).indexOf('nueva ubicación') === -1 || texto(rein).indexOf('X:\\F27\\data.db') === -1) F('[D]: el reinicio por mover la base debe decirlo y mostrar la ruta nueva');
+        const restaurar = {}; restaurar[iUpd + 1] = { motivo: 'restaurar' };
+        const reinR = nodosConClase(montarConEstado(raiz, sem({}, restaurar)).App(), 'av-reinicio')[0];
+        if (!reinR || texto(reinR).indexOf('copia de seguridad') === -1) F('[D]: el reinicio tras restaurar una copia debe decirlo, no "ruta actualizada"');
+        const barra = buscarNodo(app, n => n.props && n.props.role === 'progressbar' && /\bbarra\b/.test(n.props.className || ''));
+        if (!barra || barra.props['aria-valuenow'] !== 42) F('[D]: la franja de descarga debe llevar su progreso (42 %)');
+        const nov = buscarNodo(app, n => n.type === cA.Modal && /Novedades de la versión 9\.9\.9/.test(String(n.props.title)));
+        if (!nov) F('[D]: las novedades deben usar el modal base con su titulo');
+        else {
+          const bs = []; recorrerArbol(nov, n => { if (n.type === 'b') bs.push(texto(n)); });
+          cifras.novedad = bs[0];
+          if (bs.length !== 1 || bs[0] !== 'El asistente de IA, renovado.') F('[D]: el titulo en negrita sale de la entrada en mayusculas, en tipo oracion y con las siglas: ' + JSON.stringify(bs));
+        }
+        if (nodosConClase(app, 'modal-handle').length) F('[D]: volvio el asa decorativa');
+        // Bancolombia: con una tarjeta sin elegir, guardar esta bloqueado y dice cuantas faltan.
+        const bloq = nodosConClase(app, 'av-bloqueo')[0];
+        const guardar = bloq && buscarNodo(bloq, n => n.type === 'button' && /Guardar configuración/.test(texto(n)));
+        if (!bloq || buscarNodo(bloq, n => n.type === 'button' && /modal-close-btn/.test(n.props.className || ''))) F('[D]: el modal de Bancolombia es bloqueante: sin X');
+        if (!guardar || !guardar.props.disabled || texto(bloq).indexOf('Falta elegir en 1 tarjeta') === -1) F('[D]: con una tarjeta sin elegir, "Guardar configuración" debe estar bloqueado y decir cuantas faltan');
+        const tarjetas = nodosConClase(bloq || {}, 'av-tarjeta');
+        const b2 = tarjetas[1] && buscarNodo(tarjetas[1], n => n.type === 'button' && /cuota 2/.test(texto(n)));
+        if (!b2) F('[D]: falta el control segmentado de la segunda tarjeta');
+        else {
+          b2.props.onClick();
+          const v = cA.__setState.filter(x => x.ranura === iBc + 1).pop();
+          const sel = v && aplicar(v.valor, { 1: 0 });
+          if (!sel || sel[2] !== 1 || sel[1] !== 0) F('[D]: "Pasa el interés a la cuota 2" debe guardar 1 para esa tarjeta sin tocar las demas: ' + JSON.stringify(sel));
+          const completo = montarConEstado(raiz, sem({ 1: 0, 2: 1 })).App();
+          const g2 = buscarNodo(nodosConClase(completo, 'av-bloqueo')[0] || {}, n => n.type === 'button' && /Guardar configuración/.test(texto(n)));
+          if (!g2 || g2.props.disabled) F('[D]: con todas las tarjetas elegidas, "Guardar configuración" se habilita');
+        }
+      }
+    } catch (e) { F('[D] dibujando la raiz: ' + e.message); }
+
+    // ── [E] Lo que no se ve en un arbol: los motivos que manda Configuracion y el CSS ──
+    const cfg = leer(path.join(raiz, 'public', 'js', 'configuracion.js'));
+    ["motivo: 'mover'", "motivo: 'restaurar'", "motivo: 'original'"].forEach(m => { if (cfg.indexOf(m) === -1) F('[E]: Configuracion no manda el motivo del reinicio (' + m + ')'); });
+    if (/__setNeedsRestart\(true\)/.test(cfg)) F('[E]: queda un reinicio sin motivo en Configuracion');
+    const ter = leer(path.join(raiz, 'public', 'js', 'terceros.js'));
+    if (/monospace|modal-handle|className: 'modal-overlay'/.test(ter)) F('[E]: los dialogos de Terceros deben usar el modal base, sin asa ni letra monoespaciada');
+    const css = leer(INDEX(raiz));
+    ['.toast-x {', '.av-franja {', '.av-reinicio {', '.modal.v7.modal-chico'].forEach(r => { if (css.indexOf(r) === -1) F('[E]: falta en el CSS: ' + r); });
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: '"Guardar configuración" de Bancolombia se habilita aunque falten tarjetas por elegir',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'app.js');
+    const src = leer(p);
+    const aguja = 'disabled: savingBancolombia || faltan > 0';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro el bloqueo de guardar en el modal de Bancolombia');
+    fs.writeFileSync(p, src.replace(aguja, 'disabled: savingBancolombia'), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;
