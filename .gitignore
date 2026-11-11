@@ -10,6 +10,9 @@ dist/
 
 # Datos temporales / portables (uso local, no publicar)
 docs/temp/
+
+# Prototipos de diseno (referencia LOCAL del rediseno; orden del director: NUNCA se suben a GitHub)
+docs/prototipos/
 scripts/
 
 # Otros archivos locales
