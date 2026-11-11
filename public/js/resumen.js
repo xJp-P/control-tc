@@ -1512,64 +1512,67 @@ function CardResumen({ tarjeta, onDataChange }) {
       e(CompraForm, { item: editCompra, personas, ciclo, tarjeta, onSave: saveCompra, onCancel: () => setShowCompraModal(false) })
     ),
     // Edit avance modal
-    e(Modal, { show: showAvanceModal, onClose: () => setShowAvanceModal(false), title: 'Editar Detalles de Avance' },
+    e(Modal, { show: showAvanceModal, onClose: () => setShowAvanceModal(false), title: 'Editar avance' },
       e(AvanceForm, { item: editAvance, tarjeta, onSave: saveAvance, onCancel: () => setShowAvanceModal(false) })
     ),
     // Edit diferida modal
-    e(Modal, { show: showDiferidaModal, onClose: () => setShowDiferidaModal(false), title: 'Editar Detalles de Diferida' },
+    e(Modal, { show: showDiferidaModal, onClose: () => setShowDiferidaModal(false), title: 'Editar diferida' },
       e(DiferidaForm, { item: editDiferida, tarjeta, onSave: saveDiferida, onCancel: () => setShowDiferidaModal(false) })
     ),
     // Reprogramar saldo modal (Sellar y Renacer)
-    e(Modal, { show: showReprogramarModal, onClose: () => { setShowReprogramarModal(false); setReproDiferida(null); }, title: 'Reprogramar Cuotas (saldo restante)' },
+    e(Modal, { show: showReprogramarModal, onClose: () => { setShowReprogramarModal(false); setReproDiferida(null); }, title: 'Reprogramar el saldo restante' },
       reproDiferida && e(ReprogramarForm, { item: reproDiferida, tarjeta, onSave: saveReprograma, onCancel: () => { setShowReprogramarModal(false); setReproDiferida(null); } })
     ),
     // Plan completo de una diferida SIN compra vinculada (regenera desde el origen)
-    e(Modal, { show: showPlanModal, onClose: () => { setShowPlanModal(false); setPlanDiferida(null); }, title: 'Cambiar Plan de Cuotas' },
+    e(Modal, { show: showPlanModal, onClose: () => { setShowPlanModal(false); setPlanDiferida(null); }, title: 'Cambiar el plan de cuotas' },
       planDiferida && e(ReprogramarPlanForm, { item: planDiferida, onSave: savePlanUniforme, onCancel: () => { setShowPlanModal(false); setPlanDiferida(null); } })
     ),
     // Abono a avance modal
-    e(Modal, { show: showAbonoModal, onClose: () => setShowAbonoModal(false), title: 'Registrar Abono a Avance' },
+    e(Modal, { show: showAbonoModal, onClose: () => setShowAbonoModal(false), title: 'Registrar abono al avance' },
       e(AbonoForm, { onSave: saveAbono, onCancel: () => setShowAbonoModal(false) })
     ),
     // Abono a Capital modal
-    e(Modal, { show: showAbonoCapitalModal, onClose: closeAbonoCapital, title: 'Abono a Capital' },
+    e(Modal, { show: showAbonoCapitalModal, onClose: closeAbonoCapital, title: 'Abono a capital' },
       (() => {
-        const detalleTable = (detalle) => e('table', null,
+        // La distribucion del abono: la tabla de la app; tipo y estado como etiquetas, sin mayusculas.
+        const TIPO_ABONO = { compra: 'Compra', diferida: 'Diferida', avance: 'Avance' };
+        const detalleTable = (detalle) => e('table', { className: 'mf-tabla' },
           e('thead', null, e('tr', null,
             e('th', null, 'Tipo'),
-            e('th', null, 'Descripcion'),
-            e('th', { className: 'text-right' }, 'Saldo'),
-            e('th', { className: 'text-right' }, 'Se aplica'),
+            e('th', null, 'Descripción'),
+            e('th', { className: 'r' }, 'Saldo'),
+            e('th', { className: 'r' }, 'Se aplica'),
             e('th', null, 'Estado')
           )),
           e('tbody', null,
             detalle.map((d, i) =>
               e('tr', { key: i },
-                e('td', null, e('span', { className: 'badge badge-' + (d.tipo === 'compra' ? 'warning' : 'active') }, d.tipo.toUpperCase())),
+                e('td', null, e('span', { className: 'ds-chip ds-chip-neutral' }, TIPO_ABONO[d.tipo] || DS.capital(String(d.tipo || '')))),
                 e('td', null, d.descripcion),
-                e('td', { className: 'text-right text-mono' }, fmtCOP(d.saldoOriginal)),
-                e('td', { className: 'text-right text-mono', style: { color: 'var(--success)', fontWeight: 600 } }, fmtCOP(d.montoAplicado)),
-                e('td', null, e('span', { className: 'badge badge-' + (d.cubierto === 'total' ? 'pagado' : 'pendiente') },
-                  d.cubierto === 'total' ? 'LIQUIDADO' : 'PARCIAL'))
+                e('td', { className: 'r ds-num' }, fmtCOP(d.saldoOriginal)),
+                e('td', { className: 'r ds-num fuerte' }, fmtCOP(d.montoAplicado)),
+                e('td', null, d.cubierto === 'total'
+                  ? e('span', { className: 'ds-chip ds-chip-good' }, 'Liquidado')
+                  : e('span', { className: 'ds-chip ds-chip-neutral' }, 'Parcial'))
               )
             )
           )
         );
+        const sobrante = (n) => e('div', { className: 'mf-nota aviso' }, e(Ico, { name: 'alert', size: 14, color: 'var(--warn)' }),
+          e('span', null, 'Sobrante (sin deudas donde aplicar): ', e('strong', null, fmtCOP(n))));
 
         if (abonoCapitalResult) return e('div', null,
-          e('div', { style: { marginBottom: 16, fontSize: 15, fontWeight: 700, color: 'var(--success)' } }, 'Abono aplicado correctamente'),
-          e('div', { style: { marginBottom: 8 } }, 'Monto aplicado: ', e('strong', null, fmtCOP(abonoCapitalResult.aplicado))),
-          abonoCapitalResult.restante > 0 && e('div', { style: { marginBottom: 8, color: 'var(--warning)' } }, 'Sobrante (sin deudas donde aplicar): ', e('strong', null, fmtCOP(abonoCapitalResult.restante))),
-          abonoCapitalResult.bolsilloLiberado > 0 && e('div', { style: { marginBottom: 8, color: 'var(--accent)' } }, 'Se liberaron del bolsillo: ', e('strong', null, fmtCOP(abonoCapitalResult.bolsilloLiberado)), ' (disponibles de nuevo)'),
-          e('div', { style: { marginTop: 16 } },
-            e('div', { style: { fontWeight: 600, marginBottom: 8 } }, 'Distribucion del abono:'),
+          e('div', { className: 'mf-titulo' }, e(Ico, { name: 'check-circle', size: 18, color: 'var(--good)' }), 'Abono aplicado correctamente'),
+          e('p', { className: 'mf-intro' }, 'Monto aplicado: ', e('strong', null, fmtCOP(abonoCapitalResult.aplicado))),
+          abonoCapitalResult.restante > 0 && sobrante(abonoCapitalResult.restante),
+          abonoCapitalResult.bolsilloLiberado > 0 && e('div', { className: 'mf-nota' }, e('span', null, 'Se liberaron del bolsillo: ', e('strong', null, fmtCOP(abonoCapitalResult.bolsilloLiberado)), ' (disponibles de nuevo)')),
+          e('div', { className: 'mf-bloque' },
+            e('div', { className: 'mf-bloque-t' }, 'Distribución del abono'),
             detalleTable(abonoCapitalResult.detalle),
-            e('div', { style: { marginTop: 12, padding: '8px 12px', background: 'var(--surface-3)', borderRadius: 8, fontSize: 13 } },
-              abonoCapitalResult.detalle.filter(d => d.tipo === 'compra' && d.cubierto === 'total').length > 0 &&
-                e('div', { style: { color: 'var(--text-2)' } }, 'Las compras liquidadas fueron marcadas como pagadas.')
-            )
+            abonoCapitalResult.detalle.filter(d => d.tipo === 'compra' && d.cubierto === 'total').length > 0 &&
+              e('div', { className: 'mf-nota' }, 'Las compras liquidadas quedaron marcadas como pagadas.')
           ),
-          e('div', { className: 'modal-actions', style: { marginTop: 16 } },
+          e('div', { className: 'modal-actions' },
             e('button', { className: 'btn btn-primary', onClick: closeAbonoCapital }, 'Cerrar')
           )
         );
@@ -1577,8 +1580,8 @@ function CardResumen({ tarjeta, onDataChange }) {
         const montoNum = parseFloat(abonoCapitalMonto) || 0;
         const previewValido = abonoCapitalPreview && !abonoCapitalPreview.error && montoNum > 0;
         return e('form', { onSubmit: (ev) => { ev.preventDefault(); if (previewValido) submitAbonoCapital(); } },
-          e('div', { style: { marginBottom: 12, fontSize: 13, color: 'var(--text-2)' } },
-            'El abono se distribuye en orden: 1° Compras nacionales (más antiguas primero) → 2° Compras internacionales → 3° Cuotas diferidas → 4° Avances.'
+          e('p', { className: 'mf-intro' },
+            'El abono se distribuye en orden: 1° compras nacionales (las más antiguas primero), 2° compras internacionales, 3° cuotas diferidas y 4° avances.'
           ),
           e('div', { className: 'form-row' },
             e('div', { className: 'form-group' },
@@ -1593,19 +1596,19 @@ function CardResumen({ tarjeta, onDataChange }) {
           // Resumen EN VIVO: se actualiza conforme cambias el monto, sin pulsar nada.
           (() => {
             if (montoNum <= 0) return null;
-            if (!abonoCapitalPreview) return e('div', { className: 'form-hint', style: { marginTop: 8 } }, 'Calculando distribucion...');
-            if (abonoCapitalPreview.error) return e('div', { style: { marginTop: 8, padding: '10px 12px', background: 'var(--danger-bg)', color: 'var(--danger)', borderRadius: 8, fontSize: 13, lineHeight: 1.4 } }, abonoCapitalPreview.error);
-            if (!abonoCapitalPreview.detalle || abonoCapitalPreview.detalle.length === 0) return e('div', { className: 'form-hint', style: { marginTop: 8, color: 'var(--warning)' } }, 'No hay deudas donde aplicar este abono.');
-            return e('div', { style: { marginTop: 12 } },
-              e('div', { style: { fontWeight: 600, marginBottom: 8, fontSize: 13 } }, 'Se aplicara asi (', fmtCOP(abonoCapitalPreview.aplicado), '):'),
+            if (!abonoCapitalPreview) return e('div', { className: 'form-hint' }, 'Calculando la distribución…');
+            if (abonoCapitalPreview.error) return e('div', { className: 'mf-error' }, abonoCapitalPreview.error);
+            if (!abonoCapitalPreview.detalle || abonoCapitalPreview.detalle.length === 0) return e('div', { className: 'form-hint aviso' }, 'No hay deudas donde aplicar este abono.');
+            return e('div', { className: 'mf-bloque' },
+              e('div', { className: 'mf-bloque-t' }, 'Se aplicará así (', fmtCOP(abonoCapitalPreview.aplicado), ')'),
               detalleTable(abonoCapitalPreview.detalle),
-              abonoCapitalPreview.restante > 0 && e('div', { style: { marginTop: 8, fontSize: 13, color: 'var(--warning)' } }, 'Sobrante (sin deudas donde aplicar): ', e('strong', null, fmtCOP(abonoCapitalPreview.restante))),
-              abonoCapitalPreview.bolsilloLiberado > 0 && e('div', { style: { marginTop: 8, fontSize: 13, color: 'var(--accent)' } }, 'Se liberaran ', e('strong', null, fmtCOP(abonoCapitalPreview.bolsilloLiberado)), ' del bolsillo (quedaran disponibles).')
+              abonoCapitalPreview.restante > 0 && sobrante(abonoCapitalPreview.restante),
+              abonoCapitalPreview.bolsilloLiberado > 0 && e('div', { className: 'mf-nota' }, e('span', null, 'Se liberarán ', e('strong', null, fmtCOP(abonoCapitalPreview.bolsilloLiberado)), ' del bolsillo (quedarán disponibles).'))
             );
           })(),
-          e('div', { className: 'modal-actions', style: { marginTop: 16 } },
+          e('div', { className: 'modal-actions' },
             e('button', { type: 'button', className: 'btn', onClick: closeAbonoCapital }, 'Cancelar'),
-            e('button', { type: 'submit', className: 'btn btn-success', disabled: abonoCapitalSaving || !previewValido }, abonoCapitalSaving ? 'Aplicando...' : 'Aplicar abono a capital')
+            e('button', { type: 'submit', className: 'btn btn-success', disabled: abonoCapitalSaving || !previewValido }, abonoCapitalSaving ? 'Aplicando…' : 'Aplicar abono a capital')
           )
         );
       })()
@@ -1637,31 +1640,31 @@ function CardResumen({ tarjeta, onDataChange }) {
       var bState = isCuotaTarget
         ? (mb >= target ? 'bolsillo' : mb > 0 ? 'bolsillo_parcial' : 'pendiente')
         : bolsilloCompra.estado;
-      var modalTitle = (bState === 'pendiente' ? 'Apartar en Bolsillo' : bState === 'bolsillo' ? 'Retirar de Bolsillo' : 'Gestionar Bolsillo') + (esUsdBol ? ' (USD)' : '');
+      var modalTitle = (bState === 'pendiente' ? 'Apartar en el bolsillo' : bState === 'bolsillo' ? 'Retirar del bolsillo' : 'Gestionar el bolsillo') + (esUsdBol ? ' (USD)' : '');
       var endpoint = isAvance ? '/avances/' + bolsilloCompra.id + '/bolsillo' : bolsilloCompra._isDiferida ? '/diferidas/' + bolsilloCompra.id + '/bolsillo' : '/compras/' + bolsilloCompra.id + '/bolsillo';
       return e(Modal, { show: showBolsilloModal, onClose: () => setShowBolsilloModal(false), title: modalTitle },
         e('div', null,
-          e('div', { style: { marginBottom: 16, padding: '12px 16px', background: 'var(--surface-3)', borderRadius: 8 } },
-            e('div', { style: { fontSize: 13, color: 'var(--text-2)', marginBottom: 4 } }, bolsilloCompra.descripcion),
-            isAvance && bolsilloCompra.cuota_num && e('div', { style: { fontSize: 12, color: 'var(--accent)', marginBottom: 4 } }, 'Cuota ' + bolsilloCompra.cuota_num + '/' + (bolsilloCompra.cuotas_total || '?')),
-            isDif && bolsilloCompra.cuota_num && e('div', { style: { fontSize: 12, color: 'var(--accent)', marginBottom: 4 } }, 'Cuota ' + badgeCuotaLabel(bolsilloCompra.cuota_num, bolsilloCompra.cuotas_total, bolsilloCompra.reprog_total)),
-            isDif && bolsilloCompra.persona_id && e('div', { style: { fontSize: 12, color: 'var(--text-3)', marginBottom: 4 } }, 'Parte de: ' + (bolsilloCompra.persona_nombre || 'Tercero')),
-            e('div', { style: { fontSize: 18, fontWeight: 700, color: esUsdBol ? '#4FC3F7' : undefined } }, (isCuotaTarget ? 'Cuota: ' : 'Total: '), fmtBol(target)),
-            isDif && !esUsdBol && target !== bolsilloCompra.valor_cop && e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 2 } }, 'Valor total compra: ' + fmtCOP(bolsilloCompra.valor_cop)),
-            isDif && esUsdBol && e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 2 } }, 'Valor total compra: USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(bolsilloCompra.valor_usd)),
-            mb > 0 && e('div', { style: { fontSize: 13, color: 'var(--success)', marginTop: 4 } }, 'Apartado actualmente: ', fmtBol(mb))
+          e('div', { className: 'mf-ficha mf-bolsillo' },
+            e('div', { className: 'd' }, bolsilloCompra.descripcion),
+            isAvance && bolsilloCompra.cuota_num && e('div', { className: 's' }, 'Cuota ' + bolsilloCompra.cuota_num + '/' + (bolsilloCompra.cuotas_total || '?')),
+            isDif && bolsilloCompra.cuota_num && e('div', { className: 's' }, 'Cuota ' + badgeCuotaLabel(bolsilloCompra.cuota_num, bolsilloCompra.cuotas_total, bolsilloCompra.reprog_total)),
+            isDif && bolsilloCompra.persona_id && e('div', { className: 's' }, 'Parte de: ' + (bolsilloCompra.persona_nombre || 'Tercero')),
+            e('div', { className: 'v ds-num' }, (isCuotaTarget ? 'Cuota: ' : 'Total: '), fmtBol(target)),
+            isDif && !esUsdBol && target !== bolsilloCompra.valor_cop && e('div', { className: 's' }, 'Valor total de la compra: ' + fmtCOP(bolsilloCompra.valor_cop)),
+            isDif && esUsdBol && e('div', { className: 's' }, 'Valor total de la compra: USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(bolsilloCompra.valor_usd)),
+            mb > 0 && e('div', { className: 'ok' }, 'Apartado actualmente: ', fmtBol(mb))
           ),
           bState === 'pendiente' && e('div', null,
-            e('button', { type: 'button', className: 'btn btn-success', style: { width: '100%', marginBottom: 12, marginTop: 12 }, onClick: () => {
+            e('button', { type: 'button', className: 'btn btn-success mf-ancho', onClick: () => {
               api(endpoint, { method: 'PUT', body: mkBody(target) })
                 .then(() => { setShowBolsilloModal(false); refreshAll(); toast((isAvance ? 'Cuota' : 'Compra') + ' apartada en bolsillo'); });
             } }, 'Apartar todo (' + fmtBol(target) + ')'),
-            e('div', { style: { textAlign: 'center', fontSize: 13, color: 'var(--text-3)', marginBottom: 12 } }, 'o apartar un monto parcial:')
+            e('div', { className: 'mf-o' }, 'o apartar un monto parcial:')
           ),
-          bState === 'bolsillo' && e('div', { style: { marginTop: 12, marginBottom: 12, fontSize: 13, color: 'var(--text-2)' } },
+          bState === 'bolsillo' && e('p', { className: 'mf-intro' },
             'Ingresa el nuevo monto apartado (menor al total para parcial, 0 para quitar):'
           ),
-          bState === 'bolsillo_parcial' && e('button', { type: 'button', className: 'btn btn-success', style: { width: '100%', marginBottom: 8, marginTop: 12 }, onClick: () => {
+          bState === 'bolsillo_parcial' && e('button', { type: 'button', className: 'btn btn-success mf-ancho', onClick: () => {
               api(endpoint, { method: 'PUT', body: mkBody(target) })
                 .then(() => { setShowBolsilloModal(false); refreshAll(); toast('Apartado en bolsillo'); });
             } }, 'Apartar restante (' + fmtBol(target - mb) + ')'),
@@ -1674,15 +1677,15 @@ function CardResumen({ tarjeta, onDataChange }) {
               if (bState === 'bolsillo_parcial') {
                 var totalR = mb + val;
                 return totalR >= target
-                  ? e('div', { className: 'form-hint', style: { color: 'var(--success)' } }, 'Total resultante: ' + fmtBol(totalR) + ' — Cubre el total')
-                  : e('div', { className: 'form-hint', style: { color: 'var(--warning)' } }, 'Total resultante: ' + fmtBol(totalR) + ' · Faltaria: ' + fmtBol(target - totalR));
+                  ? e('div', { className: 'form-hint' }, 'Total resultante: ' + fmtBol(totalR) + ' · cubre el total')
+                  : e('div', { className: 'form-hint aviso' }, 'Total resultante: ' + fmtBol(totalR) + ' · faltaría: ' + fmtBol(target - totalR));
               }
               return val < target
-                ? e('div', { className: 'form-hint', style: { color: 'var(--warning)' } }, 'Faltaria: ' + fmtBol(target - val))
-                : e('div', { className: 'form-hint', style: { color: 'var(--success)' } }, 'Cubre el total — se marcara como Bolsillo completo');
+                ? e('div', { className: 'form-hint aviso' }, 'Faltaría: ' + fmtBol(target - val))
+                : e('div', { className: 'form-hint' }, 'Cubre el total: quedará como bolsillo completo');
             })()
           ),
-          e('div', { className: 'modal-actions', style: { marginTop: 16 } },
+          e('div', { className: 'modal-actions' },
             bState !== 'pendiente' && e('button', { type: 'button', className: 'btn btn-danger', onClick: () => {
               api(endpoint, { method: 'PUT', body: mkBody(0) })
                 .then(() => { setShowBolsilloModal(false); refreshAll(); toast('Bolsillo removido'); });
@@ -1697,11 +1700,12 @@ function CardResumen({ tarjeta, onDataChange }) {
     e(Modal, {
       show: showFechaPagoModal,
       onClose: () => setShowFechaPagoModal(false),
-      title: 'Fecha de pago — ' + ciclo
+      title: 'Fecha de pago',
+      subtitulo: tarjeta.nombre + ' · ciclo de ' + DS.mesLargo(ciclo)
     },
       e('div', null,
-        e('div', { style: { marginBottom: 12, fontSize: 13, color: 'var(--text-2)' } },
-          'Si la fecha que muestra el banco en el extracto difiere de la calculada (festivos, fines de semana), fíjala aquí. Solo afecta a este ciclo (', ciclo, '), no a los demás meses ni a otros cálculos.'
+        e('p', { className: 'mf-intro' },
+          'Si la fecha que muestra el banco en el extracto difiere de la calculada (festivos, fines de semana), fíjala aquí. Solo afecta a este ciclo, no a los demás meses ni a otros cálculos.'
         ),
         e('div', { className: 'form-group' },
           e('label', { className: 'form-label' }, 'Fecha de pago'),
@@ -1711,23 +1715,23 @@ function CardResumen({ tarjeta, onDataChange }) {
             value: fechaPagoInput,
             onChange: (ev) => setFechaPagoInput(ev.target.value)
           }),
-          data.fechaPago && data.fechaPago.esManual && e('div', { className: 'form-hint', style: { color: 'var(--accent)' } }, 'Actualmente esta fecha está fijada manualmente.')
+          data.fechaPago && data.fechaPago.esManual && e('div', { className: 'form-hint' }, 'Hoy esta fecha está fijada a mano.')
         ),
-        e('div', { className: 'modal-actions', style: { marginTop: 16 } },
+        e('div', { className: 'modal-actions' },
           data.fechaPago && data.fechaPago.esManual && e('button', {
             type: 'button',
             className: 'btn btn-danger',
             onClick: () => {
               api('/extractos/fecha-pago-custom', { method: 'PUT', body: { tarjeta_id: tarjeta.id, ciclo, fecha_pago: null } })
-                .then(() => { setShowFechaPagoModal(false); refreshAll(); toast('Override de fecha eliminado'); });
+                .then(() => { setShowFechaPagoModal(false); refreshAll(); toast('Se quitó la fecha fijada'); });
             }
-          }, 'Quitar override'),
+          }, 'Quitar la fecha fijada'),
           e('button', { type: 'button', className: 'btn', onClick: () => setShowFechaPagoModal(false) }, 'Cancelar'),
           e('button', {
             type: 'button',
             className: 'btn btn-primary',
             onClick: () => {
-              if (!fechaPagoInput) { toast('Selecciona una fecha valida'); return; }
+              if (!fechaPagoInput) { toast('Selecciona una fecha válida'); return; }
               api('/extractos/fecha-pago-custom', { method: 'PUT', body: { tarjeta_id: tarjeta.id, ciclo, fecha_pago: fechaPagoInput } })
                 .then(() => { setShowFechaPagoModal(false); refreshAll(); toast('Fecha de pago actualizada'); });
             }

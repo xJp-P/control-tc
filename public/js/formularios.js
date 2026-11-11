@@ -742,8 +742,8 @@ function AvanceForm({ item, tarjeta, onSave, onCancel }) {
           : e(MoneyInput, { value: monto, onChange: val => setMonto(val), required: true })
       ),
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Tasa Mensual (MV %)'),
-        e('div', { style: { display: 'flex', gap: 6 } },
+        e('label', { className: 'form-label' }, 'Tasa mensual (MV %)'),
+        e('div', { className: 'mf-linea' },
           e('input', { type: 'number', step: '0.0001', className: 'form-input', value: tasaMv, onChange: ev => setTasaMv(ev.target.value), required: true, disabled: isEdit }),
           !isEdit && tarjeta.url_tasas && e('button', { type: 'button', className: 'rate-fetch-btn' + (fetchingRate ? ' loading' : ''), onClick: fetchRate, disabled: fetchingRate, title: 'Consultar tasa actual desde la web' }, e(Ico, { name: 'globe', size: 14, color: 'currentColor' }))
         )
@@ -751,17 +751,17 @@ function AvanceForm({ item, tarjeta, onSave, onCancel }) {
     ),
     e('div', { className: 'form-row' },
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Fecha Desembolso'),
+        e('label', { className: 'form-label' }, 'Fecha de desembolso'),
         e('input', { type: 'date', className: 'form-input', value: fechaDesembolso, onChange: ev => setFechaDesembolso(ev.target.value), required: true, disabled: isEdit })
       ),
       e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, 'Plazo'),
-        e('div', { className: 'form-input', style: { display: 'flex', alignItems: 'center', background: 'var(--surface)', opacity: 0.8 } }, '24 meses (fijo)')
+        e('div', { className: 'form-input mf-fijo' }, '24 meses (fijo)')
       )
     ),
     e('div', { className: 'form-row' },
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Comision del Avance'),
+        e('label', { className: 'form-label' }, 'Comisión del avance'),
         isEdit
           ? e('input', { type: 'text', className: 'form-input', value: fmtNumInput(comision), disabled: true })
           : e(MoneyInput, { value: comision, onChange: val => setComision(val), placeholder: 'Ej: 6840' })
@@ -771,7 +771,7 @@ function AvanceForm({ item, tarjeta, onSave, onCancel }) {
         e('input', { type: 'text', className: 'form-input', value: notas, onChange: ev => setNotas(ev.target.value) })
       )
     ),
-    isEdit && e('div', { style: { fontSize: 12, color: 'var(--text-3)', marginTop: 4 } }, 'En una transaccion en curso solo se puede cambiar el nombre y la nota; lo demas es fijo.'),
+    isEdit && e('div', { className: 'mf-nota' }, 'En una transacción en curso solo se puede cambiar el nombre y la nota; lo demás es fijo.'),
     e('div', { className: 'modal-actions' },
       e('button', { type: 'button', className: 'btn', onClick: onCancel }, 'Cancelar'),
       e('button', { type: 'submit', className: 'btn btn-primary' }, 'Guardar')
@@ -852,24 +852,24 @@ function DiferidaForm({ item, tarjeta, onSave, onCancel }) {
           : e(MoneyInput, { value: monto, onChange: val => setMonto(val), required: true })
       ),
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Tasa Mensual (MV %)'),
-        e('div', { style: { display: 'flex', gap: 6 } },
+        e('label', { className: 'form-label' }, 'Tasa mensual (MV %)'),
+        e('div', { className: 'mf-linea' },
           e('input', { type: 'number', step: '0.0001', className: 'form-input', value: tasaMv, onChange: ev => setTasaMv(ev.target.value), required: true, disabled: isEdit }),
           !isEdit && tarjeta.url_tasas && e('button', { type: 'button', className: 'rate-fetch-btn' + (fetchingRate ? ' loading' : ''), onClick: fetchRate, disabled: fetchingRate, title: 'Consultar tasa actual' }, e(Ico, { name: 'globe', size: 14, color: 'currentColor' }))
         )
       ),
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Numero de Cuotas'),
+        e('label', { className: 'form-label' }, 'Número de cuotas'),
         e('input', { type: 'number', className: 'form-input', value: numCuotas, onChange: ev => setNumCuotas(ev.target.value), required: true, disabled: isEdit })
       )
     ),
     e('div', { className: 'form-row' },
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Fecha Compra'),
+        e('label', { className: 'form-label' }, 'Fecha de compra'),
         e('input', { type: 'date', className: 'form-input', value: fechaCompra, onChange: ev => setFechaCompra(ev.target.value), required: true, disabled: isEdit })
       ),
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Fecha Primer Corte'),
+        e('label', { className: 'form-label' }, 'Fecha del primer corte'),
         e('input', { type: 'date', className: 'form-input', value: fechaPrimerCorte, onChange: ev => setFechaPrimerCorte(ev.target.value), required: true, disabled: isEdit })
       ),
       e('div', { className: 'form-group' },
@@ -880,7 +880,7 @@ function DiferidaForm({ item, tarjeta, onSave, onCancel }) {
       )
     ),
     e('div', { className: 'form-group' }, e('label', { className: 'form-label' }, 'Notas'), e('input', { type: 'text', className: 'form-input', value: notas, onChange: ev => setNotas(ev.target.value) })),
-    isEdit && e('div', { style: { fontSize: 12, color: 'var(--text-3)', marginTop: 4 } }, 'En una transaccion en curso solo se puede cambiar el nombre y la nota; lo demas es fijo.'),
+    isEdit && e('div', { className: 'mf-nota' }, 'En una transacción en curso solo se puede cambiar el nombre y la nota; lo demás es fijo.'),
     e('div', { className: 'modal-actions' },
       e('button', { type: 'button', className: 'btn', onClick: onCancel }, 'Cancelar'),
       e('button', { type: 'submit', className: 'btn btn-primary' }, 'Guardar')
@@ -903,20 +903,19 @@ function ReprogramarPlanForm({ item, onSave, onCancel }) {
   const capitalPorCuota = (M && M > 0) ? Math.round(monto / M) : 0;
 
   let err = null;
-  if (!M || M < 1 || M > 120) err = 'Indica un numero de cuotas entre 1 y 120.';
-  else if (M === item.num_cuotas) err = 'Ese ya es el numero de cuotas actual.';
+  if (!M || M < 1 || M > 120) err = 'Indica un número de cuotas entre 1 y 120.';
+  else if (M === item.num_cuotas) err = 'Ese ya es el número de cuotas actual.';
   const valido = !err;
 
   if (confirmando && valido) {
     return e('div', null,
-      e('div', { style: { fontSize: 13.5, color: 'var(--text-2)', lineHeight: 1.6, marginBottom: 16 } },
-        e('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, color: 'var(--text)', marginBottom: 8 } },
-          e(Ico, { name: 'alert', size: 18, color: 'var(--warning)' }), 'Confirmar cambio de plan'),
+      e('div', { className: 'mf-intro' },
+        e('div', { className: 'mf-titulo' }, e(Ico, { name: 'alert', size: 18, color: 'var(--warn)' }), 'Confirmar cambio de plan'),
         e('div', null, item.etiqueta, ':'),
-        e('ul', { style: { margin: '10px 0', paddingLeft: 18 } },
+        e('ul', { className: 'mf-lista' },
           e('li', null, 'El plan pasa de ', e('strong', null, String(item.num_cuotas)), ' a ', e('strong', null, String(M)), ' cuotas.'),
-          e('li', null, 'La proyeccion se regenera ENTERA desde el inicio, con la misma tasa.'),
-          e('li', { style: { color: 'var(--text-3)' } }, 'Solo es seguro si el banco aun no te ha facturado ninguna cuota de este plan.')
+          e('li', null, 'La proyección se regenera ENTERA desde el inicio, con la misma tasa.'),
+          e('li', { className: 'tenue' }, 'Solo es seguro si el banco aún no te ha facturado ninguna cuota de este plan.')
         )
       ),
       e('div', { className: 'modal-actions' },
@@ -927,13 +926,13 @@ function ReprogramarPlanForm({ item, onSave, onCancel }) {
   }
 
   return e('form', { onSubmit: (ev) => { ev.preventDefault(); if (valido) setConfirmando(true); } },
-    e('div', { style: { fontSize: 13, color: 'var(--text-3)', marginBottom: 12, lineHeight: 1.5 } },
+    e('p', { className: 'mf-contexto' },
       'Plan actual: ' + (item.num_cuotas || '?') + ' cuotas por ' + fmtCOP(monto) + '.'),
     e('div', { className: 'form-group' },
-      e('label', { className: 'form-label' }, 'Nuevo numero de cuotas'),
+      e('label', { className: 'form-label' }, 'Nuevo número de cuotas'),
       e('input', { type: 'number', className: 'form-input', value: numCuotas, min: 1, max: 120, onChange: ev => setNumCuotas(ev.target.value) }),
-      valido && e('div', { className: 'form-hint' }, 'Quedaria en ' + M + ' cuota(s) de ~' + fmtCOP(capitalPorCuota) + ' de capital, mas sus intereses.'),
-      err && e('div', { className: 'form-hint', style: { color: 'var(--danger)' } }, err)
+      valido && e('div', { className: 'form-hint' }, 'Quedaría en ' + M + ' cuota(s) de ~' + fmtCOP(capitalPorCuota) + ' de capital, más sus intereses.'),
+      err && e('div', { className: 'form-hint error' }, err)
     ),
     e('div', { className: 'modal-actions' },
       e('button', { type: 'button', className: 'btn', onClick: onCancel }, 'Cancelar'),
@@ -1002,78 +1001,77 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
 
   if (confirmando && valido) {
     return e('div', null,
-      e('div', { style: { fontSize: 13.5, color: 'var(--text-2)', lineHeight: 1.6, marginBottom: 16 } },
-        e('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, color: 'var(--text)', marginBottom: 8 } },
-          e(Ico, { name: 'alert', size: 18, color: 'var(--warning)' }), 'Confirmar reprogramacion'),
+      e('div', { className: 'mf-intro' },
+        e('div', { className: 'mf-titulo' }, e(Ico, { name: 'alert', size: 18, color: 'var(--warn)' }), 'Confirmar reprogramación'),
         e('div', null, item.etiqueta, ':'),
-        e('ul', { style: { margin: '10px 0', paddingLeft: 18 } },
-          e('li', null, 'Se sellaran ', e('strong', null, String(k)), ' cuota(s) ya facturada(s) como registro historico (intocables).'),
+        e('ul', { className: 'mf-lista' },
+          e('li', null, 'Se sellarán ', e('strong', null, String(k)), ' cuota(s) ya facturada(s) como registro histórico (intocables).'),
           e('li', null, 'El saldo de ', e('strong', null, fmtCOP(saldoRestante)), ' se reprograma a ', e('strong', null, String(remanente)), ' cuota(s)', cobrarInt ? (' al ' + parseFloat(tasaMv).toFixed(4) + '% MV.') : ' sin intereses.'),
-          e('li', null, 'Reprogramacion efectiva en el ciclo ', e('strong', null, cicloEfectivo), cicloEfectivo !== vigente ? ' (el del extracto que estas conciliando).' : ' (el vigente).'),
+          e('li', null, 'Reprogramación efectiva en el ciclo ', e('strong', null, cicloEfectivo), cicloEfectivo !== vigente ? ' (el del extracto que estás conciliando).' : ' (el vigente).'),
           nOrig > 0
             ? e('li', null, 'Plan original del banco: ', e('strong', null, String(nOrig)), ' cuota(s) de ', e('strong', null, fmtCOP(cuotaBase)), '. El saldo se reparte como lo hace el banco: conserva esa cuota base y comprime lo que sobra en la primera cuota a facturar.')
             : e('li', null, 'Sin plan original declarado: el saldo se reparte en partes ', e('strong', null, 'iguales'), '.'),
-          e('li', { style: { color: 'var(--text-3)' } }, 'Crea un plan nuevo y elimina el actual. No es facilmente reversible.')
+          e('li', { className: 'tenue' }, 'Crea un plan nuevo y elimina el actual. No es fácilmente reversible.')
         )
       ),
       e('div', { className: 'modal-actions' },
         e('button', { type: 'button', className: 'btn', onClick: () => setConfirmando(false) }, 'Volver'),
-        e('button', { type: 'button', className: 'btn btn-primary', onClick: aplicar }, 'Confirmar reprogramacion')
+        e('button', { type: 'button', className: 'btn btn-primary', onClick: aplicar }, 'Confirmar reprogramación')
       )
     );
   }
 
   return e('form', { onSubmit: (ev) => { ev.preventDefault(); if (valido) setConfirmando(true); } },
-    e('div', { style: { fontSize: 13, color: 'var(--text-3)', marginBottom: 12, lineHeight: 1.5 } },
-      'Plan actual: ' + (item.num_cuotas || '?') + ' cuotas. Ya facturadas antes de ' + cicloEfectivo + ' (se sellaran): ' + k + '. Saldo a reprogramar: ' + fmtCOP(saldoRestante) + '.'),
+    e('p', { className: 'mf-contexto' },
+      'Plan actual: ' + (item.num_cuotas || '?') + ' cuotas. Ya facturadas antes de ' + cicloEfectivo + ' (se sellarán): ' + k + '. Saldo a reprogramar: ' + fmtCOP(saldoRestante) + '.'),
     e('div', { className: 'form-row' },
       e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, 'Nuevo total de cuotas'),
         e('input', { type: 'number', className: 'form-input', min: k + 1, max: 120, value: numCuotas, onChange: ev => setNumCuotas(ev.target.value), required: true }),
-        e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 3 } }, 'Incluye las ' + k + ' ya facturada(s). Ej: banco 12->2 con 1 facturada => escribe 2.')
+        e('div', { className: 'form-hint' }, 'Incluye las ' + k + ' ya facturada(s). Ej.: el banco pasó de 12 a 2 con 1 facturada: escribe 2.')
       ),
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Tasa Mensual (MV %)'),
-        e('input', { type: 'number', step: '0.0001', className: 'form-input', value: tasaMv, onChange: ev => setTasaMv(ev.target.value), disabled: !cobrarInt, style: !cobrarInt ? { opacity: 0.6, cursor: 'not-allowed' } : {} })
+        e('label', { className: 'form-label' }, 'Tasa mensual (MV %)'),
+        e('input', { type: 'number', step: '0.0001', className: 'form-input', value: tasaMv, onChange: ev => setTasaMv(ev.target.value), disabled: !cobrarInt })
       )
     ),
-    e('div', { className: 'form-group' },
-      e('label', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, cursor: 'pointer' } },
-        e('input', { type: 'checkbox', checked: cobrarInt, onChange: ev => setCobrarInt(ev.target.checked) }),
-        'Cobrar intereses sobre el saldo reprogramado')
+    e('div', { className: 'mf-opciones' },
+      e('label', { className: 'mf-opcion' },
+        e('span', { className: 'mf-opcion-txt' }, e('span', { className: 't' }, 'Cobrar intereses sobre el saldo reprogramado')),
+        e('input', { type: 'checkbox', checked: cobrarInt, onChange: ev => setCobrarInt(ev.target.checked) }))
     ),
     e('div', { className: 'form-row' },
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Cuotas del plan ORIGINAL del banco'),
-        e('input', { type: 'number', className: 'form-input', min: 1, max: 120, value: numOriginal, onChange: ev => setNumOriginal(ev.target.value), placeholder: 'vacio = partes iguales' }),
-        e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 3 } }, nOrig > 0
+        e('label', { className: 'form-label' }, 'Cuotas del plan original del banco'),
+        e('input', { type: 'number', className: 'form-input', min: 1, max: 120, value: numOriginal, onChange: ev => setNumOriginal(ev.target.value), placeholder: 'Vacío: partes iguales' }),
+        e('div', { className: 'form-hint' }, nOrig > 0
           ? ('Cuota base ' + fmtCOP(cuotaBase) + '. El banco conserva esa cuota y comprime lo que sobra en la siguiente.')
-          : 'Vacio: el saldo se reparte en partes iguales.')
+          : 'Vacío: el saldo se reparte en partes iguales.')
       ),
       e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, 'Ciclo en que fue efectiva'),
         e('select', { className: 'form-input', value: cicloEfectivo, onChange: ev => setCicloEfectivo(ev.target.value) },
           e('option', { value: vigente }, vigente + ' (ciclo vigente)'),
           e('option', { value: anterior }, anterior + ' (el extracto que estoy conciliando)')),
-        e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 3 } }, 'El extracto llega despues del corte: si lo estas conciliando, la reprogramacion ya fue efectiva en ese mes.')
+        e('div', { className: 'form-hint' }, 'El extracto llega después del corte: si lo estás conciliando, la reprogramación ya fue efectiva en ese mes.')
       )
     ),
     (() => {
-      if (err) return e('div', { style: { marginTop: 4, padding: '10px 12px', background: 'var(--danger-bg)', color: 'var(--danger)', borderRadius: 8, fontSize: 13, lineHeight: 1.4 } }, err);
-      return e('div', { style: { marginTop: 4, padding: '12px', background: 'var(--surface-3)', borderRadius: 8, fontSize: 13, lineHeight: 1.7 } },
-        e('div', { style: { fontWeight: 600, marginBottom: 6 } }, 'Vista previa'),
+      if (err) return e('div', { className: 'mf-error' }, err);
+      return e('div', { className: 'mf-vista' },
+        e('div', { className: 't' }, 'Vista previa'),
         e('div', null, 'Cuotas selladas (facturadas): ', e('strong', null, String(k))),
         e('div', null, 'Saldo a reprogramar: ', e('strong', null, fmtCOP(saldoRestante))),
         (nOrig > 0 && remanente > 1)
           ? e('div', null, 'Nuevas cuotas del saldo: ', e('strong', null, String(remanente)), ', repartidas como el banco (cuota base ', e('strong', null, fmtCOP(cuotaBase)), ', el resto comprimido en la primera)')
           : e('div', null, 'Nuevas cuotas del saldo: ', e('strong', null, String(remanente)), ' de ~', e('strong', null, fmtCOP(cuotaCapitalAprox)), ' de capital c/u'),
         cobrarInt
-          ? e('div', { style: { color: 'var(--text-3)' } }, 'Interes 1a cuota (~1 mes, aprox): ~' + fmtCOP(interesPrimerMes) + '. El detalle exacto se calcula al aplicar.')
-          : e('div', { style: { color: 'var(--text-3)' } }, 'Sin intereses (0%).')
+          ? e('div', { className: 'tenue' }, 'Interés de la 1.ª cuota (~1 mes, aprox.): ~' + fmtCOP(interesPrimerMes) + '. El detalle exacto se calcula al aplicar.')
+          : e('div', { className: 'tenue' }, 'Sin intereses (0%).')
       );
     })(),
-    e('div', { style: { fontSize: 11.5, color: 'var(--text-3)', marginTop: 10, lineHeight: 1.5 } },
-      'El interes que reliquida el banco puede variar; ajusta la tasa con tu extracto reprogramado real cuando llegue.'),
+    e('div', { className: 'mf-nota' },
+      'El interés que reliquida el banco puede variar; ajusta la tasa con tu extracto reprogramado real cuando llegue.'),
     e('div', { className: 'modal-actions' },
       e('button', { type: 'button', className: 'btn', onClick: onCancel }, 'Cancelar'),
       e('button', { type: 'submit', className: 'btn btn-primary', disabled: !valido }, 'Reprogramar')
@@ -1090,10 +1088,10 @@ function PersonaForm({ item, onSave, onCancel }) {
   return e('form', { onSubmit: submit },
     e('div', { className: 'form-row' },
       e('div', { className: 'form-group' }, e('label', { className: 'form-label' }, 'Nombre'), e('input', { type: 'text', className: 'form-input', value: nombre, onChange: ev => setNombre(ev.target.value), required: true })),
-      e('div', { className: 'form-group' }, e('label', { className: 'form-label' }, 'Color'), e('input', { type: 'color', className: 'form-input', value: color, onChange: ev => setColor(ev.target.value), style: { height: 40, padding: 4 } }))
+      e('div', { className: 'form-group' }, e('label', { className: 'form-label' }, 'Color'), e('input', { type: 'color', className: 'form-input mf-color', value: color, onChange: ev => setColor(ev.target.value) }))
     ),
     e('div', { className: 'form-row' },
-      e('div', { className: 'form-group' }, e('label', { className: 'form-label' }, 'Telefono'), e('input', { type: 'text', className: 'form-input', value: telefono, onChange: ev => setTelefono(ev.target.value) })),
+      e('div', { className: 'form-group' }, e('label', { className: 'form-label' }, 'Teléfono'), e('input', { type: 'text', className: 'form-input', value: telefono, onChange: ev => setTelefono(ev.target.value) })),
       e('div', { className: 'form-group' }, e('label', { className: 'form-label' }, 'Notas'), e('input', { type: 'text', className: 'form-input', value: notas, onChange: ev => setNotas(ev.target.value) }))
     ),
     e('div', { className: 'modal-actions' },

@@ -91,7 +91,7 @@ function CardView({ tarjetaId, initialTab, onBack, onRefreshTarjetas }) {
     (tabViews[tab] || tabViews.resumen)(),
 
     // Edit modal
-    e(Modal, { show: showEditModal, onClose: () => setShowEditModal(false), title: 'Editar Tarjeta', large: true },
+    e(Modal, { show: showEditModal, onClose: () => setShowEditModal(false), title: 'Editar tarjeta', large: true },
       e(TarjetaForm, { item: tarjeta, onSave: saveTarjeta, onCancel: () => setShowEditModal(false) })
     )
   );
@@ -335,7 +335,7 @@ function App() {
           const tjActivas = tarjetas.filter(t => t.estado === 'activa');
           const tjInactivas = tarjetas.filter(t => t.estado === 'inactiva');
           return e(Fragment, null,
-            e('div', { className: 'nav-section-title' }, 'Mis Tarjetas'),
+            e('div', { className: 'nav-section-title' }, 'Mis tarjetas'),
             tjActivas.map(t =>
               e('div', { key: t.id, className: 'nav-item nav-card-item' + (view === 'card' && selectedCardId === t.id ? ' active' : ''), onClick: () => selectCard(t.id) },
                 t.imagen
@@ -351,20 +351,19 @@ function App() {
             // Sección colapsable de tarjetas inactivas — solo se renderiza si hay alguna.
             tjInactivas.length > 0 && e(Fragment, null,
               e('div', {
-                className: 'nav-section-title',
-                style: { cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, userSelect: 'none' },
+                className: 'nav-section-title plegable',
                 onClick: () => setShowInactivasNav(v => !v),
                 title: showInactivasNav ? 'Ocultar' : 'Mostrar'
               },
                 e(Ico, { name: showInactivasNav ? 'chevron-down' : 'chevron-right', size: 10, color: 'currentColor' }),
                 'Historial / Inactivas',
-                e('span', { style: { marginLeft: 'auto', opacity: 0.6 } }, '(' + tjInactivas.length + ')')
+                e('span', { className: 'cuenta' }, '(' + tjInactivas.length + ')')
               ),
               showInactivasNav && tjInactivas.map(t =>
-                e('div', { key: t.id, className: 'nav-item nav-card-item' + (view === 'card' && selectedCardId === t.id ? ' active' : ''), style: { opacity: 0.7 }, onClick: () => selectCard(t.id) },
+                e('div', { key: t.id, className: 'nav-item nav-card-item archivada' + (view === 'card' && selectedCardId === t.id ? ' active' : ''), onClick: () => selectCard(t.id) },
                   t.imagen
-                    ? e('span', { className: 'ds-glyph sm img', style: { backgroundImage: 'url("' + t.imagen + '")', filter: 'grayscale(0.4)' } })
-                    : e('span', { className: 'ds-glyph sm', style: { background: t.color, opacity: 0.6 } }),
+                    ? e('span', { className: 'ds-glyph sm img', style: { backgroundImage: 'url("' + t.imagen + '")' } })
+                    : e('span', { className: 'ds-glyph sm', style: { background: t.color } }),
                   e('span', { className: 'nav-card-name' }, t.nombre)
                 )
               )
@@ -373,7 +372,7 @@ function App() {
         })(),
 
         // Calculadora, Historial & Config
-        e('div', { className: 'nav-section-title', style: { marginTop: 12 } }, ''),
+        e('div', { className: 'nav-section-title nav-separador' }, ''),
         e('div', { className: 'nav-item' + (view === 'calculadora' ? ' active' : ''), onClick: () => { setView('calculadora'); setSelectedCardId(null); } },
           e(Ico, { name: 'calculator', size: 18 }), 'Calculadora'
         ),
@@ -381,7 +380,7 @@ function App() {
           e(Ico, { name: 'activity', size: 18 }), 'Historial'
         ),
         e('div', { className: 'nav-item' + (view === 'ia' ? ' active' : ''), onClick: () => { setView('ia'); setSelectedCardId(null); } },
-          e(Ico, { name: 'sparkles', size: 18, color: 'var(--accent)', className: 'ai-glow' }), 'IA Asistente'
+          e(Ico, { name: 'sparkles', size: 18 }), 'IA Asistente'
         ),
         e('div', { className: 'nav-item' + (view === 'config' ? ' active' : ''), onClick: () => { setView('config'); setSelectedCardId(null); } },
           e(Ico, { name: 'settings', size: 18 }), 'Configuracion'
@@ -506,7 +505,7 @@ function App() {
     e(ConfirmDialog),
 
     // New card modal
-    e(Modal, { show: showNewCardModal, onClose: () => setShowNewCardModal(false), title: 'Nueva Tarjeta de Credito', large: true },
+    e(Modal, { show: showNewCardModal, onClose: () => setShowNewCardModal(false), title: 'Nueva tarjeta de crédito', large: true },
       e(TarjetaForm, { item: null, onSave: saveNewCard, onCancel: () => setShowNewCardModal(false) })
     )
   );

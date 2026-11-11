@@ -390,7 +390,7 @@ function Pagos({ tarjeta, onDataChange }) {
           tablaDe(proximos, 'proximo', 'Próximos', cabecera('', 'Total estimado', 'Mínimo estimado', ''), 'No hay extractos próximos.')))),
 
     // Modal de pago
-    e(Modal, { show: showPagoModal, onClose: () => setShowPagoModal(false), title: 'Registrar Pago - ' + (pagoExtracto ? fmtCiclo(pagoExtracto.ciclo) : '') },
+    e(Modal, { show: showPagoModal, onClose: () => setShowPagoModal(false), title: 'Registrar pago', subtitulo: pagoExtracto ? tarjeta.nombre + ' · ciclo de ' + DS.mesLargo(pagoExtracto.ciclo) : '' },
       pagoExtracto && (function() {
         // Helper de formato según la moneda seleccionada.
         var esUsd = pagoMoneda === 'USD';
@@ -408,12 +408,12 @@ function Pagos({ tarjeta, onDataChange }) {
         var muestraSelector = pagoExtracto.dual_extracto && (pagoExtracto.pago_minimo_usd || 0) > 0;
         var copYaPagado = pagoExtracto.estado === 'pagado';
         var usdYaPagado = pagoExtracto.estado_usd === 'pagado';
-        // Helper para renderizar un tab. activo=true marca color y borde inferior.
-        // saldado=true muestra etiqueta y deshabilita.
+        // Pesos o dolares (solo tarjetas duales con saldo en dolares): el control segmentado del modal
+        // base. Una moneda ya saldada queda deshabilitada y lo dice.
         function tabBtn(label, moneda, activo, saldado) {
-          const color = moneda === 'USD' ? '#4FC3F7' : 'var(--accent)';
           return e('button', {
             type: 'button',
+            className: activo ? 'activa' : '',
             disabled: saldado,
             onClick: () => {
               if (saldado) return;
@@ -424,79 +424,66 @@ function Pagos({ tarjeta, onDataChange }) {
                 setPagoMonto(Math.max(0, pagoExtracto.pago_minimo - (pagoExtracto.monto_pagado || 0)));
               }
               setPagoTipo('pago_restante');
-            },
-            style: {
-              flex: 1, padding: '12px 16px', background: activo ? 'rgba(255,255,255,0.04)' : 'transparent',
-              border: 'none', borderBottom: activo ? '2px solid ' + color : '2px solid transparent',
-              color: activo ? color : (saldado ? 'var(--text-3)' : 'var(--text-2)'),
-              fontSize: 13, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase',
-              cursor: saldado ? 'not-allowed' : 'pointer', opacity: saldado ? 0.55 : 1,
-              transition: 'all 0.15s', position: 'relative'
             }
           },
             label,
-            saldado && e('span', { style: { display: 'block', fontSize: 9, marginTop: 2, color: 'var(--success)', fontWeight: 700, letterSpacing: 0.6 } }, 'SALDADO')
+            saldado && e('span', { className: 'mf-opc' }, 'saldado')
           );
         }
+        // Lo que pide el extracto, en las filas de los paneles; con abonos previos, cuanto falta y la barra.
+        const fila = (k, v, clase) => e('div', { className: 'ds-row' + (clase ? ' ' + clase : '') }, e('span', { className: 'k' }, k), e('span', { className: 'v ds-num' }, v));
         return e('form', { onSubmit: submitPago },
-          // Tabs (solo para tarjetas duales con saldo USD)
-          muestraSelector && e('div', { style: { display: 'flex', marginBottom: 16, borderBottom: '1px solid var(--border)' } },
-            tabBtn('Pago COP', 'COP', pagoMoneda === 'COP', copYaPagado),
-            tabBtn('Pago USD', 'USD', pagoMoneda === 'USD', usdYaPagado)
+          muestraSelector && e('div', { className: 'mf-seg mf-movimiento' },
+            tabBtn('Pago en pesos', 'COP', pagoMoneda === 'COP', copYaPagado),
+            tabBtn('Pago en dólares', 'USD', pagoMoneda === 'USD', usdYaPagado)
           ),
-          e('div', { className: 'summary-box', style: { marginBottom: 16 } },
-            e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Pago Minimo' + (esUsd ? ' USD' : '')), e('span', { className: 'summary-value' + (esUsd ? '' : ''), style: esUsd ? { color: '#4FC3F7' } : {} }, fmtMon(pagoMinimoActual))),
-            e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Pago Total' + (esUsd ? ' USD' : '')), e('span', { className: 'summary-value', style: esUsd ? { color: '#4FC3F7' } : {} }, fmtMon(pagoTotalActual))),
-            !esUsd && pagoExtracto.intereses_intl > 0 && e('div', { className: 'summary-row' },
-              e('span', { className: 'summary-label' }, 'Intereses internacionales (incluidos)'),
-              e('span', { className: 'summary-value' }, fmtCOP(pagoExtracto.intereses_intl))
-            ),
-            e('div', { className: 'summary-row' }, e('span', { className: 'summary-label' }, 'Fecha Limite'), e('span', { className: 'summary-value' }, fmtDate(pagoExtracto.fecha_pago), pagoExtracto.es_fecha_pago_manual && e('span', { style: { fontSize: 9, marginLeft: 6, color: 'var(--accent)', fontWeight: 700, letterSpacing: 0.3 } }, '(MANUAL)'))),
-            yaPagado > 0 && e('div', { style: { marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' } },
-              e('div', { className: 'summary-row' }, e('span', { className: 'summary-label', style: { color: 'var(--success)' } }, 'Ya Abonado'), e('span', { className: 'summary-value', style: { color: 'var(--success)' } }, fmtMon(yaPagado))),
-              e('div', { className: 'summary-row' }, e('span', { className: 'summary-label', style: { color: 'var(--warning)' } }, 'Restante'), e('span', { className: 'summary-value', style: { color: 'var(--warning)', fontWeight: 700 } }, fmtMon(restante))),
-              e('div', { style: { marginTop: 8, background: 'var(--surface)', borderRadius: 6, height: 8, overflow: 'hidden' } },
-                e('div', { style: { width: porcentaje + '%', height: '100%', background: 'var(--success)', borderRadius: 6, transition: 'width 0.3s' } })
-              ),
-              e('div', { style: { textAlign: 'right', fontSize: 11, color: 'var(--text-3)', marginTop: 4 } }, porcentaje + '% completado')
-            )
+          e('div', { className: 'mf-ficha' },
+            fila('Pago mínimo' + (esUsd ? ' en dólares' : ''), fmtMon(pagoMinimoActual)),
+            fila('Pago total' + (esUsd ? ' en dólares' : ''), fmtMon(pagoTotalActual)),
+            !esUsd && pagoExtracto.intereses_intl > 0 && fila('Intereses internacionales (incluidos)', fmtCOP(pagoExtracto.intereses_intl)),
+            fila('Fecha límite', e(Fragment, null, fmtDate(pagoExtracto.fecha_pago), pagoExtracto.es_fecha_pago_manual && e('span', { className: 'mf-opc' }, ' · manual'))),
+            yaPagado > 0 && fila('Ya abonado', fmtMon(yaPagado)),
+            yaPagado > 0 && fila('Restante', fmtMon(restante), 'total'),
+            yaPagado > 0 && e('div', { className: 'dash-meter' },
+              e('div', { className: 'dash-meter-track' }, e('div', { className: 'dash-meter-fill', style: { width: porcentaje + '%' } })),
+              e('div', { className: 'dash-meter-lbl' }, e('span', null, porcentaje + ' % completado')))
           ),
           e('div', { className: 'form-group' },
-            e('label', { className: 'form-label' }, 'Tipo de Pago'),
+            e('label', { className: 'form-label' }, 'Tipo de pago'),
             e('select', { className: 'form-select', value: pagoTipo, onChange: ev => {
               setPagoTipo(ev.target.value);
               if (ev.target.value === 'pago_restante') setPagoMonto(restante);
               else if (ev.target.value === 'pago_total') setPagoMonto(Math.max(0, pagoTotalActual - yaPagado));
               else setPagoMonto('');
             }},
-              e('option', { value: 'pago_restante' }, restante < pagoMinimoActual ? 'Pagar Restante (' + fmtMon(restante) + ')' : 'Pago Minimo'),
-              e('option', { value: 'pago_total' }, 'Pago Total'),
-              e('option', { value: 'otro' }, 'Otro Valor (Abono Parcial)')
+              e('option', { value: 'pago_restante' }, restante < pagoMinimoActual ? 'Pagar el restante (' + fmtMon(restante) + ')' : 'Pago mínimo'),
+              e('option', { value: 'pago_total' }, 'Pago total'),
+              e('option', { value: 'otro' }, 'Otro valor (abono parcial)')
             )
           ),
           e('div', { className: 'form-row' },
             e('div', { className: 'form-group' },
-              e('label', { className: 'form-label' }, 'Monto a Pagar' + (esUsd ? ' (USD)' : '')),
+              e('label', { className: 'form-label' }, 'Monto a pagar' + (esUsd ? ' (USD)' : '')),
               e(MoneyInput, { value: pagoMonto, onChange: val => setPagoMonto(val), required: true }),
               // Desacople de la conciliacion: conciliar el PDF es opcional, pagar no. Si el banco pide
               // unos pesos mas (o menos) que el estimado, se acepta igual y el extracto queda saldado.
               // El aviso anuncia la banda REAL de este ciclo, no el tope absoluto: con la cifra del
               // extracto ya cargada no hay margen que ofrecer, y prometerlo llevaria al usuario a pagar
               // de menos creyendo que sella (v5.7.2).
-              !esUsd && pagoExtracto.tiene_oficial && e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 4, lineHeight: 1.4 } },
-                'Este valor viene del extracto del banco: escribelo tal cual. Aqui no hay margen, un faltante deja el mes sin saldar.'),
-              !esUsd && !pagoExtracto.tiene_oficial && bandaCop > 0 && e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 4, lineHeight: 1.4 } },
+              !esUsd && pagoExtracto.tiene_oficial && e('div', { className: 'form-hint' },
+                'Este valor viene del extracto del banco: escríbelo tal cual. Aquí no hay margen: un faltante deja el mes sin saldar.'),
+              !esUsd && !pagoExtracto.tiene_oficial && bandaCop > 0 && e('div', { className: 'form-hint' },
                 'Puedes escribir el valor exacto que te pide el banco: las diferencias menores a ' + fmtCOP(bandaCop) + ' se aceptan como pago completo y la app ajusta sola el ciclo.')
             ),
             e('div', { className: 'form-group' },
-              e('label', { className: 'form-label' }, 'Fecha del Pago'),
+              e('label', { className: 'form-label' }, 'Fecha del pago'),
               e('input', { type: 'date', className: 'form-input', value: pagoFecha, onChange: ev => setPagoFecha(ev.target.value), required: true })
             )
           ),
           e('div', { className: 'modal-actions' },
             e('button', { type: 'button', className: 'btn', onClick: () => setShowPagoModal(false) }, 'Cancelar'),
             e('button', { type: 'submit', className: 'btn btn-primary' },
-              (parseFloat(pagoMonto) >= (restante - (esUsd ? 0 : bandaCop)) ? 'Completar Pago ' : 'Registrar Abono ') + (esUsd ? 'USD' : 'COP'))
+              (parseFloat(pagoMonto) >= (restante - (esUsd ? 0 : bandaCop)) ? 'Completar pago ' : 'Registrar abono ') + (esUsd ? 'USD' : 'COP'))
           )
         );
       })()

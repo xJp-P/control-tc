@@ -322,7 +322,7 @@ function Terceros({ tarjeta }) {
             e('div', { className: 'dash-meter-track', role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(porcTotal), style: { background: 'color-mix(in srgb, var(--good) 16%, transparent)' } },
               e('div', { className: 'dash-meter-fill', style: { width: porcTotal + '%', background: 'var(--good)' } })),
             e('div', { className: 'dash-meter-lbl' }, e('span', null, 'Recibido ' + fmtCOP(totalRecibido)), e('span', { className: 'ds-num' }, 'de ' + fmtCOP(totalGeneral)))),
-          totalFavor > 0 && e('div', { className: 'dash-hero-meta' }, e('div', { className: 'ds-kv' }, e('span', { className: 'k' }, 'Dinero a favor'), e('span', { className: 'v ds-num', style: { color: 'var(--good-text)' } }, fmtCOP(totalFavor))))),
+          totalFavor > 0 && e('div', { className: 'dash-hero-meta' }, e('div', { className: 'ds-kv' }, e('span', { className: 'k' }, 'Dinero a favor'), e('span', { className: 'v ds-num ok' }, fmtCOP(totalFavor))))),
         e('article', { className: 'ds-panel tc-por-mes' },
           e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Por mes'), e('span', { className: 'ds-panel-aside' }, 'Lo que falta cobrar')),
           mesesPendientes.length > 0

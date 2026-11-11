@@ -1224,8 +1224,8 @@ const F9 = {
 //
 // Por eso este detector no comprueba el boton contra si mismo: usa el BACKEND REAL como oraculo.
 // Para cada monto renderiza la pestaña, lee lo que anuncia el boton, y ejecuta ese mismo pago
-// contra una copia limpia de la BD. Si el boton dice "Completar Pago", el extracto tiene que quedar
-// sellado; si dice "Registrar Abono", no. Cualquier separacion entre las dos capas sale roja.
+// contra una copia limpia de la BD. Si el boton dice "Completar pago", el extracto tiene que quedar
+// sellado; si dice "Registrar abono", no. (Las mayusculas no importan: los titulos se normalizaron en v7.) Cualquier separacion entre las dos capas sale roja.
 const F10 = {
   id: 'F10',
   nombre: 'Pestaña Pagos: el boton anuncia lo que el backend hara (paridad real)',
@@ -1313,8 +1313,8 @@ const F10 = {
             if (etiqueta) return;
             if (n.type === 'button') {
               const t = textoDe(n);
-              if (/Completar Pago/.test(t)) etiqueta = 'completa';
-              else if (/Registrar Abono/.test(t)) etiqueta = 'abona';
+              if (/Completar pago/i.test(t)) etiqueta = 'completa';
+              else if (/Registrar abono/i.test(t)) etiqueta = 'abona';
             }
           });
         } catch (e) {
@@ -1351,7 +1351,7 @@ const F10 = {
         if (anuncia !== sello) {
           discrepancias++;
           notas.push('FALLO [' + caso.nombre + ' / ' + m.que + ']: el boton dice "' +
-            (anuncia ? 'Completar Pago' : 'Registrar Abono') + '" y el backend ' +
+            (anuncia ? 'Completar pago' : 'Registrar abono') + '" y el backend ' +
             (sello ? 'SI' : 'NO') + ' sella el mes -> el usuario paga creyendo otra cosa (monto ' + m.monto + ', banda ' + banda + ')');
         }
         // Ademas de la paridad, el sentido: el borde tiene que caer del lado que dice el contrato.
@@ -1371,7 +1371,7 @@ const F10 = {
   mutar(raiz) {
     // Se reproduce el bug historico: anunciar TOLERANCIA_PAGO_COP en lugar de la banda que calcula
     // bandaToleranciaCop. Con una cifra oficial cargada la banda real es $1, asi que el boton diria
-    // "Completar Pago" sobre un pago que NO sella. F1/F5 no lo ven: es un identificador valido y el
+    // "Completar pago" sobre un pago que NO sella. F1/F5 no lo ven: es un identificador valido y el
     // simbolo conserva su tamaño.
     const aguja = 'var bandaCop = bandaToleranciaCop(pagoExtracto, pagoMinimoActual);';
     if (!mutarEnAlgunaPieza(raiz, aguja, 'var bandaCop = TOLERANCIA_PAGO_COP;')) {
@@ -2718,8 +2718,8 @@ const F14 = {
       let arbol;
       try { arbol = c.ReprogramarForm({ item: item, tarjeta: tarjeta, onSave: (d) => capt.push(d), onCancel: () => {} }); }
       catch (e) { return { error: 'reventó al dibujar: ' + e.message }; }
-      const btn = buscarNodo(arbol, n => n.type === 'button' && /Confirmar reprogramacion/.test(textoDe(n)));
-      if (!btn || typeof btn.props.onClick !== 'function') return { error: 'no se hallo el boton "Confirmar reprogramacion"', texto: textoDe(arbol) };
+      const btn = buscarNodo(arbol, n => n.type === 'button' && /Confirmar reprogramaci[oó]n/.test(textoDe(n)));
+      if (!btn || typeof btn.props.onClick !== 'function') return { error: 'no se hallo el boton "Confirmar reprogramación"', texto: textoDe(arbol) };
       btn.props.onClick();
       return { payload: capt[0], texto: textoDe(arbol) };
     };

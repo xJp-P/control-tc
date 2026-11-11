@@ -363,7 +363,7 @@ function Configuracion({ iaConfig, onIaConfigChange }) {
     (window.electronAPI && iaConfig && iaConfig.encryptionAvailable === false) && e('div', { className: 'cf-aviso' }, e(Ico, { name: 'alert', size: 15, color: 'var(--crit)' }),
       e('span', null, 'El cifrado seguro del sistema no está disponible: no se puede guardar la clave en este equipo.')),
     e('div', { className: 'cf-acciones' },
-      (iaConfig && iaConfig.hasKey) && e('button', { type: 'button', className: 'cf-btn peligro', style: { marginRight: 'auto' }, onClick: clearIaKey }, e(Ico, { name: 'trash', size: 14 }), 'Borrar la clave'),
+      (iaConfig && iaConfig.hasKey) && e('button', { type: 'button', className: 'cf-btn peligro empuja', onClick: clearIaKey }, e(Ico, { name: 'trash', size: 14 }), 'Borrar la clave'),
       e('button', { type: 'button', className: 'cf-btn prim', onClick: saveIaConfig, disabled: iaSaving }, iaSaving ? 'Guardando…' : 'Guardar')));
 
   const palabras = listaPalabras(pii.palabras);

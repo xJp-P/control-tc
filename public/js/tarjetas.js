@@ -167,19 +167,19 @@ function TarjetaForm({ item, onSave, onCancel }) {
     // Imagen de la tarjeta
     e('div', { className: 'form-group' },
       e('label', { className: 'form-label' }, 'Imagen de la tarjeta (opcional)'),
-      e('div', { style: { display: 'flex', alignItems: 'center', gap: 16 } },
+      e('div', { className: 'mf-imagen' },
         imagen
-          ? e('div', { style: { position: 'relative' } },
-              e('img', { src: imagen, style: { width: 180, height: 113, objectFit: 'cover', borderRadius: 10, border: '1px solid var(--border)' } }),
-              e('button', { type: 'button', onClick: () => setImagen(''), style: { position: 'absolute', top: -6, right: -6, background: 'var(--danger)', color: '#fff', border: 'none', borderRadius: '50%', width: 22, height: 22, cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center' } }, '\u{2715}')
+          ? e('div', { className: 'mf-imagen-vista' },
+              e('img', { src: imagen, alt: '' }),
+              e('button', { type: 'button', className: 'mf-imagen-quitar', title: 'Quitar la imagen', 'aria-label': 'Quitar la imagen', onClick: () => setImagen('') }, e(Ico, { name: 'x', size: 12 }))
             )
-          : e('div', { onClick: () => imgInputRef.current && imgInputRef.current.click(), style: { width: 180, height: 113, borderRadius: 10, border: '2px dashed var(--border)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-3)', fontSize: 12, gap: 4, transition: 'all 0.2s' } },
-              e('span', { style: { fontSize: 28 } }, '+'),
-              'Click para subir imagen'
+          : e('button', { type: 'button', className: 'mf-imagen-subir', onClick: () => imgInputRef.current && imgInputRef.current.click() },
+              e(Ico, { name: 'upload', size: 18 }),
+              'Subir una imagen'
             ),
-        e('input', { ref: imgInputRef, type: 'file', accept: 'image/*', onChange: handleImageUpload, style: { display: 'none' } })
+        e('input', { ref: imgInputRef, type: 'file', accept: 'image/*', onChange: handleImageUpload, hidden: true })
       ),
-      e('div', { className: 'form-hint' }, 'Sube una foto o imagen de tu tarjeta (max 2MB)')
+      e('div', { className: 'form-hint' }, 'Una foto o imagen de tu tarjeta (máximo 2 MB).')
     ),
 
     e('div', { className: 'form-row' },
@@ -203,12 +203,12 @@ function TarjetaForm({ item, onSave, onCancel }) {
               BANCOS_PRESETS.map(b => e('option', { key: b.nombre, value: b.nombre }, b.nombre)),
               e('option', { value: '__otro__' }, 'Otro')
             ),
-            (selectVal === '__otro__' || showCustom) && e('input', { type: 'text', className: 'form-input', value: bancoCustom, onChange: ev => { setBancoCustom(ev.target.value); setBanco(ev.target.value || '__otro__'); }, placeholder: 'Nombre del banco', style: { marginTop: 8 } })
+            (selectVal === '__otro__' || showCustom) && e('input', { type: 'text', className: 'form-input', value: bancoCustom, onChange: ev => { setBancoCustom(ev.target.value); setBanco(ev.target.value || '__otro__'); }, placeholder: 'Nombre del banco' })
           );
         })()
       ),
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Cupo Total'),
+        e('label', { className: 'form-label' }, 'Cupo total'),
         e(MoneyInput, { value: cupoTotal, onChange: val => setCupoTotal(val), placeholder: '0' })
       )
     ),
@@ -228,50 +228,40 @@ function TarjetaForm({ item, onSave, onCancel }) {
       // Difiere intereses cuota 1 → cuota 2 (varía por modelo de tarjeta Bancolombia)
       e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, '¿Esta tarjeta difiere los intereses de la primera cuota? *'),
-        e('div', { style: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 } },
-          e('label', { style: { display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', cursor: 'pointer', background: difiereInteresesCuota1 === 1 ? 'var(--surface-3)' : 'transparent' } },
-            e('input', { type: 'radio', name: 'difiereInteresesCuota1', checked: difiereInteresesCuota1 === 1, onChange: () => setDifiereInteresesCuota1(1), style: { marginTop: 2 } }),
-            e('div', null,
-              e('div', { style: { fontWeight: 600 } }, 'Sí, difiere'),
-              e('div', { style: { fontSize: 12, color: 'var(--text-3)', marginTop: 2 } }, 'La cuota 1 acumula intereses; la cuota 2 cobra (interés_1 + interés_2). Cuotas 3+ normales.')
-            )
-          ),
-          e('label', { style: { display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', cursor: 'pointer', background: difiereInteresesCuota1 === 0 ? 'var(--surface-3)' : 'transparent' } },
-            e('input', { type: 'radio', name: 'difiereInteresesCuota1', checked: difiereInteresesCuota1 === 0, onChange: () => setDifiereInteresesCuota1(0), style: { marginTop: 2 } }),
-            e('div', null,
-              e('div', { style: { fontWeight: 600 } }, 'No, cobra desde cuota 1'),
-              e('div', { style: { fontSize: 12, color: 'var(--text-3)', marginTop: 2 } }, 'Cada cuota cobra su propio interés desde la primera (comportamiento estándar).')
-            )
-          )
+        e('div', { className: 'mf-seg' },
+          e('button', { type: 'button', className: difiereInteresesCuota1 === 0 ? 'activa' : '', onClick: () => setDifiereInteresesCuota1(0) }, 'Cobra desde la cuota 1'),
+          e('button', { type: 'button', className: difiereInteresesCuota1 === 1 ? 'activa' : '', onClick: () => setDifiereInteresesCuota1(1) }, 'Pasa el interés a la cuota 2')
         ),
-        e('div', { className: 'form-hint', style: { marginTop: 6 } }, 'Verificá esta info en la página oficial de tu tarjeta Bancolombia.')
+        difiereInteresesCuota1 === 0 && e('div', { className: 'form-hint' }, 'Cada cuota cobra su propio interés desde la primera (lo habitual).'),
+        difiereInteresesCuota1 === 1 && e('div', { className: 'form-hint' }, 'La cuota 1 acumula sus intereses y la cuota 2 cobra los dos (interés 1 + interés 2). Desde la cuota 3, normal.'),
+        e('div', { className: 'form-hint' }, 'Verifica este dato en la página oficial de tu tarjeta Bancolombia.')
       )
     ),
     e('div', { className: 'form-row' },
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Dia de Corte'),
+        e('label', { className: 'form-label' }, 'Día de corte'),
         e('input', { type: 'number', className: 'form-input', value: diaCorte, onChange: ev => setDiaCorte(ev.target.value), min: 1, max: 31 })
       ),
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Dia de Pago'),
+        e('label', { className: 'form-label' }, 'Día de pago'),
         e('input', { type: 'number', className: 'form-input', value: diaPago, onChange: ev => setDiaPago(ev.target.value), min: 1, max: 31 })
       ),
       e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, 'Color'),
-        e('input', { type: 'color', className: 'form-input', value: color, onChange: ev => setColor(ev.target.value), style: { height: 40, padding: 4 } })
+        e('input', { type: 'color', className: 'form-input mf-color', value: color, onChange: ev => setColor(ev.target.value) })
       )
     ),
 
     // URL de tasas
     e('div', { className: 'form-group' },
       e('label', { className: 'form-label' }, 'URL para consultar tasas (opcional)'),
-      e('div', { style: { display: 'flex', gap: 8 } },
+      e('div', { className: 'mf-linea' },
         e('input', { type: 'url', className: 'form-input', value: urlTasas, onChange: ev => setUrlTasas(ev.target.value), placeholder: 'https://www.bancolombia.com/personas/tarjetas-de-credito/...' }),
         e('button', { type: 'button', className: 'btn mf-consultar', onClick: fetchRates, disabled: fetchingRates },
           fetchingRates ? 'Consultando…' : 'Consultar tasas'
         )
       ),
-      e('div', { className: 'form-hint' }, 'Si configuras la URL, podras actualizar las tasas automaticamente desde la web del banco')
+      e('div', { className: 'form-hint' }, 'Si configuras la dirección, podrás actualizar las tasas automáticamente desde la web del banco.')
     ),
 
     e('div', { className: 'mf-aviso' },
@@ -281,9 +271,9 @@ function TarjetaForm({ item, onSave, onCancel }) {
 
     e('div', { className: 'form-row' },
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Tasa Avances (%)'),
-        e('div', { style: { display: 'flex', gap: 6 } },
-          e('input', { type: 'number', step: tasaTipoAvances === 'ea' ? '0.01' : '0.0001', className: 'form-input', value: tasaDisplayAvances, onChange: ev => handleTasaAvancesChange(ev.target.value), style: { flex: 1 } }),
+        e('label', { className: 'form-label' }, 'Tasa de avances (%)'),
+        e('div', { className: 'mf-linea' },
+          e('input', { type: 'number', step: tasaTipoAvances === 'ea' ? '0.01' : '0.0001', className: 'form-input', value: tasaDisplayAvances, onChange: ev => handleTasaAvancesChange(ev.target.value) }),
           e('div', { className: 'tasa-toggle' },
             e('button', { type: 'button', className: 'tasa-toggle-btn' + (tasaTipoAvances === 'mv' ? ' active' : ''), onClick: () => switchTasaTipoAvances('mv') }, 'MV'),
             e('button', { type: 'button', className: 'tasa-toggle-btn' + (tasaTipoAvances === 'ea' ? ' active' : ''), onClick: () => switchTasaTipoAvances('ea') }, 'EA')
@@ -292,9 +282,9 @@ function TarjetaForm({ item, onSave, onCancel }) {
         tasaTipoAvances === 'ea' && e('div', { className: 'form-hint' }, 'MV: ' + (parseFloat(tasaMvAvances) || 0).toFixed(4) + '%')
       ),
       e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Tasa Diferidas (%)'),
-        e('div', { style: { display: 'flex', gap: 6 } },
-          e('input', { type: 'number', step: tasaTipoDiferidas === 'ea' ? '0.01' : '0.0001', className: 'form-input', value: tasaDisplayDiferidas, onChange: ev => handleTasaDiferidasChange(ev.target.value), style: { flex: 1 } }),
+        e('label', { className: 'form-label' }, 'Tasa de diferidas (%)'),
+        e('div', { className: 'mf-linea' },
+          e('input', { type: 'number', step: tasaTipoDiferidas === 'ea' ? '0.01' : '0.0001', className: 'form-input', value: tasaDisplayDiferidas, onChange: ev => handleTasaDiferidasChange(ev.target.value) }),
           e('div', { className: 'tasa-toggle' },
             e('button', { type: 'button', className: 'tasa-toggle-btn' + (tasaTipoDiferidas === 'mv' ? ' active' : ''), onClick: () => switchTasaTipoDiferidas('mv') }, 'MV'),
             e('button', { type: 'button', className: 'tasa-toggle-btn' + (tasaTipoDiferidas === 'ea' ? ' active' : ''), onClick: () => switchTasaTipoDiferidas('ea') }, 'EA')

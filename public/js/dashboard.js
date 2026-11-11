@@ -117,9 +117,9 @@ function GlobalDashboard({ tarjetas, onSelectCard, onNewCard, onMisCompras }) {
         items.length > 0 && e('span', { className: 'ds-panel-aside' }, items.length + (items.length === 1 ? ' extracto' : ' extractos'))
       ),
       !listo
-        ? e('p', { className: 'dash-vacio', style: { marginTop: 18 } }, 'Cargando pagos…')
+        ? e('p', { className: 'dash-vacio' }, 'Cargando pagos…')
         : items.length === 0
-          ? e('p', { className: 'dash-vacio', style: { marginTop: 18 } }, 'No tienes pagos próximos. El pago de cada tarjeta aparecerá aquí cuando cierre su corte, con la fecha límite.')
+          ? e('p', { className: 'dash-vacio' }, 'No tienes pagos próximos. El pago de cada tarjeta aparecerá aquí cuando cierre su corte, con la fecha límite.')
           : e(Fragment, null,
               e('div', { className: 'dash-pagos-total' },
                 e('span', { className: 'v ds-num' }, fmtCOP(total)),
@@ -286,9 +286,9 @@ function GlobalDashboard({ tarjetas, onSelectCard, onNewCard, onMisCompras }) {
     ),
     tarjetasActivas.length === 0
       ? e('div', { className: 'empty-state' },
-          e('div', { className: 'icon' }, e(Ico, { name: 'credit-card', size: 48, color: 'var(--text-3)' })),
+          e('div', { className: 'icon' }, e(Ico, { name: 'credit-card', size: 48 })),
           e('div', null, tarjetas.length === 0 ? 'No tienes tarjetas registradas' : 'No hay tarjetas activas — todas están archivadas'),
-          e('div', { style: { marginTop: 16 } },
+          e('div', { className: 'acc' },
             e('button', { type: 'button', className: 'btn-v7', onClick: onNewCard }, e(Ico, { name: 'plus', size: 16 }), e('span', { className: 'lbl' }, 'Crear tu primera tarjeta'))
           )
         )
