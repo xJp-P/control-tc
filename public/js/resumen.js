@@ -1564,9 +1564,9 @@ function CardResumen({ tarjeta, onDataChange }) {
           e('div', { style: { marginTop: 16 } },
             e('div', { style: { fontWeight: 600, marginBottom: 8 } }, 'Distribucion del abono:'),
             detalleTable(abonoCapitalResult.detalle),
-            e('div', { style: { marginTop: 12, padding: '8px 12px', background: 'var(--bg-tertiary)', borderRadius: 8, fontSize: 13 } },
+            e('div', { style: { marginTop: 12, padding: '8px 12px', background: 'var(--surface-3)', borderRadius: 8, fontSize: 13 } },
               abonoCapitalResult.detalle.filter(d => d.tipo === 'compra' && d.cubierto === 'total').length > 0 &&
-                e('div', { style: { color: 'var(--text-secondary)' } }, 'Las compras liquidadas fueron marcadas como pagadas.')
+                e('div', { style: { color: 'var(--text-2)' } }, 'Las compras liquidadas fueron marcadas como pagadas.')
             )
           ),
           e('div', { className: 'modal-actions', style: { marginTop: 16 } },
@@ -1577,7 +1577,7 @@ function CardResumen({ tarjeta, onDataChange }) {
         const montoNum = parseFloat(abonoCapitalMonto) || 0;
         const previewValido = abonoCapitalPreview && !abonoCapitalPreview.error && montoNum > 0;
         return e('form', { onSubmit: (ev) => { ev.preventDefault(); if (previewValido) submitAbonoCapital(); } },
-          e('div', { style: { marginBottom: 12, fontSize: 13, color: 'var(--text-secondary)' } },
+          e('div', { style: { marginBottom: 12, fontSize: 13, color: 'var(--text-2)' } },
             'El abono se distribuye en orden: 1° Compras nacionales (más antiguas primero) → 2° Compras internacionales → 3° Cuotas diferidas → 4° Avances.'
           ),
           e('div', { className: 'form-row' },
@@ -1641,14 +1641,14 @@ function CardResumen({ tarjeta, onDataChange }) {
       var endpoint = isAvance ? '/avances/' + bolsilloCompra.id + '/bolsillo' : bolsilloCompra._isDiferida ? '/diferidas/' + bolsilloCompra.id + '/bolsillo' : '/compras/' + bolsilloCompra.id + '/bolsillo';
       return e(Modal, { show: showBolsilloModal, onClose: () => setShowBolsilloModal(false), title: modalTitle },
         e('div', null,
-          e('div', { style: { marginBottom: 16, padding: '12px 16px', background: 'var(--bg-tertiary)', borderRadius: 8 } },
-            e('div', { style: { fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 } }, bolsilloCompra.descripcion),
+          e('div', { style: { marginBottom: 16, padding: '12px 16px', background: 'var(--surface-3)', borderRadius: 8 } },
+            e('div', { style: { fontSize: 13, color: 'var(--text-2)', marginBottom: 4 } }, bolsilloCompra.descripcion),
             isAvance && bolsilloCompra.cuota_num && e('div', { style: { fontSize: 12, color: 'var(--accent)', marginBottom: 4 } }, 'Cuota ' + bolsilloCompra.cuota_num + '/' + (bolsilloCompra.cuotas_total || '?')),
             isDif && bolsilloCompra.cuota_num && e('div', { style: { fontSize: 12, color: 'var(--accent)', marginBottom: 4 } }, 'Cuota ' + badgeCuotaLabel(bolsilloCompra.cuota_num, bolsilloCompra.cuotas_total, bolsilloCompra.reprog_total)),
-            isDif && bolsilloCompra.persona_id && e('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 } }, 'Parte de: ' + (bolsilloCompra.persona_nombre || 'Tercero')),
+            isDif && bolsilloCompra.persona_id && e('div', { style: { fontSize: 12, color: 'var(--text-3)', marginBottom: 4 } }, 'Parte de: ' + (bolsilloCompra.persona_nombre || 'Tercero')),
             e('div', { style: { fontSize: 18, fontWeight: 700, color: esUsdBol ? '#4FC3F7' : undefined } }, (isCuotaTarget ? 'Cuota: ' : 'Total: '), fmtBol(target)),
-            isDif && !esUsdBol && target !== bolsilloCompra.valor_cop && e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 2 } }, 'Valor total compra: ' + fmtCOP(bolsilloCompra.valor_cop)),
-            isDif && esUsdBol && e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 2 } }, 'Valor total compra: USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(bolsilloCompra.valor_usd)),
+            isDif && !esUsdBol && target !== bolsilloCompra.valor_cop && e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 2 } }, 'Valor total compra: ' + fmtCOP(bolsilloCompra.valor_cop)),
+            isDif && esUsdBol && e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 2 } }, 'Valor total compra: USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(bolsilloCompra.valor_usd)),
             mb > 0 && e('div', { style: { fontSize: 13, color: 'var(--success)', marginTop: 4 } }, 'Apartado actualmente: ', fmtBol(mb))
           ),
           bState === 'pendiente' && e('div', null,
@@ -1656,9 +1656,9 @@ function CardResumen({ tarjeta, onDataChange }) {
               api(endpoint, { method: 'PUT', body: mkBody(target) })
                 .then(() => { setShowBolsilloModal(false); refreshAll(); toast((isAvance ? 'Cuota' : 'Compra') + ' apartada en bolsillo'); });
             } }, 'Apartar todo (' + fmtBol(target) + ')'),
-            e('div', { style: { textAlign: 'center', fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 } }, 'o apartar un monto parcial:')
+            e('div', { style: { textAlign: 'center', fontSize: 13, color: 'var(--text-3)', marginBottom: 12 } }, 'o apartar un monto parcial:')
           ),
-          bState === 'bolsillo' && e('div', { style: { marginTop: 12, marginBottom: 12, fontSize: 13, color: 'var(--text-secondary)' } },
+          bState === 'bolsillo' && e('div', { style: { marginTop: 12, marginBottom: 12, fontSize: 13, color: 'var(--text-2)' } },
             'Ingresa el nuevo monto apartado (menor al total para parcial, 0 para quitar):'
           ),
           bState === 'bolsillo_parcial' && e('button', { type: 'button', className: 'btn btn-success', style: { width: '100%', marginBottom: 8, marginTop: 12 }, onClick: () => {
@@ -1700,7 +1700,7 @@ function CardResumen({ tarjeta, onDataChange }) {
       title: 'Fecha de pago — ' + ciclo
     },
       e('div', null,
-        e('div', { style: { marginBottom: 12, fontSize: 13, color: 'var(--text-secondary)' } },
+        e('div', { style: { marginBottom: 12, fontSize: 13, color: 'var(--text-2)' } },
           'Si la fecha que muestra el banco en el extracto difiere de la calculada (festivos, fines de semana), fíjala aquí. Solo afecta a este ciclo (', ciclo, '), no a los demás meses ni a otros cálculos.'
         ),
         e('div', { className: 'form-group' },

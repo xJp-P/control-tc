@@ -286,7 +286,7 @@ function GlobalDashboard({ tarjetas, onSelectCard, onNewCard, onMisCompras }) {
     ),
     tarjetasActivas.length === 0
       ? e('div', { className: 'empty-state' },
-          e('div', { className: 'icon' }, e(Ico, { name: 'credit-card', size: 48, color: 'var(--text-muted)' })),
+          e('div', { className: 'icon' }, e(Ico, { name: 'credit-card', size: 48, color: 'var(--text-3)' })),
           e('div', null, tarjetas.length === 0 ? 'No tienes tarjetas registradas' : 'No hay tarjetas activas — todas están archivadas'),
           e('div', { style: { marginTop: 16 } },
             e('button', { type: 'button', className: 'btn-v7', onClick: onNewCard }, e(Ico, { name: 'plus', size: 16 }), e('span', { className: 'lbl' }, 'Crear tu primera tarjeta'))

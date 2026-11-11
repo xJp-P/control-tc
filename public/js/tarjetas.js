@@ -173,7 +173,7 @@ function TarjetaForm({ item, onSave, onCancel }) {
               e('img', { src: imagen, style: { width: 180, height: 113, objectFit: 'cover', borderRadius: 10, border: '1px solid var(--border)' } }),
               e('button', { type: 'button', onClick: () => setImagen(''), style: { position: 'absolute', top: -6, right: -6, background: 'var(--danger)', color: '#fff', border: 'none', borderRadius: '50%', width: 22, height: 22, cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center' } }, '\u{2715}')
             )
-          : e('div', { onClick: () => imgInputRef.current && imgInputRef.current.click(), style: { width: 180, height: 113, borderRadius: 10, border: '2px dashed var(--border)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 12, gap: 4, transition: 'all 0.2s' } },
+          : e('div', { onClick: () => imgInputRef.current && imgInputRef.current.click(), style: { width: 180, height: 113, borderRadius: 10, border: '2px dashed var(--border)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-3)', fontSize: 12, gap: 4, transition: 'all 0.2s' } },
               e('span', { style: { fontSize: 28 } }, '+'),
               'Click para subir imagen'
             ),
@@ -229,18 +229,18 @@ function TarjetaForm({ item, onSave, onCancel }) {
       e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, '¿Esta tarjeta difiere los intereses de la primera cuota? *'),
         e('div', { style: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 } },
-          e('label', { style: { display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', cursor: 'pointer', background: difiereInteresesCuota1 === 1 ? 'var(--bg-tertiary)' : 'transparent' } },
+          e('label', { style: { display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', cursor: 'pointer', background: difiereInteresesCuota1 === 1 ? 'var(--surface-3)' : 'transparent' } },
             e('input', { type: 'radio', name: 'difiereInteresesCuota1', checked: difiereInteresesCuota1 === 1, onChange: () => setDifiereInteresesCuota1(1), style: { marginTop: 2 } }),
             e('div', null,
               e('div', { style: { fontWeight: 600 } }, 'Sí, difiere'),
-              e('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 2 } }, 'La cuota 1 acumula intereses; la cuota 2 cobra (interés_1 + interés_2). Cuotas 3+ normales.')
+              e('div', { style: { fontSize: 12, color: 'var(--text-3)', marginTop: 2 } }, 'La cuota 1 acumula intereses; la cuota 2 cobra (interés_1 + interés_2). Cuotas 3+ normales.')
             )
           ),
-          e('label', { style: { display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', cursor: 'pointer', background: difiereInteresesCuota1 === 0 ? 'var(--bg-tertiary)' : 'transparent' } },
+          e('label', { style: { display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', cursor: 'pointer', background: difiereInteresesCuota1 === 0 ? 'var(--surface-3)' : 'transparent' } },
             e('input', { type: 'radio', name: 'difiereInteresesCuota1', checked: difiereInteresesCuota1 === 0, onChange: () => setDifiereInteresesCuota1(0), style: { marginTop: 2 } }),
             e('div', null,
               e('div', { style: { fontWeight: 600 } }, 'No, cobra desde cuota 1'),
-              e('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 2 } }, 'Cada cuota cobra su propio interés desde la primera (comportamiento estándar).')
+              e('div', { style: { fontSize: 12, color: 'var(--text-3)', marginTop: 2 } }, 'Cada cuota cobra su propio interés desde la primera (comportamiento estándar).')
             )
           )
         ),

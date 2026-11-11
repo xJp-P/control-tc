@@ -428,7 +428,7 @@ function Pagos({ tarjeta, onDataChange }) {
             style: {
               flex: 1, padding: '12px 16px', background: activo ? 'rgba(255,255,255,0.04)' : 'transparent',
               border: 'none', borderBottom: activo ? '2px solid ' + color : '2px solid transparent',
-              color: activo ? color : (saldado ? 'var(--text-muted)' : 'var(--text-secondary)'),
+              color: activo ? color : (saldado ? 'var(--text-3)' : 'var(--text-2)'),
               fontSize: 13, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase',
               cursor: saldado ? 'not-allowed' : 'pointer', opacity: saldado ? 0.55 : 1,
               transition: 'all 0.15s', position: 'relative'
@@ -455,10 +455,10 @@ function Pagos({ tarjeta, onDataChange }) {
             yaPagado > 0 && e('div', { style: { marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' } },
               e('div', { className: 'summary-row' }, e('span', { className: 'summary-label', style: { color: 'var(--success)' } }, 'Ya Abonado'), e('span', { className: 'summary-value', style: { color: 'var(--success)' } }, fmtMon(yaPagado))),
               e('div', { className: 'summary-row' }, e('span', { className: 'summary-label', style: { color: 'var(--warning)' } }, 'Restante'), e('span', { className: 'summary-value', style: { color: 'var(--warning)', fontWeight: 700 } }, fmtMon(restante))),
-              e('div', { style: { marginTop: 8, background: 'var(--bg-secondary)', borderRadius: 6, height: 8, overflow: 'hidden' } },
+              e('div', { style: { marginTop: 8, background: 'var(--surface)', borderRadius: 6, height: 8, overflow: 'hidden' } },
                 e('div', { style: { width: porcentaje + '%', height: '100%', background: 'var(--success)', borderRadius: 6, transition: 'width 0.3s' } })
               ),
-              e('div', { style: { textAlign: 'right', fontSize: 11, color: 'var(--text-muted)', marginTop: 4 } }, porcentaje + '% completado')
+              e('div', { style: { textAlign: 'right', fontSize: 11, color: 'var(--text-3)', marginTop: 4 } }, porcentaje + '% completado')
             )
           ),
           e('div', { className: 'form-group' },
@@ -483,9 +483,9 @@ function Pagos({ tarjeta, onDataChange }) {
               // El aviso anuncia la banda REAL de este ciclo, no el tope absoluto: con la cifra del
               // extracto ya cargada no hay margen que ofrecer, y prometerlo llevaria al usuario a pagar
               // de menos creyendo que sella (v5.7.2).
-              !esUsd && pagoExtracto.tiene_oficial && e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.4 } },
+              !esUsd && pagoExtracto.tiene_oficial && e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 4, lineHeight: 1.4 } },
                 'Este valor viene del extracto del banco: escribelo tal cual. Aqui no hay margen, un faltante deja el mes sin saldar.'),
-              !esUsd && !pagoExtracto.tiene_oficial && bandaCop > 0 && e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.4 } },
+              !esUsd && !pagoExtracto.tiene_oficial && bandaCop > 0 && e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 4, lineHeight: 1.4 } },
                 'Puedes escribir el valor exacto que te pide el banco: las diferencias menores a ' + fmtCOP(bandaCop) + ' se aceptan como pago completo y la app ajusta sola el ciclo.')
             ),
             e('div', { className: 'form-group' },

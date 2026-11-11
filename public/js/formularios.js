@@ -756,7 +756,7 @@ function AvanceForm({ item, tarjeta, onSave, onCancel }) {
       ),
       e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, 'Plazo'),
-        e('div', { className: 'form-input', style: { display: 'flex', alignItems: 'center', background: 'var(--bg-card)', opacity: 0.8 } }, '24 meses (fijo)')
+        e('div', { className: 'form-input', style: { display: 'flex', alignItems: 'center', background: 'var(--surface)', opacity: 0.8 } }, '24 meses (fijo)')
       )
     ),
     e('div', { className: 'form-row' },
@@ -771,7 +771,7 @@ function AvanceForm({ item, tarjeta, onSave, onCancel }) {
         e('input', { type: 'text', className: 'form-input', value: notas, onChange: ev => setNotas(ev.target.value) })
       )
     ),
-    isEdit && e('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 4 } }, 'En una transaccion en curso solo se puede cambiar el nombre y la nota; lo demas es fijo.'),
+    isEdit && e('div', { style: { fontSize: 12, color: 'var(--text-3)', marginTop: 4 } }, 'En una transaccion en curso solo se puede cambiar el nombre y la nota; lo demas es fijo.'),
     e('div', { className: 'modal-actions' },
       e('button', { type: 'button', className: 'btn', onClick: onCancel }, 'Cancelar'),
       e('button', { type: 'submit', className: 'btn btn-primary' }, 'Guardar')
@@ -880,7 +880,7 @@ function DiferidaForm({ item, tarjeta, onSave, onCancel }) {
       )
     ),
     e('div', { className: 'form-group' }, e('label', { className: 'form-label' }, 'Notas'), e('input', { type: 'text', className: 'form-input', value: notas, onChange: ev => setNotas(ev.target.value) })),
-    isEdit && e('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 4 } }, 'En una transaccion en curso solo se puede cambiar el nombre y la nota; lo demas es fijo.'),
+    isEdit && e('div', { style: { fontSize: 12, color: 'var(--text-3)', marginTop: 4 } }, 'En una transaccion en curso solo se puede cambiar el nombre y la nota; lo demas es fijo.'),
     e('div', { className: 'modal-actions' },
       e('button', { type: 'button', className: 'btn', onClick: onCancel }, 'Cancelar'),
       e('button', { type: 'submit', className: 'btn btn-primary' }, 'Guardar')
@@ -909,14 +909,14 @@ function ReprogramarPlanForm({ item, onSave, onCancel }) {
 
   if (confirmando && valido) {
     return e('div', null,
-      e('div', { style: { fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: 16 } },
-        e('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 8 } },
+      e('div', { style: { fontSize: 13.5, color: 'var(--text-2)', lineHeight: 1.6, marginBottom: 16 } },
+        e('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, color: 'var(--text)', marginBottom: 8 } },
           e(Ico, { name: 'alert', size: 18, color: 'var(--warning)' }), 'Confirmar cambio de plan'),
         e('div', null, item.etiqueta, ':'),
         e('ul', { style: { margin: '10px 0', paddingLeft: 18 } },
           e('li', null, 'El plan pasa de ', e('strong', null, String(item.num_cuotas)), ' a ', e('strong', null, String(M)), ' cuotas.'),
           e('li', null, 'La proyeccion se regenera ENTERA desde el inicio, con la misma tasa.'),
-          e('li', { style: { color: 'var(--text-muted)' } }, 'Solo es seguro si el banco aun no te ha facturado ninguna cuota de este plan.')
+          e('li', { style: { color: 'var(--text-3)' } }, 'Solo es seguro si el banco aun no te ha facturado ninguna cuota de este plan.')
         )
       ),
       e('div', { className: 'modal-actions' },
@@ -927,7 +927,7 @@ function ReprogramarPlanForm({ item, onSave, onCancel }) {
   }
 
   return e('form', { onSubmit: (ev) => { ev.preventDefault(); if (valido) setConfirmando(true); } },
-    e('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 12, lineHeight: 1.5 } },
+    e('div', { style: { fontSize: 13, color: 'var(--text-3)', marginBottom: 12, lineHeight: 1.5 } },
       'Plan actual: ' + (item.num_cuotas || '?') + ' cuotas por ' + fmtCOP(monto) + '.'),
     e('div', { className: 'form-group' },
       e('label', { className: 'form-label' }, 'Nuevo numero de cuotas'),
@@ -1002,8 +1002,8 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
 
   if (confirmando && valido) {
     return e('div', null,
-      e('div', { style: { fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: 16 } },
-        e('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 8 } },
+      e('div', { style: { fontSize: 13.5, color: 'var(--text-2)', lineHeight: 1.6, marginBottom: 16 } },
+        e('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, color: 'var(--text)', marginBottom: 8 } },
           e(Ico, { name: 'alert', size: 18, color: 'var(--warning)' }), 'Confirmar reprogramacion'),
         e('div', null, item.etiqueta, ':'),
         e('ul', { style: { margin: '10px 0', paddingLeft: 18 } },
@@ -1013,7 +1013,7 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
           nOrig > 0
             ? e('li', null, 'Plan original del banco: ', e('strong', null, String(nOrig)), ' cuota(s) de ', e('strong', null, fmtCOP(cuotaBase)), '. El saldo se reparte como lo hace el banco: conserva esa cuota base y comprime lo que sobra en la primera cuota a facturar.')
             : e('li', null, 'Sin plan original declarado: el saldo se reparte en partes ', e('strong', null, 'iguales'), '.'),
-          e('li', { style: { color: 'var(--text-muted)' } }, 'Crea un plan nuevo y elimina el actual. No es facilmente reversible.')
+          e('li', { style: { color: 'var(--text-3)' } }, 'Crea un plan nuevo y elimina el actual. No es facilmente reversible.')
         )
       ),
       e('div', { className: 'modal-actions' },
@@ -1024,13 +1024,13 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
   }
 
   return e('form', { onSubmit: (ev) => { ev.preventDefault(); if (valido) setConfirmando(true); } },
-    e('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 12, lineHeight: 1.5 } },
+    e('div', { style: { fontSize: 13, color: 'var(--text-3)', marginBottom: 12, lineHeight: 1.5 } },
       'Plan actual: ' + (item.num_cuotas || '?') + ' cuotas. Ya facturadas antes de ' + cicloEfectivo + ' (se sellaran): ' + k + '. Saldo a reprogramar: ' + fmtCOP(saldoRestante) + '.'),
     e('div', { className: 'form-row' },
       e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, 'Nuevo total de cuotas'),
         e('input', { type: 'number', className: 'form-input', min: k + 1, max: 120, value: numCuotas, onChange: ev => setNumCuotas(ev.target.value), required: true }),
-        e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 3 } }, 'Incluye las ' + k + ' ya facturada(s). Ej: banco 12->2 con 1 facturada => escribe 2.')
+        e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 3 } }, 'Incluye las ' + k + ' ya facturada(s). Ej: banco 12->2 con 1 facturada => escribe 2.')
       ),
       e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, 'Tasa Mensual (MV %)'),
@@ -1046,7 +1046,7 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
       e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, 'Cuotas del plan ORIGINAL del banco'),
         e('input', { type: 'number', className: 'form-input', min: 1, max: 120, value: numOriginal, onChange: ev => setNumOriginal(ev.target.value), placeholder: 'vacio = partes iguales' }),
-        e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 3 } }, nOrig > 0
+        e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 3 } }, nOrig > 0
           ? ('Cuota base ' + fmtCOP(cuotaBase) + '. El banco conserva esa cuota y comprime lo que sobra en la siguiente.')
           : 'Vacio: el saldo se reparte en partes iguales.')
       ),
@@ -1055,12 +1055,12 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
         e('select', { className: 'form-input', value: cicloEfectivo, onChange: ev => setCicloEfectivo(ev.target.value) },
           e('option', { value: vigente }, vigente + ' (ciclo vigente)'),
           e('option', { value: anterior }, anterior + ' (el extracto que estoy conciliando)')),
-        e('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 3 } }, 'El extracto llega despues del corte: si lo estas conciliando, la reprogramacion ya fue efectiva en ese mes.')
+        e('div', { style: { fontSize: 11, color: 'var(--text-3)', marginTop: 3 } }, 'El extracto llega despues del corte: si lo estas conciliando, la reprogramacion ya fue efectiva en ese mes.')
       )
     ),
     (() => {
       if (err) return e('div', { style: { marginTop: 4, padding: '10px 12px', background: 'var(--danger-bg)', color: 'var(--danger)', borderRadius: 8, fontSize: 13, lineHeight: 1.4 } }, err);
-      return e('div', { style: { marginTop: 4, padding: '12px', background: 'var(--bg-tertiary)', borderRadius: 8, fontSize: 13, lineHeight: 1.7 } },
+      return e('div', { style: { marginTop: 4, padding: '12px', background: 'var(--surface-3)', borderRadius: 8, fontSize: 13, lineHeight: 1.7 } },
         e('div', { style: { fontWeight: 600, marginBottom: 6 } }, 'Vista previa'),
         e('div', null, 'Cuotas selladas (facturadas): ', e('strong', null, String(k))),
         e('div', null, 'Saldo a reprogramar: ', e('strong', null, fmtCOP(saldoRestante))),
@@ -1068,11 +1068,11 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
           ? e('div', null, 'Nuevas cuotas del saldo: ', e('strong', null, String(remanente)), ', repartidas como el banco (cuota base ', e('strong', null, fmtCOP(cuotaBase)), ', el resto comprimido en la primera)')
           : e('div', null, 'Nuevas cuotas del saldo: ', e('strong', null, String(remanente)), ' de ~', e('strong', null, fmtCOP(cuotaCapitalAprox)), ' de capital c/u'),
         cobrarInt
-          ? e('div', { style: { color: 'var(--text-muted)' } }, 'Interes 1a cuota (~1 mes, aprox): ~' + fmtCOP(interesPrimerMes) + '. El detalle exacto se calcula al aplicar.')
-          : e('div', { style: { color: 'var(--text-muted)' } }, 'Sin intereses (0%).')
+          ? e('div', { style: { color: 'var(--text-3)' } }, 'Interes 1a cuota (~1 mes, aprox): ~' + fmtCOP(interesPrimerMes) + '. El detalle exacto se calcula al aplicar.')
+          : e('div', { style: { color: 'var(--text-3)' } }, 'Sin intereses (0%).')
       );
     })(),
-    e('div', { style: { fontSize: 11.5, color: 'var(--text-muted)', marginTop: 10, lineHeight: 1.5 } },
+    e('div', { style: { fontSize: 11.5, color: 'var(--text-3)', marginTop: 10, lineHeight: 1.5 } },
       'El interes que reliquida el banco puede variar; ajusta la tasa con tu extracto reprogramado real cuando llegue.'),
     e('div', { className: 'modal-actions' },
       e('button', { type: 'button', className: 'btn', onClick: onCancel }, 'Cancelar'),
