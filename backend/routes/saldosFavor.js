@@ -32,14 +32,16 @@ module.exports = function(db, { logAction }) {
     // El estado con el BANCO se congela si el ciclo ya se pagó O si la compra fue REVERSADA (el banco la
     // devolvió: no se debe nada, y `reversar` la dejó en 'pagado' a propósito). Sin lo segundo, deshacer
     // un cruce sobre una reversada de un ciclo ABIERTO la dejaría 'pendiente' y syncData no la sanaría.
-    const congelado = cicloYaPagado(db, destino) || !!destino.reversada;
+    // v7.1.0: solo un reverso TOTAL deja la compra sin deuda; uno parcial deja al tercero debiendo el resto.
+    const reversoTotal = !!destino.reversada && Math.round(destino.monto_reversado || 0) >= Math.round(destino.valor_cop || 0);
+    const congelado = cicloYaPagado(db, destino) || reversoTotal;
     const estadoFinal = congelado ? destino.estado : estadoDerivado;
     const saldado = (estadoDerivado === 'bolsillo' || estadoDerivado === 'pagado');
     // `conservarTerceroPagado` (solo al APLICAR): un cruce PARCIAL no borra un "Recibido" que el usuario
     // hubiera marcado a mano (v4.8.2). Al DESHACER no se conserva: retirarle el reembolso debe devolverlo
     // a deudor. EXCEPCIÓN: una compra REVERSADA no le debe nada al tercero (el banco la devolvió) → su
     // `tercero_pagado=1` se conserva siempre, o resucitaría en "Me Deben" una deuda que no existe.
-    const terceroPagado = destino.reversada
+    const terceroPagado = reversoTotal
       ? (destino.tercero_pagado || 0)
       : saldado ? 1 : (opts.conservarTerceroPagado ? (destino.tercero_pagado || 0) : 0);
     db.prepare('UPDATE compras SET monto_bolsillo=?, estado=?, tercero_pagado=? WHERE id=?')
@@ -199,7 +201,7 @@ module.exports = function(db, { logAction }) {
     } else {
       // 1 cuota: el cruce se topea al CAPITAL a proposito (v5.6.0); el recargo intl se completa con
       // efectivo desde el boton Bolsillo (v4.8.1). No se cambia aqui.
-      deudaTercero = r2(destino.valor_cop - (destino.monto_bolsillo || 0));
+      deudaTercero = r2(destino.valor_cop - (destino.monto_reversado || 0) - (destino.monto_bolsillo || 0));
       if (deudaTercero <= 0) return res.status(400).json({ error: 'Esa compra ya no tiene deuda del tercero.' });
       if (m > deudaTercero + 0.01) return res.status(400).json({ error: 'La deuda del tercero en esa compra es ' + fmt(deudaTercero) + '.' });
     }

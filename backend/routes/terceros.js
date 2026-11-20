@@ -28,6 +28,8 @@ module.exports = function(db, { logAction, tjNombre }) {
                -- capital pelado (fuga silenciosa: no falla, solo pierde plata).
                COALESCE(c.interes_sellado, 0) as interes_sellado,
                COALESCE(c.monto_bolsillo, 0) as monto_bolsillo,
+               -- monto_reversado (v7.1.0): lo que el banco devolvio de la compra; el tercero ya no lo debe.
+               COALESCE(c.monto_reversado, 0) as monto_reversado,
                COALESCE(c.monto_bolsillo_usd, 0) as monto_bolsillo_usd,
                COALESCE(c.es_internacional, 0) as es_internacional,
                c.diferida_id, c.tarjeta_id,
@@ -40,7 +42,7 @@ module.exports = function(db, { logAction, tjNombre }) {
                    -- CAPITAL se ocultaría de Terceros aunque el tercero aún deba su interés.
                    (c.estado != 'diferida'
                     AND c.valor_cop > 0
-                    AND (c.tercero_pagado = 1 OR COALESCE(c.monto_bolsillo, 0) >= c.valor_cop + COALESCE(c.interes_sellado, 0))
+                    AND (c.tercero_pagado = 1 OR COALESCE(c.monto_bolsillo, 0) + COALESCE(c.monto_reversado, 0) >= c.valor_cop + COALESCE(c.interes_sellado, 0))
                     AND EXISTS (SELECT 1 FROM extractos ext
                                  WHERE ext.tarjeta_id = c.tarjeta_id AND ext.ciclo = c.ciclo
                                    AND ext.estado = 'pagado'))

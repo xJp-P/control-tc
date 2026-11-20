@@ -122,6 +122,15 @@ function aplicarMigraciones(db) {
     db.exec("UPDATE compras SET reversada=1 WHERE COALESCE(reversada,0)=0 AND id IN " +
             "(SELECT origen_compra_id FROM saldos_favor_tercero WHERE origen_tipo='reverso' AND origen_compra_id IS NOT NULL)");
   } catch (e) {}
+  // monto_reversado (v7.1.0): CUANTO devolvio el banco de esta compra. Hasta v7.0 un reverso era siempre
+  // TOTAL; desde v7.1.0 puede ser PARCIAL (caso real de nov-2026: el banco devolvio casi toda una compra). Lo que el banco
+  // devolvio ya no hay que apartarlo ni cobrarselo al tercero: los objetivos de bolsillo y la deuda del
+  // tercero lo restan. Backfill: todo reverso anterior fue total -> monto_reversado = valor_cop.
+  try { db.prepare('SELECT monto_reversado FROM compras LIMIT 1').get(); }
+  catch (e) { db.exec('ALTER TABLE compras ADD COLUMN monto_reversado REAL DEFAULT 0'); }
+  try {
+    db.exec("UPDATE compras SET monto_reversado = valor_cop WHERE COALESCE(reversada,0)=1 AND COALESCE(monto_reversado,0)=0 AND COALESCE(valor_cop,0) > 0");
+  } catch (e) {}
 
   // updated_at: timestamp de la ÚLTIMA edición MANUAL de la compra (POST al crear, PUT del formulario
   // al editar). Es SOLO para el ordenamiento de DISPLAY de la tabla de Compras (desempate ante misma

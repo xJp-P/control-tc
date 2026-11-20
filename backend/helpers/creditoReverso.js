@@ -20,9 +20,12 @@
 // renglón borrado. Si se hicieran las dos cosas —anular la compra Y acreditar el ciclo anterior— se
 // descontaría el dinero DOS veces.
 //
-// ALCANCE: compras PERSONALES. En una compra de tercero el reverso ya tiene su propio circuito
-// (saldos_favor_tercero, v4.8.0): el banco devuelve dinero que el tercero ya te había reembolsado,
-// así que el crédito es A FAVOR DE ÉL, no tuyo. Ese flujo no se toca.
+// ALCANCE (v7.1.0): TODA compra reversada, personal o de tercero, y el reverso puede ser PARCIAL. El lado
+// del BANCO es el mismo para las dos: el cargo pesa en su ciclo y el credito rebaja el mes que el banco
+// rebajo. Lo que cambia con un tercero es el otro libro, el de lo que esa persona te debe: su deuda baja
+// en lo que devolvio el banco y, si ya te habia reembolsado de mas, el excedente queda como saldo a
+// favor suyo (saldos_favor_tercero). Hasta v7.0 el reverso de un tercero anulaba la compra en SU ciclo
+// (el mismo error de mes que v5.9.9 corrigio para las personales).
 
 // Ciclo anterior a uno dado ('2026-08' -> '2026-07'). Aritmética directa año/mes: usar Date con
 // meses desbordados es la fuente del bug de fin de mes que este proyecto ya corrigió en v3.3.3.
@@ -44,14 +47,20 @@ function creditosDeCiclo(db, tarjetaId, ciclo) {
   } catch (e) { return 0; }
 }
 
-// Suma de TODOS los créditos vivos de una tarjeta (o de todas si no se pasa ninguna). Se resta de la
-// deuda total: el banco ya devolvió ese dinero, así que revivir el cargo sin restar el crédito
-// dejaría la deuda —y por tanto el cupo— inflada exactamente en el monto del reverso.
+// Suma de los créditos que TODAVÍA rebajan deuda en una tarjeta (o en todas si no se pasa ninguna). Se
+// resta de la deuda total: el banco ya devolvió ese dinero, así que revivir el cargo sin restar el
+// crédito dejaría la deuda —y por tanto el cupo— inflada exactamente en el monto del reverso.
+// PERO SOLO MIENTRAS SU MES DESTINO NO SE HAYA SALDADO (v7.1.0). Al saldar ese mes, el crédito ya se
+// usó: rebajó el mínimo que se pagó, y el sellado marcó como pagadas las compras que él cubría. Seguir
+// restándolo después lo contaba DOS veces (la deuda de la Visa estuvo por debajo de la real desde agosto,
+// justo en la suma de los reversos de ese mes). Un crédito 'activo' (sin destino) cuenta siempre.
 function creditosDeTarjeta(db, tarjetaId) {
   if (!db) return 0;
   try {
-    const sql = "SELECT COALESCE(SUM(monto),0) t FROM creditos_reverso WHERE estado IN ('activo','aplicado')" +
-      (tarjetaId ? ' AND tarjeta_id=?' : '');
+    const sql = "SELECT COALESCE(SUM(cr.monto),0) t FROM creditos_reverso cr " +
+      "LEFT JOIN extractos e ON e.tarjeta_id = cr.tarjeta_id AND e.ciclo = cr.ciclo_destino " +
+      "WHERE (cr.estado = 'activo' OR (cr.estado = 'aplicado' AND COALESCE(e.estado, '') != 'pagado'))" +
+      (tarjetaId ? ' AND cr.tarjeta_id=?' : '');
     const r = tarjetaId ? db.prepare(sql).get(tarjetaId) : db.prepare(sql).get();
     return Math.round((r && r.t) || 0);
   } catch (e) { return 0; }

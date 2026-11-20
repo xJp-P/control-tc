@@ -23,7 +23,11 @@ const { aplicaIntInternacional } = require('./banco');
 // el MISMO objetivo (evita el drift del interés intl que documenta CLAUDE.md). Nacional → valor_cop.
 // NO resta monto_abonado: eso lo hace cada llamador según su contexto (saldo restante).
 function objetivoBolsilloCop(db, c) {
-  let tgt = c.valor_cop || 0;
+  // Reverso (v7.1.0): lo que el banco devolvió ya no hay que apartarlo ni cobrárselo al tercero. Un
+  // reverso TOTAL deja la compra sin nada que cubrir (tampoco su interés).
+  const reversado = Math.round(c.monto_reversado || 0);
+  if (reversado > 0 && reversado >= Math.round(c.valor_cop || 0)) return 0;
+  let tgt = (c.valor_cop || 0) - reversado;
   // Cuota SELLADA por reprogramación de saldo: su costo REAL es capital (valor_cop) + el interés que el
   // banco facturó por esa cuota (interes_sellado). Sin sumarlo, el tope del bolsillo se queda en el
   // capital y un tercero NO puede registrar su reembolso completo (el modal lo capa) → su deuda por esa

@@ -260,8 +260,8 @@ function syncData(db) {
       if (esCicloPagado(pago.tarjeta_id, c.ciclo)) return;
       let estadoOriginal = 'pendiente';
       if (c.monto_bolsillo && c.monto_bolsillo > 0) {
-        const compraFull = db.prepare('SELECT valor_cop FROM compras WHERE id=?').get(c.id);
-        estadoOriginal = c.monto_bolsillo >= compraFull.valor_cop ? 'bolsillo' : 'bolsillo_parcial';
+        const compraFull = db.prepare('SELECT valor_cop, COALESCE(monto_reversado,0) AS rev FROM compras WHERE id=?').get(c.id);
+        estadoOriginal = c.monto_bolsillo >= compraFull.valor_cop - compraFull.rev ? 'bolsillo' : 'bolsillo_parcial';
       }
       db.prepare("UPDATE compras SET estado=?, monto_abonado=0 WHERE id=? AND estado != 'diferida'").run(estadoOriginal, c.id);
     });

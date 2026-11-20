@@ -110,8 +110,9 @@ module.exports = function(router, ctx) {
     if (current && current.estado !== 'diferida' && finalEstado !== 'diferida') {
       // interes_sellado se propaga desde la fila actual (el PUT no lo edita): sin él, el objeto armado a
       // mano deja el tope en el capital pelado y el re-cap DESTRUIRÍA la parte del reembolso de un
-      // tercero que corresponde al interés de una cuota sellada.
-      const topeEdit = targetBolsillo({ valor_cop, valor_usd, es_internacional: finalIntl, ciclo, fecha, tarjeta_id, tasa_intl: finalTasaIntl, persona_id: current.persona_id, interes_sellado: current.interes_sellado }, 'COP', null);
+      // tercero que corresponde al interés de una cuota sellada. monto_reversado (v7.1.0): lo que el banco
+      // devolvió tampoco se aparta, igual que en el botón Bolsillo.
+      const topeEdit = targetBolsillo({ valor_cop, valor_usd, es_internacional: finalIntl, ciclo, fecha, tarjeta_id, tasa_intl: finalTasaIntl, persona_id: current.persona_id, interes_sellado: current.interes_sellado, monto_reversado: current.monto_reversado }, 'COP', null);
       if (topeEdit != null) {
         if (finalBolsillo > topeEdit) finalBolsillo = topeEdit;
         finalEstado = (topeEdit > 0 && finalBolsillo >= topeEdit) ? 'bolsillo' : (finalBolsillo > 0 ? 'bolsillo_parcial' : 'pendiente');

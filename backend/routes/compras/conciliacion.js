@@ -7,6 +7,7 @@
 const { hoyLocal } = require('../../helpers/dates');
 const { getCortesCustomMap, cicloConCorte } = require('../../helpers/cortes');
 const { elegirCicloDestino } = require('../../helpers/creditoReverso');
+const { objetivoBolsilloCop } = require('../../helpers/bolsillo');
 
 module.exports = function(router, ctx) {
   const { db, logAction, tjNombre, calcCiclo, avisoCifraOficial, esCicloPagado, esCicloCerrado, targetBolsillo } = ctx;
@@ -135,16 +136,16 @@ module.exports = function(router, ctx) {
     res.json({ ok: true, fecha_corte: fc, movidas });
   });
 
-  // ── Reverso manual de una compra (Fase 3, reversos/refunds) ───────────────
-  // POST /:id/reversar  → el banco devolvió (reversó) la compra.
-  //   • Neutraliza la compra como deuda SIN borrar su valor histórico: estado='pagado',
-  //     monto_abonado=valor_cop. Tercero → tercero_pagado=1 (sale de "Me deben"). Personal →
-  //     libera el bolsillo apartado (ya no hay que pagarla).
-  //   • Tercero que YA reembolsó (monto_bolsillo>0): crea un Saldo a Favor a su nombre por ese
-  //     monto (el banco te devolvió dinero que el tercero ya te había pagado — caso LATAM).
-  //   • Marca compras.reversada=1 (idempotencia + badge). NO aplica los candados de ciclo cerrado/
-  //     pagado: un reverso es un evento real del banco sobre cualquier compra, nueva o antigua.
-  // Alcance v1: solo compras de 1 cuota en COP (diferidas, divididas y USD puras quedan fuera).
+  // ── Reverso de una compra: el banco DEVOLVIO todo o parte de ella (v7.1.0) ───────────────
+  // POST /:id/reversar   body opcional { monto }  (sin monto = reverso TOTAL, como siempre)
+  //   • Lado del BANCO, igual para personal y tercero: el cargo SIGUE en su ciclo (el banco lo factura)
+  //     y el dinero devuelto es un credito (creditos_reverso) que rebaja el mes que el banco rebajo: el
+  //     ciclo anterior si sigue abierto, si no el de la propia compra (elegirCicloDestino).
+  //   • Lado de la COMPRA: reversada=1 (badge + idempotencia) y monto_reversado = lo devuelto. Lo que
+  //     el banco devolvio ya no hay que apartarlo: el bolsillo PERSONAL se recorta a lo que queda.
+  //   • Lado del TERCERO: su deuda baja en lo devuelto. Si ya te habia reembolsado mas de lo que ahora
+  //     debe, el excedente queda como SALDO A FAVOR suyo; si no, sigue debiendo la diferencia.
+  // Alcance: compras de 1 cuota en COP (diferidas, divididas y USD puras quedan fuera, como en v1).
   router.post('/:id/reversar', (req, res) => {
     const c = db.prepare('SELECT * FROM compras WHERE id=?').get(req.params.id);
     if (!c) return res.status(404).json({ error: 'Compra no encontrada' });
@@ -159,48 +160,61 @@ module.exports = function(router, ctx) {
     if (c.estado === 'diferida' || c.diferida_id) return res.status(400).json({ error: 'El reverso de compras diferidas aún no está soportado (solo compras de 1 cuota).' });
     if ((c.valor_usd || 0) > 0 && !(c.valor_cop > 0)) return res.status(400).json({ error: 'El reverso de compras en dólares aún no está soportado (solo COP).' });
 
+    const valor = Math.round(c.valor_cop || 0);
+    const pedido = (req.body && req.body.monto != null && req.body.monto !== '') ? Math.round(Number(req.body.monto)) : valor;
+    if (!(pedido > 0)) return res.status(400).json({ error: 'El monto devuelto tiene que ser mayor que cero.' });
+    if (pedido > valor) return res.status(400).json({ error: 'El banco no puede devolver más que el valor de la compra (' + valor + ').' });
+    const monto = pedido;
+    const total = monto >= valor;
     const esTercero = c.persona_id != null;
-    const reembolso = esTercero ? Math.round(c.monto_bolsillo || 0) : 0; // lo que el tercero ya te reembolsó
-    let creditoId = null, creditoReversoId = null, cicloDestino = null;
+    const cicloDestino = elegirCicloDestino(db, c.tarjeta_id, c.ciclo);
+    // Lo que la compra costaba al tercero (o lo que habia que apartar) y lo que cuesta ahora.
+    const objetivoAntes = objetivoBolsilloCop(db, c);
+    const objetivoAhora = total ? 0 : Math.max(0, objetivoAntes - monto);
+    const reembolso = esTercero ? Math.round(c.monto_bolsillo || 0) : 0;
+    const excedente = esTercero ? Math.max(0, reembolso - objetivoAhora) : 0;
+    // En un reverso PARCIAL el estado de bolsillo se recalcula contra lo que queda por cubrir (el cargo
+    // sigue sin pagar al banco: pendiente/bolsillo/bolsillo_parcial). En uno TOTAL no se toca, como antes.
+    const estadoDe = (cubierto) => (total || ['pendiente', 'bolsillo', 'bolsillo_parcial'].indexOf(c.estado) === -1) ? c.estado
+      : cubierto <= 0 ? 'pendiente' : (cubierto >= objetivoAhora ? 'bolsillo' : 'bolsillo_parcial');
+    let creditoId = null, creditoReversoId = null;
     db.transaction(() => {
       if (esTercero) {
-        // Conserva monto_bolsillo (registro del reembolso); tercero_pagado=1 lo saca de "Me deben".
-        db.prepare("UPDATE compras SET reversada=1, estado='pagado', monto_abonado=valor_cop, tercero_pagado=1 WHERE id=?").run(c.id);
+        // El reembolso del tercero se conserva tal cual (es SU dinero, registrado). tercero_pagado=1 si
+        // con lo devuelto por el banco ya no debe nada; si no, sigue en "Me deben" por la diferencia.
+        const saldado = reembolso >= objetivoAhora;
+        db.prepare('UPDATE compras SET reversada=1, monto_reversado=?, tercero_pagado=?, estado=? WHERE id=?')
+          .run(monto, saldado ? 1 : (c.tercero_pagado || 0), estadoDe(reembolso), c.id);
       } else {
-        // PERSONAL (v5.9.9): el cargo SIGUE VIVO en su ciclo — el banco lo factura igual — y el
-        // dinero devuelto sale como crédito hacia un ciclo anterior. Antes se ponía
-        // monto_abonado=valor_cop, que lo anulaba en SU ciclo: el total cuadraba pero el mes no.
-        // `reversada=1` se conserva y es lo que pinta el badge, así que la compra nunca vuelve a
-        // parecer una compra normal. Se libera el bolsillo: ya no hay que apartar para pagarla.
-        db.prepare("UPDATE compras SET reversada=1, monto_bolsillo=0, monto_bolsillo_usd=0 WHERE id=?").run(c.id);
-        const monto = Math.round(c.valor_cop);
-        // Imputación AUTOMÁTICA al ciclo abierto más reciente anterior al de la compra (waterfall
-        // oldest-first del banco). Sin destino disponible el crédito queda 'activo' esperando.
-        cicloDestino = elegirCicloDestino(db, c.tarjeta_id, c.ciclo);
-        const info = db.prepare(`INSERT INTO creditos_reverso
-            (tarjeta_id, origen_compra_id, monto, fecha, ciclo_origen, ciclo_destino, estado, descripcion, notas)
-            VALUES (?,?,?,?,?,?,?,?,?)`)
-          .run(c.tarjeta_id, c.id, monto, hoyLocal(), c.ciclo, cicloDestino,
-               cicloDestino ? 'aplicado' : 'activo',
-               'Reverso de ' + c.descripcion,
-               cicloDestino
-                 ? 'El banco devolvio esta compra y aplico el dinero al ciclo ' + cicloDestino + '.'
-                 : 'El banco devolvio esta compra. Sin ciclo anterior abierto al que aplicarlo.');
-        creditoReversoId = info.lastInsertRowid;
+        // PERSONAL: lo devuelto ya no hay que apartarlo; el bolsillo se recorta a lo que queda por pagar.
+        const bolsillo = Math.min(Math.round(c.monto_bolsillo || 0), objetivoAhora);
+        db.prepare('UPDATE compras SET reversada=1, monto_reversado=?, monto_bolsillo=?, monto_bolsillo_usd=0, estado=? WHERE id=?')
+          .run(monto, bolsillo, estadoDe(bolsillo), c.id);
       }
-      if (reembolso > 0) {
-        const info = db.prepare(`INSERT INTO saldos_favor_tercero
+      const info = db.prepare(`INSERT INTO creditos_reverso
+          (tarjeta_id, origen_compra_id, monto, fecha, ciclo_origen, ciclo_destino, estado, descripcion, notas)
+          VALUES (?,?,?,?,?,?,?,?,?)`)
+        .run(c.tarjeta_id, c.id, monto, hoyLocal(), c.ciclo, cicloDestino,
+             cicloDestino ? 'aplicado' : 'activo',
+             (total ? 'Reverso de ' : 'Reverso parcial de ') + c.descripcion,
+             (total ? 'El banco devolvio esta compra' : 'El banco devolvio ' + monto + ' de ' + valor) +
+             (cicloDestino ? ' y aplico el dinero al ciclo ' + cicloDestino + '.' : '. Sin ciclo al que aplicarlo.'));
+      creditoReversoId = info.lastInsertRowid;
+      if (excedente > 0) {
+        const sf = db.prepare(`INSERT INTO saldos_favor_tercero
             (persona_id, monto, origen_tipo, origen_compra_id, tarjeta_id, descripcion, fecha, notas)
             VALUES (?,?, 'reverso', ?,?,?,?,?)`)
-          .run(c.persona_id, reembolso, c.id, c.tarjeta_id, 'Reverso de ' + c.descripcion, hoyLocal(),
-               'Reverso manual: el banco devolvió esta compra que el tercero ya había reembolsado.');
-        creditoId = info.lastInsertRowid;
+          .run(c.persona_id, excedente, c.id, c.tarjeta_id, (total ? 'Reverso de ' : 'Reverso parcial de ') + c.descripcion, hoyLocal(),
+               'El banco devolvió ' + monto + ' de esta compra y el tercero ya había reembolsado ' + reembolso + '.');
+        creditoId = sf.lastInsertRowid;
       }
     })();
-    logAction('editar', tjNombre(c.tarjeta_id) + 'Compra reversada: ' + c.descripcion +
-      (creditoId ? ' → saldo a favor de ' + reembolso : '') +
-      (cicloDestino ? ' → credito de ' + Math.round(c.valor_cop) + ' aplicado al ciclo ' + cicloDestino : ''));
-    res.json({ ok: true, credito_creado: creditoId != null, credito_id: creditoId, monto_favor: reembolso, persona_id: c.persona_id,
-      credito_reverso_id: creditoReversoId, ciclo_destino: cicloDestino, monto_credito: esTercero ? 0 : Math.round(c.valor_cop) });
+    logAction('editar', tjNombre(c.tarjeta_id) + (total ? 'Compra reversada: ' : 'Reverso parcial (' + Math.round(monto) + ' de ' + valor + '): ') + c.descripcion +
+      (cicloDestino ? ' → credito de ' + Math.round(monto) + ' aplicado al ciclo ' + cicloDestino : '') +
+      (creditoId ? ' → saldo a favor de ' + excedente : '') +
+      (esTercero && !creditoId && objetivoAhora > reembolso ? ' → el tercero sigue debiendo ' + Math.round(objetivoAhora - reembolso) : ''));
+    res.json({ ok: true, total, monto_reversado: monto, credito_reverso_id: creditoReversoId, ciclo_destino: cicloDestino,
+      monto_credito: monto, credito_creado: creditoId != null, credito_id: creditoId, monto_favor: excedente,
+      persona_id: c.persona_id, debe_tercero: esTercero ? Math.max(0, Math.round(objetivoAhora - reembolso)) : 0 });
   });
 };

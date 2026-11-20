@@ -111,6 +111,7 @@ module.exports = function(db) {
         COALESCE(c.es_internacional, 0) as es_internacional, c.tasa_intl,
         COALESCE(c.interes_sellado, 0) as interes_sellado,
         COALESCE(c.monto_bolsillo, 0) as bolsillo,
+        COALESCE(c.monto_reversado, 0) as reversado,
         t.dia_corte as tarjeta_dia_corte,
         COALESCE(t.tasa_mv_avances, 0.01911) as tarjeta_tasa_intl,
         t.franquicia as tarjeta_franquicia,
@@ -161,6 +162,9 @@ module.exports = function(db) {
         // (Esta card NO resta tercero_monto_abonado, a diferencia de "Me Deben Corte"; se respeta esa
         // asimetría preexistente a propósito: unificarla sería otro cambio, ajeno a este feature.)
         pendiente = c.valor_cop + c.interes_sellado - c.bolsillo;
+        // Reverso (v7.1.0): lo que devolvio el banco ya no lo debe el tercero; uno TOTAL lo deja en cero.
+        if (c.reversado > 0 && c.reversado >= c.valor_cop) return;
+        pendiente -= c.reversado;
         if (c.es_internacional && c.ciclo) {
           const cDiaCorte = tarjeta_id ? diaCorte : (c.tarjeta_dia_corte || 30);
           const cTasaIntl = tarjeta_id ? tasaIntlGlobal : (c.tarjeta_tasa_intl || 0.01911);
@@ -587,6 +591,7 @@ module.exports = function(db) {
         COALESCE(c.tercero_monto_abonado, 0) as abono,
         COALESCE(c.interes_sellado, 0) as interes_sellado,
         COALESCE(c.monto_bolsillo, 0) as bolsillo,
+        COALESCE(c.monto_reversado, 0) as reversado,
         t.dia_corte as tarjeta_dia_corte,
         COALESCE(t.tasa_mv_avances, 0.01911) as tarjeta_tasa_intl,
         t.franquicia as tarjeta_franquicia,
@@ -602,7 +607,8 @@ module.exports = function(db) {
       // hace al final, igual que en la card "Me Deben" (histórica).
       // + interes_sellado: en una cuota SELLADA por reprogramación de saldo el tercero debe capital + el
       // interés que el banco facturó por esa cuota. NULL→0 en el resto de compras → sin regresión.
-      let pendiente = r.valor_cop + r.interes_sellado - r.abono - r.bolsillo;
+      if (r.reversado > 0 && r.reversado >= r.valor_cop) return;   // reverso total: no debe nada
+      let pendiente = r.valor_cop + r.interes_sellado - r.abono - r.bolsillo - r.reversado;
       if (r.es_internacional && r.fecha) {
         const rDiaCorte = tarjeta_id ? diaCorte : (r.tarjeta_dia_corte || 30);
         const rTasaIntl = tarjeta_id ? tasaIntlGlobal : (r.tarjeta_tasa_intl || 0.01911);
