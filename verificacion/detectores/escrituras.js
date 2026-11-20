@@ -15,6 +15,14 @@ const path = require('path');
 // `pedir` y `conApp` viven ahora en lib.js: R7 (conciliacion) tambien ejecuta handlers y tener dos
 // copias del andamiaje HTTP es la via mas comoda para que se separen sin que nadie lo note.
 const { resultado, leer, pedir, conApp } = require('../lib');
+// "Hoy" para el backend de la suite: run.js CONGELA hoyLocal() en B.FECHA_CONGELADA antes de cargar nada,
+// asi que el candado de v7.0.1 compara contra esa fecha, no contra la del sistema.
+const hoyISO = () => require('../linea_base').FECHA_CONGELADA;
+// Desde v7.0.1 un mes que todavia no ha cortado NO se puede saldar. Cuando el extracto que un aserto
+// necesita aun no corta, se SIEMBRA su corte HOY en la copia (corte adelantado, cortes_custom): es la
+// forma real que tiene la app de decir "este mes ya corto", y el invariante del sellado se sigue
+// probando entero en vez de quedarse sin caso.
+const SEMBRAR_CORTE = "INSERT INTO cortes_custom (tarjeta_id, ciclo, fecha_corte) VALUES (?,?,?) ON CONFLICT(tarjeta_id, ciclo) DO UPDATE SET fecha_corte=excluded.fecha_corte";
 
 const R6 = {
   id: 'R6',
@@ -63,7 +71,14 @@ const R6 = {
         const lista = Array.isArray(r.j) ? r.j : (r.j && r.j.extractos) || [];
         const cand = lista.find(e => e.estado !== 'pagado' && Number(e.pago_minimo) > 50000 &&
           (conOficial === null || !!e.tiene_oficial === conOficial));
-        if (cand) return { ext: cand, tarjeta: t.id };
+        if (cand) {
+          const hoy = hoyISO();
+          if (cand.fecha_corte && cand.fecha_corte > hoy) {
+            db.prepare(SEMBRAR_CORTE).run(t.id, cand.ciclo, hoy);
+            cand.fecha_corte = hoy;
+          }
+          return { ext: cand, tarjeta: t.id };
+        }
       }
       return null;
     }
@@ -219,7 +234,12 @@ const R6 = {
         const ext = db.prepare("INSERT INTO extractos (tarjeta_id, ciclo, fecha_corte, fecha_pago, pago_minimo, pago_total, estado, monto_pagado) VALUES (?, ?, ?, ?, 60000, 60000, 'pendiente', 0)")
           .run(T, A, A + '-20', B + '-04').lastInsertRowid;
         const antes = (await pedir(port, 'GET', '/api/dashboard?tarjeta_id=' + T + '&ciclo=' + B)).j || {};
-        const r = await pedir(port, 'PUT', '/api/extractos/' + ext + '/pagar', { monto_pagado: 60000, fecha_pagado: B + '-01' });
+        // v7.0.1: el ciclo sembrado (2029) no ha cortado y un mes sin cortar ya no se salda -> se siembra
+        // su corte HOY. Y el pago se compara contra el minimo AL DIA (el backend lo recalcula), asi que
+        // se paga ese, no el 60.000 escrito a mano en la fila.
+        db.prepare(SEMBRAR_CORTE).run(T, A, hoyISO());
+        const extA = ((await pedir(port, 'GET', '/api/extractos?tarjeta_id=' + T)).j || []).find(x => x.ciclo === A) || {};
+        const r = await pedir(port, 'PUT', '/api/extractos/' + ext + '/pagar', { monto_pagado: Math.ceil(Number(extA.pago_minimo) || 60000), fecha_pagado: B + '-01' });
         chk('el pago sella el ciclo sembrado', !!(r.j && r.j.pagadoCompleto), 'status=' + r.s + ' ' + r.b.slice(0, 90));
         const bolDif = id => db.prepare('SELECT monto_bolsillo m FROM diferidas WHERE id=?').get(id).m;
         const bolCompra = id => db.prepare('SELECT monto_bolsillo m FROM compras WHERE id=?').get(id).m;

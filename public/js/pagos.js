@@ -18,7 +18,18 @@ function Pagos({ tarjeta, onDataChange }) {
   const loadPagos = useCallback(() => { api('/pagos?tarjeta_id=' + tarjeta.id).then(setPagos); }, [tarjeta.id]);
   useEffect(() => { loadExtractos(); loadPagos(); }, [loadExtractos, loadPagos]);
 
+  // El modal abre con el minimo AL DIA (v7.0.1): se vuelve a pedir la lista antes de abrirlo, porque el
+  // GET recalcula la proyeccion de los pendientes. Sin esto, con la pestana abierta un rato (o tras
+  // registrar compras en otra vista) el boton anunciaba un minimo viejo. El backend tambien recalcula
+  // al pagar: los dos comparan contra la misma cifra.
   function openPagar(ext) {
+    api('/extractos?tarjeta_id=' + tarjeta.id).then(l => {
+      const lista = Array.isArray(l) ? l : null;
+      if (lista) setExtractos(lista);
+      abrirModalPago((lista && lista.find(y => y.id === ext.id)) || ext);
+    });
+  }
+  function abrirModalPago(ext) {
     setPagoExtracto(ext);
     // Si el ciclo es dual y la porción COP ya está pagada, arrancar con USD por default.
     const monedaInicial = (ext.estado === 'pagado' && ext.dual_extracto && ext.estado_usd === 'pendiente' && ext.pago_minimo_usd > 0)
@@ -28,13 +39,16 @@ function Pagos({ tarjeta, onDataChange }) {
     if (monedaInicial === 'USD') {
       const restanteUsd = Math.max(0, (ext.pago_minimo_usd || 0) - (ext.monto_pagado_usd || 0));
       setPagoMonto(restanteUsd);
+    } else if (sinCortar(ext)) {
+      // Mes en curso: solo un abono, sin proponer cifra. Su minimo es una proyeccion que todavia cambia.
+      setPagoMonto('');
     } else {
       // `ext.pago_minimo` ya viene siendo el valor OFICIAL del extracto cuando se concilio el PDF
       // (v5.7.0, backend routes/extractos.js). Si no hay oficial, cae al estimado de la app.
       const restante = Math.max(0, ext.pago_minimo - (ext.monto_pagado || 0));
       setPagoMonto(restante);
     }
-    setPagoTipo('pago_restante');
+    setPagoTipo(sinCortar(ext) ? 'otro' : 'pago_restante');
     setPagoFecha(todayISO());
     setShowPagoModal(true);
   }
@@ -49,7 +63,7 @@ function Pagos({ tarjeta, onDataChange }) {
     });
     // api() no lanza ante 4xx/5xx: devuelve {error}. Sin este corte, un pago fallido mostraba
     // igualmente un toast de exito y el usuario creia haber pagado.
-    if (!resp || resp.error) { toastErr('No se registro el pago: ' + ((resp && resp.error) || 'sin respuesta del servidor')); return; }
+    if (!resp || resp.error) { toastErr('No se registró el pago: ' + ((resp && resp.error) || 'sin respuesta del servidor')); return; }
     setShowPagoModal(false);
     loadExtractos(); loadPagos();
     if (onDataChange) onDataChange();
@@ -77,9 +91,12 @@ function Pagos({ tarjeta, onDataChange }) {
   }
 
 
-  function fmtCiclo(c) { const [y, m] = c.split('-'); const meses = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic']; return meses[parseInt(m)-1] + ' ' + y; }
 
   const hoy = todayISO();
+  // Un mes que todavia no ha cortado (v7.0.1): no se le ofrece su minimo y el backend no deja saldarlo.
+  // `fecha_corte` ya viene con el corte adelantado aplicado (GET /extractos), y el dia del corte cuenta
+  // como cortado, igual que en "Por pagar".
+  const sinCortar = x => !!(x && x.fecha_corte && x.fecha_corte > hoy);
   // Ciclo "actual" = ciclo vigente consciente del corte adelantado (viene del backend); si el banco ya
   // cortó junio, el actual es julio y junio pasa a "Por pagar". Fallback al cálculo local (sin corte) solo
   // si el backend no lo envió.
@@ -151,7 +168,7 @@ function Pagos({ tarjeta, onDataChange }) {
     e('span', { className: 'name' }, e('span', { className: 'ds-dot', style: { background: c.color } }), c.nombre),
     e('span', { className: 'val ds-num' }, fmtCOP(c.valor)))));
   const botonRevertir = p => e('button', { key: 'rev', type: 'button', className: 'tb-ib b pel', title: 'Revertir este pago', 'aria-label': 'Revertir este pago', onClick: ev => { ev.stopPropagation(); revertirPago(p); } }, e(Ico, { name: 'undo', size: 15 }));
-  const botonPagar = (x, soloRaton) => e('button', { key: 'pagar', type: 'button', className: 'pg-pagar' + (soloRaton ? ' b' : ''), onClick: ev => { ev.stopPropagation(); openPagar(x); } }, ((x.monto_pagado || 0) > 0 || (x.monto_pagado_usd || 0) > 0) ? 'Abonar' : 'Pagar');
+  const botonPagar = (x, soloRaton) => e('button', { key: 'pagar', type: 'button', className: 'pg-pagar' + (soloRaton ? ' b' : ''), onClick: ev => { ev.stopPropagation(); openPagar(x); } }, (sinCortar(x) || (x.monto_pagado || 0) > 0 || (x.monto_pagado_usd || 0) > 0) ? 'Abonar' : 'Pagar');
   const estadoCelda = (icono, color, texto) => e('span', { key: 'e', className: 'tb-est' }, icono === 'parcial' ? DS.parcial('i') : e(Ico, { key: 'i', name: icono, size: 15, color }), texto);
   const estadoDe = (x, tipo) => {
     let cop;
@@ -269,7 +286,8 @@ function Pagos({ tarjeta, onDataChange }) {
     } else {
       hero = [e('span', { key: 'h', className: 'm ds-num' }, fmtCOP(x.pago_minimo)), usd && sub('u', fmtUsd(x.pago_minimo_usd)), x.monto_pagado > 0 && sub('a', 'Abonado ' + fmtCOP(x.monto_pagado))];
       if (!ultimo) cuando = null; else cuando = [m3('f', fc(ultimo.fecha)), sub('d', plural(ps.length, 'abono', 'abonos'), 'pg-bien')];
-      accion = botonPagar(x, true);
+      // Solo el mes en curso admite un abono anticipado; a un mes que ni siquiera ha empezado no se le paga.
+      accion = x.ciclo === cicloAct ? botonPagar(x, true) : null;
     }
     const madre = e('tr', { key: x.id, className: 'f' + (hayDetalle ? ' clic' : '') + (conHijas ? ' cont' : ''), onClick: hayDetalle ? alternar : undefined },
       e('td', null, e('span', { className: 'd-n' }, mesAnio(x.ciclo)),
@@ -328,7 +346,9 @@ function Pagos({ tarjeta, onDataChange }) {
         ? 'Extracto de ' + mes(masViejo.ciclo) + ' · cortó el ' + fc(masViejo.fecha_corte) + ' · se paga hasta el ' + fc(masViejo.fecha_pago)
         : porPagar.length + ' extractos sin saldar · el más antiguo es ' + mes(masViejo.ciclo) + ', hasta el ' + fc(masViejo.fecha_pago);
     }
-    const objetivo = masViejo || proximos[0];
+    // Solo un mes YA CORTADO (v7.0.1). Antes, al estar al dia, apuntaba al siguiente extracto (el mes en
+    // curso, sin cortar) y ofrecia su minimo proyectado como si fuera lo que habia que pagar.
+    const objetivo = masViejo;
     const porc = comp.minimo > 0 ? Math.min(100, abonado / comp.minimo * 100) : 0;
     return e('article', { className: 'ds-panel dash-hero pg-hero' },
       e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Por pagar'), aviso),
@@ -408,6 +428,8 @@ function Pagos({ tarjeta, onDataChange }) {
         var muestraSelector = pagoExtracto.dual_extracto && (pagoExtracto.pago_minimo_usd || 0) > 0;
         var copYaPagado = pagoExtracto.estado === 'pagado';
         var usdYaPagado = pagoExtracto.estado_usd === 'pagado';
+        // Mes en curso: sin minimo ni total que ofrecer, solo un abono (el backend no deja saldarlo).
+        var anticipado = sinCortar(pagoExtracto);
         // Pesos o dolares (solo tarjetas duales con saldo en dolares): el control segmentado del modal
         // base. Una moneda ya saldada queda deshabilitada y lo dice.
         function tabBtn(label, moneda, activo, saldado) {
@@ -418,6 +440,8 @@ function Pagos({ tarjeta, onDataChange }) {
             onClick: () => {
               if (saldado) return;
               setPagoMoneda(moneda);
+              // Mes en curso: cambiar de moneda tampoco propone el minimo.
+              if (anticipado) { setPagoMonto(''); setPagoTipo('otro'); return; }
               if (moneda === 'USD') {
                 setPagoMonto(Math.max(0, (pagoExtracto.pago_minimo_usd || 0) - (pagoExtracto.monto_pagado_usd || 0)));
               } else {
@@ -437,7 +461,14 @@ function Pagos({ tarjeta, onDataChange }) {
             tabBtn('Pago en pesos', 'COP', pagoMoneda === 'COP', copYaPagado),
             tabBtn('Pago en dólares', 'USD', pagoMoneda === 'USD', usdYaPagado)
           ),
-          e('div', { className: 'mf-ficha' },
+          anticipado && e('div', { className: 'mf-aviso' }, e(Ico, { name: 'info', size: 15 }),
+            e('span', null, 'Este mes todavía no ha cortado (corta el ' + fmtDate(pagoExtracto.fecha_corte) + '). Puedes registrar un abono; ' +
+              'el mes se salda cuando corte y pagues lo que falte.')),
+          anticipado && e('div', { className: 'mf-ficha' },
+            fila('Corta el', fmtDate(pagoExtracto.fecha_corte)),
+            fila('Fecha límite', fmtDate(pagoExtracto.fecha_pago)),
+            yaPagado > 0 && fila('Ya abonado', fmtMon(yaPagado))),
+          !anticipado && e('div', { className: 'mf-ficha' },
             fila('Pago mínimo' + (esUsd ? ' en dólares' : ''), fmtMon(pagoMinimoActual)),
             fila('Pago total' + (esUsd ? ' en dólares' : ''), fmtMon(pagoTotalActual)),
             !esUsd && pagoExtracto.intereses_intl > 0 && fila('Intereses internacionales (incluidos)', fmtCOP(pagoExtracto.intereses_intl)),
@@ -448,7 +479,7 @@ function Pagos({ tarjeta, onDataChange }) {
               e('div', { className: 'dash-meter-track' }, e('div', { className: 'dash-meter-fill', style: { width: porcentaje + '%' } })),
               e('div', { className: 'dash-meter-lbl' }, e('span', null, porcentaje + ' % completado')))
           ),
-          e('div', { className: 'form-group' },
+          !anticipado && e('div', { className: 'form-group' },
             e('label', { className: 'form-label' }, 'Tipo de pago'),
             e('select', { className: 'form-select', value: pagoTipo, onChange: ev => {
               setPagoTipo(ev.target.value);
@@ -463,16 +494,16 @@ function Pagos({ tarjeta, onDataChange }) {
           ),
           e('div', { className: 'form-row' },
             e('div', { className: 'form-group' },
-              e('label', { className: 'form-label' }, 'Monto a pagar' + (esUsd ? ' (USD)' : '')),
+              e('label', { className: 'form-label' }, (anticipado ? 'Monto del abono' : 'Monto a pagar') + (esUsd ? ' (USD)' : '')),
               e(MoneyInput, { value: pagoMonto, onChange: val => setPagoMonto(val), required: true }),
               // Desacople de la conciliacion: conciliar el PDF es opcional, pagar no. Si el banco pide
               // unos pesos mas (o menos) que el estimado, se acepta igual y el extracto queda saldado.
               // El aviso anuncia la banda REAL de este ciclo, no el tope absoluto: con la cifra del
               // extracto ya cargada no hay margen que ofrecer, y prometerlo llevaria al usuario a pagar
               // de menos creyendo que sella (v5.7.2).
-              !esUsd && pagoExtracto.tiene_oficial && e('div', { className: 'form-hint' },
+              !anticipado && !esUsd && pagoExtracto.tiene_oficial && e('div', { className: 'form-hint' },
                 'Este valor viene del extracto del banco: escríbelo tal cual. Aquí no hay margen: un faltante deja el mes sin saldar.'),
-              !esUsd && !pagoExtracto.tiene_oficial && bandaCop > 0 && e('div', { className: 'form-hint' },
+              !anticipado && !esUsd && !pagoExtracto.tiene_oficial && bandaCop > 0 && e('div', { className: 'form-hint' },
                 'Puedes escribir el valor exacto que te pide el banco: las diferencias menores a ' + fmtCOP(bandaCop) + ' se aceptan como pago completo y la app ajusta sola el ciclo.')
             ),
             e('div', { className: 'form-group' },
@@ -483,7 +514,7 @@ function Pagos({ tarjeta, onDataChange }) {
           e('div', { className: 'modal-actions' },
             e('button', { type: 'button', className: 'btn', onClick: () => setShowPagoModal(false) }, 'Cancelar'),
             e('button', { type: 'submit', className: 'btn btn-primary' },
-              (parseFloat(pagoMonto) >= (restante - (esUsd ? 0 : bandaCop)) ? 'Completar pago ' : 'Registrar abono ') + (esUsd ? 'USD' : 'COP'))
+              (!anticipado && parseFloat(pagoMonto) >= (restante - (esUsd ? 0 : bandaCop)) ? 'Completar pago ' : 'Registrar abono ') + (esUsd ? 'USD' : 'COP'))
           )
         );
       })()

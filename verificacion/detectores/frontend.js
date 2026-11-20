@@ -18,6 +18,11 @@ const path = require('path');
 const vm = require('vm');
 const { leer, analizarIndexHtml, resultado, conApp, pedir } = require('../lib');
 const B = require('../linea_base');
+// "Hoy" del backend en la suite: run.js CONGELA hoyLocal() en B.FECHA_CONGELADA antes de cargar nada.
+// Lo usan F10 y F28 por el candado de v7.0.1 (un mes sin cortar no se salda). Esa fecha es pasada, asi
+// que el frontend (que usa el reloj real) tambien lo ve como un mes ya cortado.
+const hoyLocalISO = () => B.FECHA_CONGELADA;
+const SEMBRAR_CORTE = "INSERT INTO cortes_custom (tarjeta_id, ciclo, fecha_corte) VALUES (?,?,?) ON CONFLICT(tarjeta_id, ciclo) DO UPDATE SET fecha_corte=excluded.fecha_corte";
 
 const INDEX = (raiz) => path.join(raiz, 'public', 'index.html');
 
@@ -1252,7 +1257,10 @@ const F10 = {
             // coinciden en que es abono). Con un minimo entero es el mismo numero de siempre.
             const restante = Math.ceil(Math.round(((ext.pago_minimo || 0) - (ext.monto_pagado || 0)) * 100) / 100);
             if (!(restante > 5000)) continue;   // margen suficiente para separar los tres montos
-            out.push({ id: ext.id, tarjeta_id: t.id, ciclo: ext.ciclo, tiene_oficial: !!ext.tiene_oficial, restante, ext });
+            // v7.0.1: un mes sin cortar no se salda. Si este no ha cortado, cada copia del pago le siembra
+            // el corte HOY (y el boton lo ve igual), para seguir midiendo la banda sobre un mes saldable.
+            const cortarHoy = !!(ext.fecha_corte && ext.fecha_corte > hoyLocalISO());
+            out.push({ id: ext.id, tarjeta_id: t.id, ciclo: ext.ciclo, tiene_oficial: !!ext.tiene_oficial, restante, ext, cortarHoy });
           }
         }
         return out;
@@ -1281,7 +1289,7 @@ const F10 = {
     let comparaciones = 0, discrepancias = 0;
     for (const caso of casos) {
       // La banda que el FRONTEND anuncia, calculada con su propia funcion (no con una copia).
-      const extFront = Object.assign({}, caso.base.ext, caso.sembrarOficial ? { tiene_oficial: true } : {});
+      const extFront = Object.assign({}, caso.base.ext, caso.sembrarOficial ? { tiene_oficial: true } : {}, caso.base.cortarHoy ? { fecha_corte: hoyLocalISO() } : {});
       const minimoCompleto = Math.round(extFront.pago_minimo || 0);
       const banda = ctx.bandaToleranciaCop(extFront, minimoCompleto);
       const R = caso.base.restante;
@@ -1327,6 +1335,7 @@ const F10 = {
         let sello = null;
         try {
           sello = await conApp(raiz, 'F10_' + comparaciones, async (port, db) => {
+            if (caso.base.cortarHoy) db.prepare(SEMBRAR_CORTE).run(caso.base.tarjeta_id, caso.base.ciclo, hoyLocalISO());
             if (caso.sembrarOficial) {
               const r0 = await pedir(port, 'PUT', '/api/extractos/pago-oficial', null);   // sonda: existe la ruta?
               db.prepare("INSERT OR REPLACE INTO extractos_oficiales (tarjeta_id, ciclo, pago_minimo, pago_total, fuente) VALUES (?,?,?,?,'conciliacion')")
@@ -3448,11 +3457,13 @@ const F19 = {
     if (rPag.concat(rPP).some(b => !tieneClase(b, 'b'))) F('[C]: un boton de revertir queda visible sin el raton encima');
     if (texto(pag.arbol).indexOf('Pagos sin extracto') === -1) F('[C]: un pago cuyo mes no tiene extracto desaparecio de la pantalla');
 
-    // [D] El boton de pagar: fijo en lo exigible, solo con el raton en lo futuro.
+    // [D] El boton de pagar: fijo en lo exigible. En lo futuro, desde v7.0.1 (orden del director), SOLO el
+    // mes en curso admite un abono ("Abonar", con el raton): a un mes sin cortar no se le ofrece su minimo,
+    // y a uno que ni siquiera ha empezado no se le paga.
     const pagar = (arbol) => { const l = []; recorrerArbol(arbol, n => { if (tieneClase(n, 'pg-pagar')) l.push(n); }); return l; };
     const bPP = pagar(pp.arbol), bPr = pagar(pr.arbol);
     if (bPP.length !== 2 || bPP.some(b => tieneClase(b, 'b'))) F('[D]: en "Por pagar" el boton tiene que estar siempre visible en cada mes');
-    if (bPr.length !== 2 || bPr.some(b => !tieneClase(b, 'b'))) F('[D]: en "Proximos" el boton solo debe aparecer con el raton sobre la fila');
+    if (bPr.length !== 1 || !tieneClase(bPr[0], 'b') || texto(bPr[0]) !== 'Abonar') F('[D]: en "Proximos" solo el mes en curso admite un abono ("Abonar", con el raton sobre la fila); hay ' + bPr.length + ' boton(es): ' + bPr.map(texto).join(' | '));
 
     // [E] El desglose, debajo de su mes y de sus pagos.
     let conDet;
@@ -4756,7 +4767,132 @@ const F27 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27];
+// ─── F28: Flujo de pago — un mes sin cortar no se ofrece ni se salda; el pago compara al dia ───────
+//
+// POR QUE EXISTE: el director lo vio en uso real (19-nov-2026). Con octubre ya pagado, "Registrar pago"
+// abria el extracto de NOVIEMBRE (sin cortar) y le ofrecia su minimo proyectado como "Pago minimo", y el
+// backend aceptaba saldarlo: un clic cerraba el mes antes del corte, con todas sus compras por llegar
+// cayendo en un mes pagado. Ademas el sellado comparaba contra el minimo GUARDADO en la fila (la
+// proyeccion del ultimo GET), no contra el de hoy.
+//   [A] backend real: completar el minimo de un mes sin cortar se RECHAZA (409, nada escrito), por las
+//       dos rutas (PUT /pagar y POST /registrar-pago de la IA); un abono menor SI se acepta.
+//   [B] backend real: con la fila del minimo vieja (inflada a proposito), pagar el minimo real SELLA,
+//       porque el backend recalcula antes de comparar.
+//   [C] render: al dia, el boton principal no aparece; en "Proximos" solo el mes en curso tiene accion
+//       ("Abonar"); y su modal no ofrece minimo ni total, solo un abono.
+const F28 = {
+  id: 'F28',
+  nombre: 'Flujo de pago: un mes sin cortar no se salda y el minimo se compara al dia',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = m => notas.push('FALLO ' + m);
+    const hoy = hoyLocalISO();
+
+    // ── Escenario: un extracto pendiente SIN CORTAR, sin abonos y sin cifra oficial ──
+    let base = null;
+    try {
+      base = await conApp(raiz, 'F28base', async (port, db) => {
+        for (const t of db.prepare('SELECT id FROM tarjetas ORDER BY id').all()) {
+          const r = await pedir(port, 'GET', '/api/extractos?tarjeta_id=' + t.id);
+          const lista = (Array.isArray(r.j) ? r.j : []).slice().sort((a, b) => a.ciclo.localeCompare(b.ciclo));
+          const x = lista.find(e => e.estado === 'pendiente' && e.fecha_corte > hoy && !e.tiene_oficial &&
+            !(e.monto_pagado > 0) && Number(e.pago_minimo) > 5000 && !(e.dual_extracto && e.pago_minimo_usd > 0));
+          if (x) return { id: x.id, tarjeta_id: t.id, ciclo: x.ciclo, minimo: Math.ceil(Number(x.pago_minimo)), corte: x.fecha_corte };
+        }
+        return null;
+      });
+    } catch (e) { return resultado(false, {}, ['FALLO leyendo los extractos: ' + e.message]); }
+    if (!base) return resultado(false, {}, ['FALLO: no hay ningun extracto pendiente sin cortar con minimo > 5.000 -> el candado quedaria sin probar']);
+    cifras.ciclo = base.ciclo;
+    cifras.corte = base.corte;
+
+    // [A] Completar el minimo de un mes sin cortar se rechaza; un abono menor no.
+    try {
+      await conApp(raiz, 'F28A', async (port, db) => {
+        const pagosAntes = db.prepare('SELECT COUNT(*) n FROM pagos').get().n;
+        const r1 = await pedir(port, 'PUT', '/api/extractos/' + base.id + '/pagar', { monto_pagado: base.minimo, fecha_pagado: hoy, moneda: 'COP' });
+        cifras.statusMinimo = r1.s;
+        if (r1.s !== 409 || !(r1.j && r1.j.sin_cortar)) F('[A1]: pagar el minimo completo de un mes sin cortar debe dar 409 sin_cortar, dio ' + r1.s + ' ' + String(r1.b).slice(0, 120));
+        const e1 = db.prepare('SELECT estado, monto_pagado FROM extractos WHERE id=?').get(base.id);
+        if (e1.estado !== 'pendiente' || (e1.monto_pagado || 0) !== 0) F('[A1]: el rechazo escribio algo: estado=' + e1.estado + ' monto_pagado=' + e1.monto_pagado);
+        if (db.prepare('SELECT COUNT(*) n FROM pagos').get().n !== pagosAntes) F('[A1]: el rechazo dejo una fila en pagos');
+        const r2 = await pedir(port, 'POST', '/api/extractos/registrar-pago', { tarjeta_id: base.tarjeta_id, ciclo: base.ciclo, monto: base.minimo, moneda: 'COP' });
+        cifras.statusIA = r2.s;
+        if (r2.s !== 409 || !(r2.j && r2.j.sin_cortar)) F('[A2]: la via de la IA (registrar-pago, que fuerza el sellado) debe rechazar el mes sin cortar, dio ' + r2.s + ' ' + String(r2.b).slice(0, 120));
+        if (db.prepare('SELECT estado FROM extractos WHERE id=?').get(base.id).estado !== 'pendiente') F('[A2]: la via de la IA sello el mes sin cortar');
+        const r3 = await pedir(port, 'PUT', '/api/extractos/' + base.id + '/pagar', { monto_pagado: 1000, fecha_pagado: hoy, moneda: 'COP' });
+        if (r3.s !== 200 || !(r3.j && r3.j.pagadoCompleto === false)) F('[A3]: un abono menor al minimo durante el mes debe aceptarse sin sellar, dio ' + r3.s + ' ' + String(r3.b).slice(0, 120));
+        const e3 = db.prepare('SELECT estado, monto_pagado FROM extractos WHERE id=?').get(base.id);
+        if (e3.estado !== 'pendiente' || Math.round(e3.monto_pagado) !== 1000) F('[A3]: el abono quedo mal: estado=' + e3.estado + ' monto_pagado=' + e3.monto_pagado);
+      });
+    } catch (e) { F('[A]: excepcion ' + e.message); }
+
+    // [B] La fila del minimo inflada a proposito: el backend recalcula y el pago real SELLA.
+    try {
+      await conApp(raiz, 'F28B', async (port, db) => {
+        db.prepare(SEMBRAR_CORTE).run(base.tarjeta_id, base.ciclo, hoy);            // ya corto (adelantado a hoy)
+        db.prepare('UPDATE extractos SET pago_minimo=? WHERE id=?').run(base.minimo * 3 + 100000, base.id);
+        const r = await pedir(port, 'PUT', '/api/extractos/' + base.id + '/pagar', { monto_pagado: base.minimo, fecha_pagado: hoy, moneda: 'COP' });
+        cifras.selloConFilaVieja = !!(r.j && r.j.pagadoCompleto);
+        if (!(r.s === 200 && r.j && r.j.pagadoCompleto)) F('[B]: con la fila del minimo vieja, pagar el minimo real debe sellar (el backend recalcula), dio ' + r.s + ' ' + String(r.b).slice(0, 120));
+        const fila = db.prepare('SELECT pago_minimo FROM extractos WHERE id=?').get(base.id).pago_minimo;
+        if (Math.abs(fila - base.minimo) > 1) F('[B]: la fila no quedo con el minimo recalculado: ' + fila + ' (esperado ~' + base.minimo + ')');
+      });
+    } catch (e) { F('[B]: excepcion ' + e.message); }
+
+    // [C] Lo que dibuja la pestana con una fecha fija: al dia (abril y mayo pagados, junio en curso).
+    try {
+      const X = (id, ciclo, corte, pago, estado, minimo) => ({ id, ciclo, fecha_corte: corte, fecha_pago: pago, estado, estado_usd: 'no_aplica',
+        pago_minimo: minimo, pago_total: minimo * 4, monto_pagado: estado === 'pagado' ? minimo : 0, dual_extracto: false, compras: 0, tiene_oficial: false });
+      const extractos = [X(1, '2026-04', '2026-04-30', '2026-05-18', 'pagado', 500000), X(2, '2026-05', '2026-05-30', '2026-06-17', 'pagado', 600000),
+        X(3, '2026-06', '2026-06-30', '2026-07-17', 'pendiente', 700000), X(4, '2026-07', '2026-07-30', '2026-08-18', 'pendiente', 300000)];
+      const TJ = { id: 9, nombre: 'TARJETA F28', dia_corte: 30, banco: 'Bancolombia', franquicia: 'Visa', ciclo_vigente: '2026-06' };
+      const dibujar = (semilla) => {
+        const c = montarConEstado(raiz, semilla);
+        c.todayISO = () => '2026-06-15';
+        const arbol = c.Pagos({ tarjeta: TJ, onDataChange: () => {} });
+        const orden = c.__hooks || [];
+        if (!Array.isArray(orden[0]) || orden[3] !== null || orden[9] !== 'pagados' || orden[10] !== false) throw new Error('las ranuras de Pagos cambiaron de orden (0=extractos, 3=pagoExtracto, 9=vistaPagos, 10=listo)');
+        return arbol;
+      };
+      const S = (cambios) => { const s = []; s[0] = extractos; s[1] = []; s[10] = true; Object.assign(s, cambios); return s; };
+      // C1: al dia, el boton principal no aparece
+      const alDia = dibujar(S({}));
+      if (botonesDe(alDia).some(b => /Registrar pago/.test(b.texto))) F('[C1]: al dia, "Registrar pago" sigue apareciendo (apuntaria al mes en curso, sin cortar)');
+      // C2: en "Proximos" solo el mes en curso tiene accion, y es un abono
+      const prox = botonesDe(dibujar(S({ 9: 'proximos' }))).filter(b => /pg-pagar/.test(b.clase));
+      cifras.accionesProximos = prox.map(b => b.texto).join('|');
+      if (prox.length !== 1 || prox[0].texto !== 'Abonar') F('[C2]: en Proximos solo el mes en curso debe tener accion ("Abonar"), hay: ' + (cifras.accionesProximos || 'ninguna'));
+      // C3: el modal del mes en curso no ofrece minimo ni total
+      const modal = dibujar(S({ 2: true, 3: extractos[2], 4: '' }));
+      const tx = textoDe(modal);
+      const opciones = []; recorrerArbol(modal, n => { if (n.type === 'option') opciones.push(textoDe(n).trim()); });
+      if (opciones.some(o => /Pago mínimo|Pago total|Pagar el restante/.test(o))) F('[C3]: el modal del mes en curso ofrece pagar su minimo o su total: ' + opciones.join(' | '));
+      if (tx.indexOf('todavía no ha cortado') === -1) F('[C3]: el modal del mes en curso no avisa que el mes no ha cortado');
+      if (botonesDe(modal).some(b => /Completar pago/.test(b.texto))) F('[C3]: el modal del mes en curso promete "Completar pago"');
+      // C4: con un mes YA cortado por pagar, todo sigue como antes (boton principal y opcion del minimo)
+      const conDeuda = extractos.map(x => x.id === 2 ? Object.assign({}, x, { estado: 'pendiente', monto_pagado: 0 }) : x);
+      const s4 = S({}); s4[0] = conDeuda;
+      if (!botonesDe(dibujar(s4)).some(b => /Registrar pago/.test(b.texto))) F('[C4]: con un mes cortado por pagar, el boton principal desaparecio');
+      const s5 = S({ 2: true, 3: conDeuda[1], 4: '600000' }); s5[0] = conDeuda;
+      const op5 = []; recorrerArbol(dibujar(s5), n => { if (n.type === 'option') op5.push(textoDe(n).trim()); });
+      if (!op5.some(o => /Pago mínimo/.test(o))) F('[C4]: el modal de un mes cortado ya no ofrece el pago minimo: ' + op5.join(' | '));
+    } catch (e) { F('[C]: excepcion renderizando la pestaña Pagos: ' + e.message); }
+
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'el backend vuelve a dejar saldar un mes que todavia no ha cortado (el clic de noviembre del 19-nov)',
+  mutar(raiz) {
+    const p = path.join(raiz, 'backend', 'routes', 'extractos', '_compartido.js');
+    const src = leer(p);
+    const aguja = 'if (pagadoCompleto && sinCortar(ext)) return rechazoSinCortar(ext);';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro el candado del mes sin cortar en extractos/_compartido.js');
+    fs.writeFileSync(p, src.replace(aguja, 'if (false) return rechazoSinCortar(ext);'), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;

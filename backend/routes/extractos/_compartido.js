@@ -9,6 +9,7 @@
 // ejercita rutas de ESCRITURA; ninguno de los otros catorce lo habria visto.
 const { minimoEfectivo, pagoMinimoOficial } = require('../../helpers/extractoOficial');
 const { limpiarBolsilloDiferidasSueltas } = require('../../helpers/bolsillo');
+const { getCorteCustom } = require('../../helpers/cortes');
 // Margen que el pago de un extracto puede desviarse del mínimo estimado y aun así darse por completo.
 // Existe porque el estimado NO puede ser exacto por diseño (el banco cobra interés sobre la cuota ya
 // facturada hasta el día del pago). Calibrado con 10 extractos reales: los desfases medidos van de
@@ -19,6 +20,47 @@ const { calcExtracto } = require('../../engine/extracto');
 
 module.exports = function(db, logAction, tjNombre) {
 
+  // ── Un mes que todavia NO ha cortado no se puede SALDAR (v7.0.1) ──
+  // Su minimo es una proyeccion que sigue cambiando con cada compra hasta el corte. Sellarlo antes
+  // marcaria como pagadas las compras del ciclo y dejaria el mes cerrado (con su blindaje) mientras
+  // aun le pueden llegar compras. Un ABONO menor al minimo si se acepta: pagar durante el mes es un
+  // uso real (las tarjetas viejas tienen decenas de pagos asi). Corte EFECTIVO: el adelantado
+  // (cortes_custom) si el banco corto antes; si no, el de la fila. El dia del corte ya cuenta como
+  // cortado, igual que en la pestana Pagos (`fecha_corte <= hoy`).
+  function corteEfectivo(ext) {
+    return getCorteCustom(db, ext.tarjeta_id, ext.ciclo) || ext.fecha_corte || null;
+  }
+  function sinCortar(ext) {
+    const fc = corteEfectivo(ext);
+    return !!fc && hoyLocal() < fc;
+  }
+  function rechazoSinCortar(ext) {
+    const fc = corteEfectivo(ext);
+    const [y, m, d] = String(fc).split('-');
+    const [cy, cm] = String(ext.ciclo).split('-');
+    const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const mesCiclo = (MESES[Number(cm) - 1] || cm) + ' de ' + cy;
+    return {
+      ok: false, status: 409, sin_cortar: true, fecha_corte: fc,
+      error: 'El extracto de ' + mesCiclo + ' todavía no ha cortado (corta el ' + d + '/' + m + '/' + y + '): ' +
+        'no se puede saldar antes del corte. Puedes registrar un abono menor al mínimo o esperar al corte.',
+    };
+  }
+
+  // ── El minimo AL DIA (v7.0.1) ──
+  // La fila de `extractos` guarda la proyeccion del ultimo GET /extractos. Si los datos cambiaron
+  // despues sin pasar por la pestana Pagos (una compra registrada en otra vista, un cambio del motor),
+  // comparar contra ella daba un veredicto distinto del que la app muestra. Se recalcula aqui con el
+  // MISMO calculo y se persiste igual que en el GET (routes/extractos/lectura.js). Solo mientras el
+  // extracto este pendiente: uno pagado conserva lo que se congelo al cerrarlo.
+  function refrescarProyeccion(ext) {
+    const calc = calcExtracto(db, ext.tarjeta_id, ext.ciclo, false);
+    if (!calc) return ext;
+    db.prepare('UPDATE extractos SET pago_minimo=?, pago_total=?, fecha_corte=?, fecha_pago=?, intereses_intl=?, pago_minimo_usd=? WHERE id=?')
+      .run(calc.pagoMinimo, calc.pagoTotal, calc.fechaCorte, calc.fechaPago, calc.interesesComprasIntl || 0, calc.pagoMinimoUsd || 0, ext.id);
+    return db.prepare('SELECT * FROM extractos WHERE id=?').get(ext.id) || ext;
+  }
+
   // Núcleo de registro de pago/abono a un extracto (COP o USD). Lo comparten PUT /:id/pagar y
   // POST /registrar-pago. Recibe la fila del extracto ya resuelta y devuelve el objeto de respuesta
   // (el caller hace res.json). Efecto: acumula monto_pagado; al alcanzar el mínimo sella el extracto
@@ -26,6 +68,7 @@ module.exports = function(db, logAction, tjNombre) {
   // compra- y congela tasa intl).
   function pagarExtracto(ext, body) {
     const { monto_pagado, fecha_pagado, tipo, moneda } = body || {};
+    if (ext.estado === 'pendiente') ext = refrescarProyeccion(ext);
     const monedaPago = (moneda === 'USD') ? 'USD' : 'COP';
     const fechaPagado = fecha_pagado || hoyLocal();
     const tipoPago = tipo || 'abono_extracto';
@@ -66,6 +109,8 @@ module.exports = function(db, logAction, tjNombre) {
       const banda = yaHabiaOficial ? 1 : Math.min(TOLERANCIA_PAGO_COP, Math.round(minimoRef * 0.02));
       const dentroTolerancia = faltante > 0 && faltante <= banda;
       const pagadoCompleto = (nuevoMontoPagado >= minimoRef) || dentroTolerancia || sellarFactura;
+      // Antes de escribir NADA: completar el minimo de un mes que no ha cortado se rechaza entero.
+      if (pagadoCompleto && sinCortar(ext)) return rechazoSinCortar(ext);
       // Auto-ajuste: cuando el pago cae en la banda de tolerancia, lo que el usuario pagó ES el mínimo
       // real del banco, así que se ADOPTA como cifra oficial del ciclo. Con eso la matemática cierra en
       // TODAS las vistas (Pagos, card del dashboard y "Próximos Pagos" leen el mismo valor vía
@@ -139,6 +184,7 @@ module.exports = function(db, logAction, tjNombre) {
     const montoAbonoUsd = parseFloat(monto_pagado) || ext.pago_minimo_usd || 0;
     const nuevoMontoPagadoUsd = (ext.monto_pagado_usd || 0) + montoAbonoUsd;
     const pagadoCompletoUsd = (nuevoMontoPagadoUsd >= (ext.pago_minimo_usd || 0)) || sellarFactura;
+    if (pagadoCompletoUsd && sinCortar(ext)) return rechazoSinCortar(ext);
 
     if (pagadoCompletoUsd) {
       db.prepare("UPDATE extractos SET estado_usd='pagado', monto_pagado_usd=?, fecha_pagado_usd=? WHERE id=?")

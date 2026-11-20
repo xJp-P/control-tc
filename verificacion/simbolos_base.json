@@ -294,7 +294,7 @@
     {
       "nombre": "Pagos",
       "tipo": "function",
-      "lineas": 486,
+      "lineas": 517,
       "pieza": "js/pagos.js"
     },
     {

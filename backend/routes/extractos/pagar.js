@@ -17,7 +17,10 @@ module.exports = function(router, ctx) {
   router.put('/:id/pagar', (req, res) => {
     const ext = db.prepare('SELECT * FROM extractos WHERE id=?').get(req.params.id);
     if (!ext) return res.status(404).json({ error: 'Extracto no encontrado' });
-    return res.json(pagarExtracto(ext, req.body));
+    const out = pagarExtracto(ext, req.body);
+    // Un rechazo (mes sin cortar) viaja con su status: el frontend lo muestra como error, no como exito.
+    if (out && out.error) return res.status(out.status || 409).json(out);
+    return res.json(out);
   });
 
   // ── Override manual de fecha de pago por ciclo ──────────────────────
@@ -113,6 +116,7 @@ module.exports = function(router, ctx) {
     // sellar: true → el detector ya confirmo que es un pago-de-factura (cuadra con el minimo/total).
     // Cierra el extracto registrando el monto REAL aunque quede levemente bajo el minimo calculado.
     const out = pagarExtracto(ext, { monto_pagado: montoNum, fecha_pagado: fecha, tipo: 'abono_extracto', moneda: monedaPago, sellar: true });
+    if (out && out.error) return res.status(out.status || 409).json(Object.assign({ ciclo }, out));
     return res.json(Object.assign({ ok: true, ciclo }, out));
   });
 };
