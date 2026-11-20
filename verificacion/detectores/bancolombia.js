@@ -194,6 +194,11 @@ const R12 = {
         const ia = require(path.join(raiz, 'backend', 'routes', 'ia.js'));
         const rev = ia.detectarReversos(db, '16/08/2029  MERCADO PAGO*FARMACIA R12   $ -51.300,00', tj);
         A(rev.some(x => x.compra_id === cRev), '[REVERSO]: el reverso de "MERCADO PAGO*FARMACIA" se descarto (' + rev.length + ' detectados) -> la palabra PAGO dentro del nombre del comercio lo hace pasar por un pago');
+        // Y el de un comercio que cobra por pasarela con "PAGO*" delante (caso real de nov-2026): con \\b
+        // tras PAGO se leia como un pago tuyo y, sumado a los abonos de octubre, cuadraba con el minimo.
+        const cPas = db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, estado, ciclo) VALUES (?, '2029-08-20', 'PAGO*PASARELA R12', 37400, 'pendiente', '2029-08')").run(tj).lastInsertRowid;
+        const pas = ia.detectarReversos(db, '22/08/2029  PAGO*PASARELA R12   $ -37.400,00', tj);
+        A(pas.some(x => x.compra_id === cPas), '[REVERSO]: el reverso de "PAGO*PASARELA" se descarto como si fuera un pago (' + pas.length + ' detectados)');
         const pago = ia.detectarReversos(db, '16/08/2029  PAGO PSE BANCOLOMBIA   $ -51.300,00', tj);
         A(pago.length === 0, '[REVERSO/PAR]: una linea de PAGO del usuario se tomo como reverso de un comercio');
       });
@@ -206,7 +211,8 @@ const R12 = {
   mutar(raiz) {
     const p = path.join(raiz, 'backend', 'routes', 'ia', '_detectores.js');
     const src = leer(p);
-    const aguja = 'return /^(ABONOS?|PAGOS?)\\b/i.test(t) || /\\b(SU PAGO|SALDO A FAVOR|A FAVOR)\\b/i.test(t);';
+    // v7.1.0: la etiqueta de pago exige un espacio despues de ABONO/PAGO (PAGO*<comercio> es un comercio).
+    const aguja = 'return /^(ABONOS?|PAGOS?)(?=\\s|$)/i.test(t) || /\\b(SU PAGO|SALDO A FAVOR|A FAVOR)\\b/i.test(t);';
     if (src.indexOf(aguja) === -1) throw new Error('no se encontro esConceptoDePago');
     fs.writeFileSync(p, src.replace(aguja, 'return /\\b(ABONOS?|PAGOS?|SU PAGO|SALDO A FAVOR|A FAVOR)/i.test(t);'), 'utf8');
   },

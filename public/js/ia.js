@@ -315,8 +315,8 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       const rv = d.reverso || {};
       const filas = [['Compra', '#' + cid + '  ' + (rv.compra_descripcion || '')],
         ['Movimiento del extracto', (rv.concepto_extracto || '') + '  ' + fmtCOP(rv.monto != null ? rv.monto : Math.abs(Number(d.valor_extracto) || 0))],
-        ['Efecto', 'la compra deja de contar como deuda (su valor histórico se conserva)']];
-      if (rv.es_tercero) filas.push(['Saldo a favor', 'se crea ' + fmtCOP(rv.reembolso) + ' a favor del tercero (ya te había reembolsado)']);
+        ['Efecto', 'el cargo sigue en su mes y lo devuelto rebaja el pago del mes anterior (o el de la compra, si ese ya está pagado)']];
+      if (rv.es_tercero) filas.push(['Tercero', rv.reembolso > 0 ? 'lo que ya te había reembolsado queda como saldo a favor suyo' : 'deja de deberte esta compra']);
       return { titulo: 'Reversar compra (devolución del banco)', endpoint: 'POST /api/compras/' + cid + '/reversar', filas };
     }
     if (op === 'crear_diferida_omitida') {
@@ -548,7 +548,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
         // crea el saldo a favor. El endpoint es idempotente (409 si ya está reversada).
         const cid = p.compra_id != null ? p.compra_id : d.compra_id;
         if (!cid) throw new Error('No se identifico la compra a reversar.');
-        const r = await api('/compras/' + cid + '/reversar', { method: 'POST' });
+        const r = await api('/compras/' + cid + '/reversar', { method: 'POST', body: p.monto ? { monto: Math.round(Number(p.monto)) } : {} });
         if (r && r.error) throw new Error(r.error);
       } else if (op === 'crear_diferida_omitida') {
         // Diferida OMITIDA: crea una diferida standalone. El backend deriva total (capital x cuotas),

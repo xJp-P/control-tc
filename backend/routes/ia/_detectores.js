@@ -27,9 +27,13 @@ const { addMonths } = require('../../helpers/dates');
 // PAGO apareciera EN CUALQUIER PARTE, y el reverso de un comercio de Mercado Pago ("MERCADO
 // PAGO*<comercio>") se descartaba en silencio como si fuera un pago (conciliación de sep-2026;
 // "MERCADOPAGO" junto sí pasaba). La comparten los DOS detectores: es lo que sostiene el reparto.
+// v7.1.0: la etiqueta de pago va seguida de un ESPACIO o termina ahi ("PAGO PSE", "ABONO SUCURSAL
+// VIRTUAL"). "PAGO*<comercio>" es un COMERCIO que cobra por pasarela (el asterisco separa pasarela y
+// comercio, igual que en "MERCADO PAGO*..."): su linea negativa es un reverso, no un pago tuyo. Con
+// \b se leia como pago y, sumado a los abonos de octubre, cuadraba justo con el minimo.
 function esConceptoDePago(c) {
   const t = String(c || '').trim();
-  return /^(ABONOS?|PAGOS?)\b/i.test(t) || /\b(SU PAGO|SALDO A FAVOR|A FAVOR)\b/i.test(t);
+  return /^(ABONOS?|PAGOS?)(?=\s|$)/i.test(t) || /\b(SU PAGO|SALDO A FAVOR|A FAVOR)\b/i.test(t);
 }
 
 function detectarReversos(db, texto, tarjetaId, lineasBanco) {
@@ -92,7 +96,7 @@ function detectarReversos(db, texto, tarjetaId, lineasBanco) {
       },
       accion_sugerida: c.reversada
         ? { operacion: 'ninguna', parametros: {} }
-        : { operacion: 'reversar_compra', parametros: { compra_id: c.id } }
+        : { operacion: 'reversar_compra', parametros: { compra_id: c.id, monto: Math.round(cand.monto) } }
     });
   });
   return out;
