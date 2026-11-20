@@ -12,6 +12,10 @@
 
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
+  '7.0.1': [
+    'EL BOTÓN DE PAGO YA NO TE PIDE PAGAR UN MES QUE NO HA CORTADO. Si ya estabas al día, "Registrar pago" abría el mes en curso y te ofrecía su pago mínimo como si ya se debiera, y permitía darlo por pagado antes del corte. Ahora el botón solo aparece cuando hay un extracto cortado por pagar; al mes en curso solo se le puede registrar un abono (desde Próximos), y la app no lo da por pagado hasta que corte.',
+    'Al registrar un pago, la app compara con el pago mínimo calculado en ese momento, no con una cifra de antes. Así lo que anuncia el botón y lo que pasa al pagar siempre coinciden.',
+  ],
   '7.0.0': [
     'LIMPIEZA DEL REDISEÑO. Las últimas ventanas que conservaban colores de la versión anterior (registrar un pago, el abono a capital, el bolsillo de una compra, la fecha de pago, crear o editar una tarjeta y los cambios de plan de una diferida) ya usan las mismas piezas que el resto: filas sobrias, avisos neutros con icono y etiquetas sin mayúsculas sostenidas. Al editar una tarjeta Bancolombia, la elección sobre los intereses de la cuota 1 usa el mismo control que el aviso de franquicia. El icono del Asistente en la barra lateral deja el brillo de colores, y los títulos y botones van con mayúscula inicial y con sus tildes.',
     'LA PANTALLA DE ARRANQUE, RENOVADA. Se abre con el tema que elegiste (claro u oscuro), con una barra fina y una frase que dice qué está pasando. Si no hay conexión, ofrece seguir con la versión instalada. Y si la base de datos no se puede abrir o la app ya está abierta, ahora lo dice, con un detalle técnico que puedes copiar, en vez de quedarse cargando para siempre.',
