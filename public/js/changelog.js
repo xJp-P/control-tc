@@ -12,7 +12,12 @@
 
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
-  '7.0.1': [
+  '7.1.0': [
+    'REVERSOS PARCIALES. Cuando el banco devuelve solo una parte de una compra, "Reversar" te pregunta cuánto devolvió (por defecto, todo). Lo devuelto rebaja el pago del mes anterior si aún no lo has pagado, o el del mes de la compra si ya lo pagaste; el resto de la compra sigue contando como gasto tuyo o como deuda del tercero. La compra queda marcada como "Reverso parcial".',
+    'LOS REVERSOS DE COMPRAS DE TERCEROS, EN EL MES CORRECTO. Antes la compra se anulaba en su propio mes; ahora el cargo se queda donde el banco lo factura y lo devuelto rebaja el mes que el banco rebajó, igual que con tus compras. Si el tercero ya te había pagado, lo que sobra queda como saldo a favor suyo; si no, sigue debiendo solo la diferencia.',
+    'La deuda de la tarjeta ya no descuenta un reverso dos veces: una vez pagado el mes al que se aplicó, el crédito ya está usado y deja de restarse. Si tenías reversos antiguos, la deuda total puede subir en esa cantidad: es la cifra correcta.',
+    'El asistente de IA ya no confunde con un pago tuyo el reverso de un comercio cuyo nombre empieza por "PAGO*" (las pasarelas de pago): solo trata como pago lo que empieza por ABONO o PAGO seguidos de un espacio, o dice "SU PAGO" o "A FAVOR".',
+    'Mis compras cuenta lo que el banco no devolvió de una compra reversada en parte.',
     'EL BOTÓN DE PAGO YA NO TE PIDE PAGAR UN MES QUE NO HA CORTADO. Si ya estabas al día, "Registrar pago" abría el mes en curso y te ofrecía su pago mínimo como si ya se debiera, y permitía darlo por pagado antes del corte. Ahora el botón solo aparece cuando hay un extracto cortado por pagar; al mes en curso solo se le puede registrar un abono (desde Próximos), y la app no lo da por pagado hasta que corte.',
     'Al registrar un pago, la app compara con el pago mínimo calculado en ese momento, no con una cifra de antes. Así lo que anuncia el botón y lo que pasa al pagar siempre coinciden.',
   ],
