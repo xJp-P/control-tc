@@ -1950,8 +1950,9 @@ const F11 = {
     // "Pagado" y su boton se atenua: la plata del recargo intl desaparece de la vista y no hay forma
     // de completarla. F1/F5 no lo ven -es una expresion valida y el simbolo casi no cambia de tamaño-
     // y F8 tampoco, porque siembra su propio `data` y no dibuja esta pestaña.
-    const aguja = 'const objetivoTerceroCop = (c) => (c.valor_cop || 0) + Math.round(c.interes_sellado || 0) + calcInteresIntlTercero(c);';
-    if (!mutarEnAlgunaPieza(raiz, aguja, 'const objetivoTerceroCop = (c) => (c.valor_cop || 0);')) {
+    // v7.1.0: objetivoTerceroCop resta lo que el banco devolvio; el defecto sigue siendo el capital pelado.
+    const aguja = 'return (c.valor_cop || 0) - rev + Math.round(c.interes_sellado || 0) + calcInteresIntlTercero(c);';
+    if (!mutarEnAlgunaPieza(raiz, aguja, 'return (c.valor_cop || 0);')) {
       throw new Error('no se encontro objetivoTerceroCop en la pestaña Terceros');
     }
   },
@@ -3805,6 +3806,8 @@ const F22_COMPRAS = [
   F22_C(4, { descripcion: 'DE TERCERO', valor_cop: 999000, persona_id: 9 }),
   F22_C(5, { descripcion: 'ANULADA', valor_cop: 7000, anulada: 1 }),
   F22_C(6, { descripcion: 'REVERSADA', valor_cop: 8000, reversada: 1 }),
+  // v7.1.0: el banco devolvio 15.000 de 20.000 -> quedan 5.000 de gasto propio en el mes de la compra.
+  F22_C(11, { descripcion: 'REVERSO PARCIAL', valor_cop: 20000, reversada: 1, monto_reversado: 15000, fecha: '2020-03-12' }),
   F22_C(7, { descripcion: 'EN DOLARES', valor_usd: 12.5, fecha: '2020-03-02' }),
   F22_C(8, { descripcion: 'A CUOTAS', valor_cop: 600000, estado: 'diferida', diferida_id: 11, fecha: '2020-03-05' }),
   F22_C(9, { descripcion: 'SELLADA EN COMPRAS', valor_cop: 40000, notas: 'Cuota 2/12 sellada por reprogramacion' }),
@@ -3852,9 +3855,9 @@ const F22 = {
     // [A] Los tres numeros que pidio el director.
     const A = hero(base, 'mc-compras'), B = hero(base, 'mc-cuotas'), C = hero(base, 'mc-total');
     cifras.compras = A; cifras.cuotas = B; cifras.total = C;
-    if (A !== 260000) F('[A]: "Compras de este mes" debe ser 260000 (100000 + 50000 + la cuota nueva 110000) y dice ' + A);
+    if (A !== 265000) F('[A]: "Compras de este mes" debe ser 265000 (100000 + 50000 + 5000 que el banco no devolvio + la cuota nueva 110000) y dice ' + A);
     if (B !== 140000) F('[A]: "Cuotas de meses anteriores" debe ser 140000 (70000 + 30000 + 40000) y dice ' + B);
-    if (C !== 400000 || A + B !== C) F('[A]: el total debe ser la suma de ambos (400000) y dice ' + C);
+    if (C !== 405000 || A + B !== C) F('[A]: el total debe ser la suma de ambos (405000) y dice ' + C);
     if (texto(nodosConClase(base.arbol, 'ds-panel-title')[0]) !== 'Compras de este mes') F('[A]: el panel debe preguntar por "Compras de este mes"');
     if (texto(nodosConClase(base.arbol, 'ds-usd-pill')[0]) !== '+ ' + base.c.fmtUsd(12.5)) F('[A]: los dolares van aparte del total en pesos');
 
@@ -3889,7 +3892,7 @@ const F22 = {
 
     // [D] Cada cuota dice que es una cuota, y la fecha va una vez por dia.
     const filaDe = n => filas.find(f => texto(f).indexOf(n) !== -1);
-    [['PLAN NUEVO', 'Cuota 1/6'], ['PLAN VIEJO', 'Cuota 3/12'], ['PLAN HIJO', 'Cuota 9/12'], ['PLAN SELLADO', 'Cuota 2/12'], ['DIVIDIDA MIA', 'Tu parte de $80.000']].forEach(([n, t]) => { const f = filaDe(n); if (!f || texto(f).indexOf(t) === -1) F('[D]: "' + n + '" debe decir "' + t + '" y dice "' + (f ? texto(f) : 'nada') + '"'); });
+    [['PLAN NUEVO', 'Cuota 1/6'], ['PLAN VIEJO', 'Cuota 3/12'], ['PLAN HIJO', 'Cuota 9/12'], ['PLAN SELLADO', 'Cuota 2/12'], ['DIVIDIDA MIA', 'Tu parte de $80.000'], ['REVERSO PARCIAL', 'El banco devolvió $15.000']].forEach(([n, t]) => { const f = filaDe(n); if (!f || texto(f).indexOf(t) === -1) F('[D]: "' + n + '" debe decir "' + t + '" y dice "' + (f ? texto(f) : 'nada') + '"'); });
     const fechaDe = n => texto(nodosConClase(filaDe(n), 'fe')[0]);
     if (filas.indexOf(filaDe('DIVIDIDA MIA')) < filas.indexOf(filaDe('PERSONAL UNO')) ? fechaDe('PERSONAL UNO') !== '' : fechaDe('DIVIDIDA MIA') !== '') F('[D]: la fecha se repite en dos compras del mismo dia');
     if (filas.indexOf(filaDe('PLAN VIEJO')) < filas.indexOf(grupos[1])) F('[D]: una cuota vieja quedo entre las compras del mes');

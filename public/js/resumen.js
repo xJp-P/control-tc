@@ -359,7 +359,7 @@ function CardResumen({ tarjeta, onDataChange }) {
       return;
     }
     const mb = compra.monto_bolsillo || 0;
-    const target = compra._bolsilloTarget || compra.valor_cop;
+    const target = compra._bolsilloTarget || ((compra.valor_cop || 0) - (compra.monto_reversado || 0));
     const isPartial = mb > 0 && mb < target;
     setBolsilloCompra(compra);
     setBolsilloMonto(isPartial ? '' : String(mb || ''));
@@ -413,7 +413,7 @@ function CardResumen({ tarjeta, onDataChange }) {
     const _mb = bolsilloCompra.monto_bolsillo || 0;
     const _isAv = !!bolsilloCompra._isAvance;
     const _isDif = bolsilloCompra.estado === 'diferida' || !!bolsilloCompra._isDiferida;
-    const _target = bolsilloCompra._bolsilloTarget || ((_isAv || _isDif) ? (bolsilloCompra.cuotaCorte || bolsilloCompra.valor_cop) : bolsilloCompra.valor_cop);
+    const _target = bolsilloCompra._bolsilloTarget || ((_isAv || _isDif) ? (bolsilloCompra.cuotaCorte || bolsilloCompra.valor_cop) : ((bolsilloCompra.valor_cop || 0) - (bolsilloCompra.monto_reversado || 0)));
     const _isAgregar = (_isAv || _isDif) && _mb > 0 && _mb < _target;
     let monto;
     if (_isAgregar) {
@@ -452,19 +452,36 @@ function CardResumen({ tarjeta, onDataChange }) {
       { title: '¿Eliminar esta compra?', confirmText: 'Eliminar compra', resumen: c ? { nombre: c.descripcion, detalle: DS.fechaCorta(c.fecha) + (c.persona_nombre ? ' · ' + c.persona_nombre : ''), valor: fmtCOP(c.valor_cop) } : null })) return;
     api('/compras/' + id, { method: 'DELETE' }).then(() => { refreshAll(); toast('Compra eliminada'); });
   }
-  // Reverso manual: el banco devolvió la compra. La neutraliza como deuda (no se borra su valor
-  // histórico) y, si un tercero ya la había reembolsado, crea un Saldo a Favor a su nombre
-  // (visible en la pestaña Terceros). Confirmación con modal propio, nunca window.confirm.
+  // Reverso: el banco devolvió TODA la compra o PARTE de ella (v7.1.0). El cargo sigue en su mes (el
+  // banco lo factura) y lo devuelto es un crédito que rebaja el mes anterior si sigue abierto, o el de la
+  // compra si no. En una compra de un tercero, su deuda baja en lo devuelto; si ya te había reembolsado
+  // de más, el excedente queda como saldo a favor suyo. Confirmación con modal propio, nunca window.confirm.
   async function reverseCompra(c) {
-    const reembolso = c.persona_id ? (c.monto_bolsillo || 0) : 0;
-    let msg = 'El banco la devolvió: deja de contar como deuda y sale del cupo. Su valor histórico se conserva.';
-    if (reembolso > 0) msg += '\n\n' + (c.persona_nombre || 'El tercero') + ' ya te devolvió ' + fmtCOP(reembolso) + ': se crea un saldo a favor a su nombre.';
-    if (!await confirmDialog(msg, { title: '¿Reversar esta compra?', confirmText: 'Reversar compra', danger: false,
-      resumen: { nombre: c.descripcion, detalle: DS.fechaCorta(c.fecha), valor: fmtCOP(c.valor_cop) } })) return;
-    api('/compras/' + c.id + '/reversar', { method: 'POST' }).then((r) => {
+    const valor = Math.round(c.valor_cop || 0);
+    const reembolso = c.persona_id ? Math.round(c.monto_bolsillo || 0) : 0;
+    const quien = c.persona_nombre || 'El tercero';
+    const nota = (m) => {
+      if (!(m > 0) || m > valor) return null;
+      const parcial = m < valor;
+      let t = parcial ? 'Reverso parcial: quedan ' + fmtCOP(valor - m) + ' de la compra.' : 'Reverso total.';
+      if (c.persona_id) {
+        const debe = Math.max(0, valor - m);
+        t += reembolso > debe ? ' ' + quien + ' ya te devolvió ' + fmtCOP(reembolso) + ': quedan ' + fmtCOP(reembolso - debe) + ' a favor suyo.'
+          : debe > reembolso ? ' ' + quien + ' te seguirá debiendo ' + fmtCOP(debe - reembolso) + '.' : '';
+      }
+      return t;
+    };
+    const resp = await confirmDialog('El cargo sigue en su mes, porque el banco lo factura igual. Lo que devolvió rebaja el pago del mes anterior si aún no lo has pagado; si ya lo pagaste, rebaja el de la compra.',
+      { title: '¿Reversar esta compra?', confirmText: 'Reversar compra', danger: false,
+        resumen: { nombre: c.descripcion, detalle: DS.fechaCorta(c.fecha) + (c.persona_nombre ? ' · ' + c.persona_nombre : ''), valor: fmtCOP(valor) },
+        campo: { etiqueta: '¿Cuánto devolvió el banco?', valor: valor, max: valor, nota } });
+    if (!resp) return;
+    const monto = Math.round(resp.valor || valor);
+    api('/compras/' + c.id + '/reversar', { method: 'POST', body: { monto } }).then((r) => {
       if (r && r.error) { toastErr(r.error); return; }
       refreshAll();
-      toast(r.credito_creado ? ('Compra reversada · saldo a favor de ' + fmtCOP(r.monto_favor) + ' creado') : 'Compra reversada');
+      const que = r.total ? 'Compra reversada' : 'Reverso parcial de ' + fmtCOP(r.monto_reversado) + ' registrado';
+      toast(que + (r.credito_creado ? ' · saldo a favor de ' + fmtCOP(r.monto_favor) : r.debe_tercero > 0 ? ' · ' + quien + ' sigue debiendo ' + fmtCOP(r.debe_tercero) : ''));
     });
   }
   // Orden manual dentro del día (v6.0.0). El backend materializa el orden del día y hace el swap;
@@ -1042,7 +1059,7 @@ function CardResumen({ tarjeta, onDataChange }) {
     const ESTADOS_TB = {
       pendiente: ['circle', 'var(--text-3)', 'Pendiente'], bolsillo: ['check-circle', 'var(--good)', 'Bolsillo'],
       bolsillo_parcial: [null, null, 'Bolsillo parcial'], pagado: ['check-circle', 'var(--good)', 'Pagado'],
-      reversada: ['undo', 'var(--text-3)', 'Reversada'], anulada: ['ban', 'var(--text-3)', 'Anulada'],
+      reversada: ['undo', 'var(--text-3)', 'Reversada'], reversada_parcial: ['undo', 'var(--text-3)', 'Reverso parcial'], anulada: ['ban', 'var(--text-3)', 'Anulada'],
       liquidado: ['check-circle', 'var(--text-3)', 'Liquidado'],
     };
     const icoEstado = k => {
@@ -1140,7 +1157,10 @@ function CardResumen({ tarjeta, onDataChange }) {
       const isDif = c.estado === 'diferida';
       const isPaidLikePast = cicloEstaPagado && isDif;
       const interesIntl = calcInteresIntl(c);
-      const bolsilloTarget = isDif ? (c.cuotaCorte || c.valor_cop) : (c.valor_cop + (c.es_internacional && interesIntl > 0 ? interesIntl : 0));
+      // Lo que el banco devolvió (v7.1.0) ya no hay que apartarlo; un reverso total no deja nada que cubrir.
+      const reversado = Math.round(c.monto_reversado || 0);
+      const bolsilloTarget = isDif ? (c.cuotaCorte || c.valor_cop)
+        : (reversado > 0 && reversado >= c.valor_cop) ? 0 : (c.valor_cop - reversado + (c.es_internacional && interesIntl > 0 ? interesIntl : 0));
       // Diferidas: el estado es el REAL (pendiente/bolsillo/pagado), igual que las compras de 1 cuota:
       // "Cuota X de Y" ya deja claro que es diferida.
       const badgeEstado = isPaidLikePast ? 'pagado'
@@ -1153,6 +1173,9 @@ function CardResumen({ tarjeta, onDataChange }) {
       // la neutralización deja la compra en 'pagado', pero el cargo nunca entró a la facturación y
       // leerlo como "Pagado" cuenta la historia al revés.
       const estado = c.anulada ? estadoTb('anulada', { titulo: 'El banco anuló esta compra el mismo día: nunca entró a la facturación' })
+        : c.reversada && reversado > 0 && reversado < c.valor_cop ? estadoTb('reversada_parcial', {
+            titulo: 'El banco devolvió ' + fmtCOP(reversado) + ' de ' + fmtCOP(c.valor_cop) + '; ese dinero se aplicó como crédito',
+            pulsable: !c.persona_id, onClick: () => openBolsilloModal(Object.assign({}, c, { _bolsilloTarget: bolsilloTarget })) })
         : c.reversada ? estadoTb('reversada', { titulo: 'El banco devolvió esta compra; el dinero se aplicó como crédito' })
         : showAsPaid ? estadoTb('pagado')
         : estadoTb(badgeEstado, {
@@ -1625,7 +1648,7 @@ function CardResumen({ tarjeta, onDataChange }) {
       var fmtBol = (n) => esUsdBol
         ? 'USD $' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0)
         : fmtCOP(n || 0);
-      var targetCop = bolsilloCompra._bolsilloTarget || (isCuotaTarget ? (bolsilloCompra.cuotaCorte || bolsilloCompra.valor_cop) : bolsilloCompra.valor_cop);
+      var targetCop = bolsilloCompra._bolsilloTarget || (isCuotaTarget ? (bolsilloCompra.cuotaCorte || bolsilloCompra.valor_cop) : ((bolsilloCompra.valor_cop || 0) - (bolsilloCompra.monto_reversado || 0)));
       var targetUsd = isCuotaTarget && bolsilloCompra.cuotas_total
         ? (bolsilloCompra.valor_usd || 0) / bolsilloCompra.cuotas_total
         : (bolsilloCompra.valor_usd || 0);

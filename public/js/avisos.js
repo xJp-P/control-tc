@@ -49,9 +49,15 @@ function toastErr(msg) { toast(msg, 'error'); }
 // tocar, para que la confirmacion no sea a ciegas.
 function ConfirmDialog() {
   const [state, setState] = useState(null);
+  // Campo opcional de MONTO (v7.1.0, el reverso parcial): `opts.campo = { etiqueta, valor, max, nota }`.
+  // Con campo, aceptar devuelve `{ ok: true, valor }` (sigue siendo verdadero para los `if` de siempre).
+  // Va ANTES del `return null` de abajo: un hook despues de un return condicional rompe el orden de React.
+  const [campo, setCampo] = useState('');
   window.__showConfirm = (message, opts) => {
     return new Promise(resolve => {
-      setState({ message, resolve, opts: opts || {} });
+      const o = opts || {};
+      setCampo(o.campo && o.campo.valor != null ? String(o.campo.valor) : '');
+      setState({ message, resolve, opts: o });
     });
   };
   if (!state) return null;
@@ -64,6 +70,10 @@ function ConfirmDialog() {
   const cancelText = state.opts.cancelText || 'Cancelar';
   const confirmClass = state.opts.danger === false ? 'btn btn-primary' : 'btn btn-danger';
   const rs = state.opts.resumen;
+  const cp = state.opts.campo;
+  const valorCampo = cp ? (parseFloat(campo) || 0) : 0;
+  const campoMal = !!cp && (!(valorCampo > 0) || (cp.max != null && valorCampo > cp.max));
+  const aceptar = () => respond(cp ? { ok: true, valor: valorCampo } : true);
   return e('div', { className: 'modal-overlay', onClick: (ev) => { if (ev.target === ev.currentTarget && !isInfo) respond(false); } },
     e('div', { className: 'modal v7 modal-chico', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
       e('div', { className: 'modal-cab' },
@@ -76,12 +86,18 @@ function ConfirmDialog() {
         rs && e('div', { className: 'av-resumen' },
           e('span', null, e('span', { className: 'n' }, rs.nombre), rs.detalle && e('span', { className: 's' }, rs.detalle)),
           rs.valor != null && e('span', { className: 'v' }, rs.valor)),
+        cp && e('div', { className: 'form-group av-campo' },
+          e('label', { className: 'form-label' }, cp.etiqueta || 'Monto'),
+          e(MoneyInput, { value: campo, onChange: v => setCampo(v) }),
+          campoMal
+            ? e('div', { className: 'form-hint error' }, cp.max != null && valorCampo > cp.max ? 'No puede ser mayor que ' + fmtCOP(cp.max) + '.' : 'Escribe un monto mayor que cero.')
+            : cp.nota && e('div', { className: 'form-hint' }, typeof cp.nota === 'function' ? cp.nota(valorCampo) : cp.nota)),
         e('div', { className: 'modal-actions' },
           isInfo
             ? e('button', { type: 'button', className: 'btn btn-primary', onClick: () => respond(true) }, state.opts.confirmText || 'Entendido')
             : [
                 e('button', { key: 'c', type: 'button', className: 'btn', onClick: () => respond(false) }, cancelText),
-                e('button', { key: 'k', type: 'button', className: confirmClass, onClick: () => respond(true) }, confirmText)
+                e('button', { key: 'k', type: 'button', className: confirmClass, disabled: campoMal, onClick: aceptar }, confirmText)
               ])))
   );
 }

@@ -69,14 +69,18 @@ function MisCompras({ tarjetas }) {
     const nuevas = [], anteriores = [];
 
     compras.forEach(c => {
-      if (c.persona_id != null || c.anulada || c.reversada) return;
+      // Un reverso TOTAL no deja gasto; uno PARCIAL (v7.1.0) deja lo que el banco no devolvio. Una
+      // reversada sin monto registrado es de antes de existir el parcial: era total.
+      const rev = c.reversada ? Math.round(c.monto_reversado || 0) : 0;
+      const parcial = rev > 0 && rev < Math.round(c.valor_cop || 0);
+      if (c.persona_id != null || c.anulada || (c.reversada && !parcial)) return;
       // Lo que va a cuotas se cuenta una sola vez, desde su plan: aqui solo entran las compras directas.
       if (c.estado === 'diferida' || c.sin_gracia_cuota1 || esSellada(c)) return;
       const totalGrupo = c.grupo_id ? compras.filter(x => x.grupo_id === c.grupo_id).reduce((s, x) => s + (x.valor_cop || 0), 0) : 0;
       nuevas.push({
         id: 'c' + c.id, fecha: c.fecha, nombre: c.descripcion,
-        valor: Math.round(c.valor_cop || 0), usd: !c.valor_cop && c.valor_usd > 0 ? c.valor_usd : 0,
-        detalle: [totalGrupo > c.valor_cop ? 'Tu parte de ' + fmtCOP(totalGrupo) : null, c.nota_personal],
+        valor: Math.round(c.valor_cop || 0) - (parcial ? rev : 0), usd: !c.valor_cop && c.valor_usd > 0 ? c.valor_usd : 0,
+        detalle: [totalGrupo > c.valor_cop ? 'Tu parte de ' + fmtCOP(totalGrupo) : null, parcial ? 'El banco devolvió ' + fmtCOP(rev) : null, c.nota_personal],
       });
     });
 

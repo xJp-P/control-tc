@@ -118,7 +118,13 @@ function Terceros({ tarjeta }) {
   //  · recargo intl en vivo → compra internacional normal (Bancolombia Visa).
   // PUNTO ÚNICO a propósito: esta fórmula estaba copiada en 6 sitios y YA estaba desincronizada (dos de
   // ellos ni sumaban el intl). Todo consumidor debe llamar aquí — es el espejo de objetivoBolsilloCop.
-  const objetivoTerceroCop = (c) => (c.valor_cop || 0) + Math.round(c.interes_sellado || 0) + calcInteresIntlTercero(c);
+  // v7.1.0: lo que el banco devolvió de la compra (monto_reversado) ya no lo debe el tercero; un reverso
+  // TOTAL no deja nada (tampoco su interés). Espejo de objetivoBolsilloCop en el backend.
+  const objetivoTerceroCop = (c) => {
+    const rev = Math.round(c.monto_reversado || 0);
+    if (rev > 0 && rev >= Math.round(c.valor_cop || 0)) return 0;
+    return (c.valor_cop || 0) - rev + Math.round(c.interes_sellado || 0) + calcInteresIntlTercero(c);
+  };
 
   // Reparto de UNA cuota de diferida entre lo ya reembolsado y lo que sigue debiendo. PROPORCIONAL
   // desde el 24-ago-2026: antes era TODO-O-NADA y una cuota a medias contaba ENTERA como pendiente
@@ -418,7 +424,7 @@ function Terceros({ tarjeta }) {
             });
           });
         } else {
-          const falta = Math.round((c.valor_cop || 0) - (c.monto_bolsillo || 0));
+          const falta = Math.round((c.valor_cop || 0) - (c.monto_reversado || 0) - (c.monto_bolsillo || 0));
           if (falta > 0) deudas.push({ key: String(c.id), id: c.id, cuota_num: null, max: falta, etiqueta: c.descripcion });
         }
       });
