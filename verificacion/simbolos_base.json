@@ -186,7 +186,7 @@
     {
       "nombre": "ConfirmDialog",
       "tipo": "function",
-      "lineas": 38,
+      "lineas": 54,
       "pieza": "js/avisos.js"
     },
     {
@@ -210,7 +210,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 913,
+      "lineas": 918,
       "pieza": "js/changelog.js"
     },
     {
@@ -246,7 +246,7 @@
     {
       "nombre": "CardResumen",
       "tipo": "function",
-      "lineas": 1733,
+      "lineas": 1756,
       "pieza": "js/resumen.js"
     },
     {
@@ -306,7 +306,7 @@
     {
       "nombre": "MisCompras",
       "tipo": "function",
-      "lineas": 203,
+      "lineas": 207,
       "pieza": "js/mis_compras.js"
     },
     {
@@ -324,7 +324,7 @@
     {
       "nombre": "Terceros",
       "tipo": "function",
-      "lineas": 482,
+      "lineas": 488,
       "pieza": "js/terceros.js"
     },
     {
