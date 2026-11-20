@@ -38,6 +38,13 @@ const cop = (n) => '$' + Math.round(n).toLocaleString('es-CO');
 // COPIA NUEVA de produccion, asi que sembrar solo en la copia que ELIGE el escenario no sirve de
 // nada: hay que repetirlo en la copia donde el escenario se EJECUTA. Ese fue justo el fallo de la
 // primera version de esta siembra.
+// Una compra en el ciclo A CONCILIAR, cuando la BD no trae ninguna (pasa justo tras pagar un mes: el
+// siguiente todavia no tiene movimientos). Se repite igual en cada copia que la necesite.
+function sembrarCompraEn(db, tarjetaId, ciclo) {
+  db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, estado, ciclo) VALUES (?,?, 'R7 COMPRA SEMBRADA', 85000, 'pendiente', ?)")
+    .run(tarjetaId, ciclo + '-05', ciclo);
+}
+
 function sembrarPrevioImpago(db, tarjetaId, cicloPrevio) {
   db.prepare("UPDATE extractos SET monto_pagado=0 WHERE tarjeta_id=? AND ciclo=?").run(tarjetaId, cicloPrevio);
   db.prepare("DELETE FROM pagos WHERE tarjeta_id=? AND ciclo=? AND tipo='abono_extracto'").run(tarjetaId, cicloPrevio);
@@ -156,6 +163,19 @@ const R7 = {
           break;
         }
       }
+      // ULTIMA SIEMBRA: ningun ciclo siguiente tiene compras todavia (la BD real del 19-nov-2026: octubre
+      // pagado y diciembre sin movimientos). Se siembra una en el siguiente del primer pendiente, en vez
+      // de declarar el caso sin datos.
+      if (!previoImpago) {
+        const p = db.prepare("SELECT tarjeta_id, ciclo FROM extractos WHERE estado != 'pagado' AND COALESCE(pago_minimo,0) > 0 ORDER BY ciclo ASC").get();
+        if (p) {
+          const [y, m] = p.ciclo.split('-').map(Number);
+          const sig = (m === 12 ? y + 1 : y) + '-' + String(m === 12 ? 1 : m + 1).padStart(2, '0');
+          sembrarCompraEn(db, p.tarjeta_id, sig);
+          sembrarPrevioImpago(db, p.tarjeta_id, p.ciclo);
+          previoImpago = { tarjeta_id: p.tarjeta_id, ciclo: sig, sembrado: true, cicloPrevio: p.ciclo, compraSembrada: true };
+        }
+      }
       return { intl, previoImpago };
     }
 
@@ -257,6 +277,7 @@ const R7 = {
           if (esc.previoImpago.sembrado && esc.previoImpago.cicloPrevio) {
             sembrarPrevioImpago(db, tarjeta_id, esc.previoImpago.cicloPrevio);
           }
+          if (esc.previoImpago.compraSembrada) sembrarCompraEn(db, tarjeta_id, ciclo);
           const { r, pmPrev, pmOficial } = await correr(port, db, tarjeta_id, ciclo);
           const donde = ' (tarjeta ' + tarjeta_id + ', ciclo ' + ciclo + ')';
           if (!r) { chk('escenario B' + donde, false, 'no se pudo preparar'); return; }
