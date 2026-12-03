@@ -4895,7 +4895,70 @@ const F28 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28];
+// ─── F29: "Reprogramar saldo" en un plan con abonos a capital ───────────────────────────────────────
+//
+// POR QUE EXISTE (v7.1.0): el endpoint de reprogramar el saldo rechaza con 400 un plan con abonos a
+// capital, pero el boton de la fila y el del detalle seguian activos: el usuario pulsaba y recibia un
+// error. Los dos leen el mismo helper (motivoNoReprogramable) y el mismo flag del backend
+// (tiene_abono_capital, que R15 comprueba en la lista y en el detalle).
+const F29_CON_ABONO = { id: 831, etiqueta: 'PLAN CON ABONO F29', monto: 600000, tasa_mv: 0.02, num_cuotas: 6, fecha_compra: '2026-06-01', estado: 'activo',
+  saldoActual: 200000, cuotaCorte: 100000, cuotasRestantes: 2, ciclos: ['2026-07', '2026-08'], compra_id: 931, grupo_id: null, es_de_tercero: false, persona_id: null,
+  monto_bolsillo: 0, bolsillo_por_cuota: {}, bloqueo_banco: null, es_usd_pura: false, tiene_abono_parcial: false, tiene_abono_capital: true, tercero_con_reembolso: false, reprog_total: null };
+const F29_SIN_ABONO = Object.assign({}, F29_CON_ABONO, { id: 832, etiqueta: 'PLAN SIN ABONO F29', compra_id: 932, tiene_abono_capital: false });
+const F29_DETALLE = Object.assign({}, F29_CON_ABONO, {
+  resumen: { cuotaCapitalFija: 100000, totalIntereses: 0, saldoActual: 200000 },
+  abonos: [{ id: 1, fecha: '2026-07-15', monto: 100000, notas: null }],
+  amortizacion: [
+    { numCuota: 1, fechaCorte: '2026-07-30', dias: 30, saldoInicial: 600000, interesPeriodo: 0, interesTotal: 0, cuotaCapital: 100000, abonoCapital: 100000, totalPagar: 100000 },
+    { numCuota: 2, fechaCorte: '2026-08-30', dias: 31, saldoInicial: 400000, interesPeriodo: 0, interesTotal: 0, cuotaCapital: 100000, totalPagar: 100000 },
+  ] });
+const F29 = {
+  id: 'F29',
+  nombre: 'Un plan con abonos a capital no ofrece "Reprogramar saldo" (fila y detalle)',
+  medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const filaDe = (arbol, nombre) => buscarNodo(arbol, n => n.type === 'tr' && textoDe(n).indexOf(nombre) !== -1);
+    const reprogDe = (nodo) => buscarNodo(nodo, n => n.type === 'button' && /eprogramar|abonos a capital|saldo/i.test(String((n.props && n.props.title) || '')) && !/Eliminar|Editar/.test(String(n.props.title)));
+    let r;
+    try { r = dibujarCardResumen(raiz, { diferidas: [F29_CON_ABONO, F29_SIN_ABONO] }); }
+    catch (e) { return resultado(false, {}, ['FALLO renderizando CardResumen: ' + e.message]); }
+    const fCon = filaDe(r.arbol, 'PLAN CON ABONO F29'), fSin = filaDe(r.arbol, 'PLAN SIN ABONO F29');
+    if (!fCon || !fSin) return resultado(false, {}, ['FALLO de sanidad: las diferidas sembradas no llegaron a la tabla -> ningun aserto valdria']);
+    const bCon = reprogDe(fCon), bSin = reprogDe(fSin);
+    cifras.fila = bCon ? String(bCon.props.title).slice(0, 60) : 'sin boton';
+    if (!bCon) F('[FILA]: el plan con abonos no tiene el boton de reprogramar (ni desactivado)');
+    else {
+      if (!bCon.props.disabled) F('[FILA]: el boton de reprogramar de un plan con abonos a capital quedo ACTIVO -> el backend lo rechaza con 400');
+      if (!/abonos a capital/i.test(String(bCon.props.title))) F('[FILA]: el boton desactivado no dice el motivo (title: "' + bCon.props.title + '")');
+    }
+    // Control: el mismo plan sin abonos sigue ofreciendolo.
+    if (!bSin) F('[FILA/PAR]: el plan sin abonos perdio el boton de reprogramar');
+    else if (bSin.props.disabled) F('[FILA/PAR]: el plan SIN abonos quedo con el boton desactivado (title: "' + bSin.props.title + '")');
+    // El detalle abierto: su boton lee el mismo helper.
+    try {
+      const rd = dibujarCardResumen(raiz, { diferidas: [F29_CON_ABONO, F29_SIN_ABONO], selDiferida: 831, detalleDiferida: F29_DETALLE });
+      const btn = buscarNodo(rd.arbol, n => n.type === 'button' && String((n.props && n.props.className) || '').indexOf('btn-ghost') !== -1 && /abonos a capital|eprogramar|plan completo/i.test(String(n.props.title || '')));
+      cifras.detalle = btn ? String(btn.props.title).slice(0, 60) : 'sin boton';
+      if (!btn) F('[DETALLE]: el detalle del plan no muestra su boton de reprogramar');
+      else if (!btn.props.disabled || !/abonos a capital/i.test(String(btn.props.title))) F('[DETALLE]: el boton del detalle quedo activo o sin motivo (title: "' + btn.props.title + '", disabled: ' + !!btn.props.disabled + ')');
+    } catch (e) { F('[DETALLE]: excepcion renderizando el detalle: ' + e.message); }
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'motivoNoReprogramable deja de mirar los abonos a capital (el boton vuelve a ofrecer algo que el backend rechaza)',
+  mutar(raiz) {
+    const { piezas } = piezasEnOrden(raiz);
+    const pieza = piezas.find(p => p.ruta && p.fuente && p.fuente.indexOf('function motivoNoReprogramable') !== -1);
+    if (!pieza) throw new Error('no se encontro la pieza que declara motivoNoReprogramable');
+    const src = leer(pieza.ruta);
+    const aguja = 'if (d.tiene_abono_capital) return ';
+    if (src.split(aguja).length !== 2) throw new Error('no se encontro (una sola vez) el motivo de los abonos a capital');
+    fs.writeFileSync(pieza.ruta, src.replace(aguja, 'if (false) return '), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;

@@ -156,7 +156,6 @@ const R13 = {
         // (I) Reversos: uno ya aplicado en la app (aviso BAJA) y su par sin aplicar (ALTA).
         const reversada = db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, estado, ciclo, reversada) VALUES (?, '2029-02-12', 'R13 REVERSADA', 12345, 'pendiente', ?, 1)").run(T, C).lastInsertRowid;
         const porReversar = db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, estado, ciclo) VALUES (?, '2029-02-13', 'R13 POR REVERSAR', 23456, 'pendiente', ?)").run(T, C).lastInsertRowid;
-        require(path.join(raiz, 'backend', 'helpers', 'banco.js')).clearBancoCache();
 
         // (B) El desglose: cada causa presente y el total al peso con el interes del pago minimo.
         const rm = await pedir(port, 'GET', '/api/ia/movimientos?tarjeta_id=' + T + '&ciclo=' + C, null, 20000);

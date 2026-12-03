@@ -14,7 +14,8 @@
 //   [2] el mes siguiente cobra menos interes en la del abono (saldo mas bajo);
 //   [3] la deuda de la tarjeta baja exactamente en lo abonado;
 //   [4] la pestana Diferidas (lista y detalle) muestra el saldo real, las cuotas que quedan y el abono;
-//   [5] las proyecciones ya no cuentan cuotas despues de que el plan termina.
+//   [5] las proyecciones ya no cuentan cuotas despues de que el plan termina;
+//   [6] la lista y el detalle marcan el plan con abonos (su saldo no se reprograma: el endpoint lo rechaza).
 
 const path = require('path');
 const fs = require('fs');
@@ -41,11 +42,9 @@ const R15 = {
     let total = 0, ok = 0;
     const chk = (nombre, cond, detalle) => { total++; if (cond) ok++; else notas.push('FALLO [' + nombre + ']: ' + detalle); };
     try {
+      // La cache de banco por id de tarjeta la limpia conApp al abrir la copia: sin eso, la tarjeta de R15
+      // heredaba las reglas Bancolombia de la que sembro R11 con el mismo id (lib.js).
       await conApp(raiz, 'R15', async (port, db) => {
-        // helpers/banco.js recuerda POR ID de tarjeta si es Bancolombia, y ese recuerdo vive todo el proceso.
-        // En la suite cada detector siembra en su propia copia de la BD, y la primera tarjeta sembrada recibe
-        // el MISMO id en todas: sin limpiar, la tarjeta de R15 heredaba las reglas Bancolombia de la de R11.
-        require(path.join(raiz, 'backend', 'helpers', 'banco.js')).clearBancoCache();
         const A = sembrar(db, 'R15 CON ABONO', true), B = sembrar(db, 'R15 SIN ABONO', false);
         const ext = async (t, ciclo) => ((await pedir(port, 'GET', '/api/extractos?tarjeta_id=' + t)).j || []).find(x => x.ciclo === ciclo) || {};
         const minA7 = Number((await ext(A.T, '2026-07')).pago_minimo), minB7 = Number((await ext(B.T, '2026-07')).pago_minimo);
@@ -81,6 +80,12 @@ const R15 = {
         const detB = (await pedir(port, 'GET', '/api/diferidas/' + B.D)).j || {};
         chk('4 un plan sin abonos no cambia (sin campo de abono en ninguna fila)', (detB.amortizacion || []).length === 12 && !(detB.amortizacion || []).some(r => 'abonoCapital' in r),
           'filas ' + (detB.amortizacion || []).length);
+        // [6] El plan con abonos avisa que su saldo no se puede reprogramar (el endpoint lo rechaza con 400):
+        //     el MISMO flag en la lista y en el detalle, que es lo que lee el boton de la fila y el del detalle.
+        chk('6 la lista marca el plan con abonos a capital', fA.tiene_abono_capital === true && fB.tiene_abono_capital === false,
+          'tiene_abono_capital con abono ' + fA.tiene_abono_capital + ', sin abono ' + fB.tiene_abono_capital);
+        chk('6 el detalle lo marca igual que la lista', det.tiene_abono_capital === true && detB.tiene_abono_capital === false,
+          'tiene_abono_capital con abono ' + det.tiene_abono_capital + ', sin abono ' + detB.tiene_abono_capital);
         // [5] Proyecciones: el plan con abono termina en septiembre.
         const proy = async t => { const r = (await pedir(port, 'GET', '/api/proyecciones?tarjeta_id=' + t + '&meses=6')).j; return Array.isArray(r) ? r : (r && r.proyeccion) || []; };
         const pA = await proy(A.T), pB = await proy(B.T);
@@ -91,8 +96,8 @@ const R15 = {
       });
     } catch (e) { chk('copia', false, 'excepcion: ' + e.message); }
     cifras.asertos = total;
-    if (total < 10) notas.push('FALLO: solo se ejecutaron ' + total + ' asertos de 10 -> el detector se quedo corto');
-    return resultado(ok === total && total >= 10, cifras, notas);
+    if (total < 12) notas.push('FALLO: solo se ejecutaron ' + total + ' asertos de 12 -> el detector se quedo corto');
+    return resultado(ok === total && total >= 12, cifras, notas);
   },
   defecto: 'el motor vuelve a sumar el abono a capital a la cuota del mes (el mes lo factura y la deuda no baja)',
   mutar(raiz) {

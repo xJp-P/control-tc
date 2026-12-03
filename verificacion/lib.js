@@ -160,6 +160,12 @@ function conApp(raiz, sufijo, fn) {
   // reutilizan los MISMOS archivos .db mientras las conexiones de la primera siguen abiertas, y el
   // control negativo "detecta" por un disk I/O error en vez de por el defecto que se le inyecto.
   const bd = copiarBd('W' + sufijo + '_' + path.basename(raiz));
+  // helpers/banco.js recuerda POR ID de tarjeta su banco y sus banderas, y ese recuerdo vive todo el
+  // proceso. Cada detector siembra en su PROPIA copia, y la primera tarjeta sembrada recibe el mismo id
+  // en todas: sin limpiar, una tarjeta heredaba el banco de la que sembro el detector anterior (asi
+  // R15 heredo las reglas Bancolombia de R11). Se limpia aqui, una vez, para todos los detectores.
+  const banco = require(path.join(raiz, 'backend', 'helpers', 'banco.js'));
+  if (typeof banco.clearBancoCache === 'function') banco.clearBancoCache();
   const { app, db } = createApp(bd.destino);
   return new Promise((resolve, reject) => {
     const srv = app.listen(0, '127.0.0.1', async () => {

@@ -23,14 +23,11 @@ const { conApp, pedir, resultado, leer } = require('../lib');
 const r2 = (n) => Math.round(n * 100) / 100;
 const casi = (a, b) => Math.abs(Number(a) - Number(b)) < 0.011;
 
-// Siembra una tarjeta y LIMPIA la cache de banco: es por id y vive lo que vive el proceso, y todos los
-// detectores siembran sobre copias de la MISMA BD -> la tarjeta de otro detector pudo dejar cacheado
-// este mismo id con otro banco o sin la bandera de gracia.
+// Siembra una tarjeta. La cache de banco (por id, vive lo que vive el proceso) ya la limpia conApp para
+// todos los detectores al abrir cada copia: aqui no hace falta repetirlo.
 function sembrarTarjeta(raiz, db, nombre, banco, franquicia, difiere, tasa) {
-  const id = db.prepare(`INSERT INTO tarjetas (nombre, banco, franquicia, dia_corte, dia_pago, cupo_total, tasa_mv_avances, tasa_mv_diferidas, estado, difiere_intereses_cuota1)
-                         VALUES (?,?,?,30,16,40000000,?,?,'activa',?)`).run(nombre, banco, franquicia, tasa, tasa, difiere).lastInsertRowid;
-  require(path.join(raiz, 'backend', 'helpers', 'banco.js')).clearBancoCache();
-  return id;
+  return db.prepare(`INSERT INTO tarjetas (nombre, banco, franquicia, dia_corte, dia_pago, cupo_total, tasa_mv_avances, tasa_mv_diferidas, estado, difiere_intereses_cuota1)
+                     VALUES (?,?,?,30,16,40000000,?,?,'activa',?)`).run(nombre, banco, franquicia, tasa, tasa, difiere).lastInsertRowid;
 }
 
 function sembrarDiferida(db, tj, etiqueta, monto, tasa, n, fechaCompra, primerCorte) {
