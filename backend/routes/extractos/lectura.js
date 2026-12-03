@@ -36,7 +36,8 @@ module.exports = function(router, ctx) {
 
     const diferidasAll = db.prepare("SELECT * FROM diferidas WHERE tarjeta_id=? AND estado='activo'").all(tarjeta_id);
     diferidasAll.forEach(d => {
-      const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, null, nuOptsDif(db, d));
+      const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte,
+        db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id), nuOptsDif(db, d));
       amort.tabla.forEach(r => ciclosConDeuda.add(r.fechaCorte.slice(0, 7)));
     });
 

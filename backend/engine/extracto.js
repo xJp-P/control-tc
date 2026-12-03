@@ -71,7 +71,8 @@ function calcExtracto(db, tarjetaId, cicloStr, incluirPagadas) {
     const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonosDif, nuOptsDif(db, d));
     const cuotaIdx = amort.tabla.findIndex(r => r.fechaCorte.slice(0, 7) >= cicloStr);
     if (cuotaIdx !== -1) {
-      saldoTotalDiferidas += (cuotaIdx > 0 ? Math.max(0, amort.tabla[cuotaIdx - 1].saldoInicial - amort.tabla[cuotaIdx - 1].cuotaCapital) : d.monto);
+      // El saldo tras la cuota anterior descuenta tambien lo abonado a capital en ese periodo (v7.1.0).
+      saldoTotalDiferidas += (cuotaIdx > 0 ? Math.max(0, amort.tabla[cuotaIdx - 1].saldoInicial - amort.tabla[cuotaIdx - 1].cuotaCapital - (amort.tabla[cuotaIdx - 1].abonoCapital || 0)) : d.monto);
     }
     const cuota = amort.tabla.find(r => r.fechaCorte.slice(0, 7) === cicloStr);
     if (cuota) {

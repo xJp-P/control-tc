@@ -29,8 +29,11 @@ module.exports = function(router, ctx) {
     sql += ' ORDER BY created_at DESC';
     const diferidas = db.prepare(sql).all(...params);
     const hoyDif = hoyLocal();
+    // Los abonos a capital del plan entran en su amortizacion (v7.1.0): sin ellos la pestana mostraba el
+    // saldo y las cuotas restantes como si nunca se hubiera abonado, distinto del extracto y la deuda.
+    const abonosDe = id => db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(id);
     const result = diferidas.map(d => {
-      const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, null, nuOptsDif(db, d));
+      const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonosDe(d.id), nuOptsDif(db, d));
       const cuotaCiclo = ciclo
         ? amort.tabla.find(r => r.fechaCorte.slice(0, 7) === ciclo)
         : amort.tabla.find(r => r.fechaCorte >= hoyDif);
@@ -126,12 +129,13 @@ module.exports = function(router, ctx) {
   router.get('/:id', (req, res) => {
     const d = db.prepare('SELECT * FROM diferidas WHERE id=?').get(req.params.id);
     if (!d) return res.status(404).json({ error: 'Diferida no encontrada' });
-    const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, null, nuOptsDif(db, d));
+    const abonos = db.prepare('SELECT id, fecha, monto, notas FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id);
+    const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonos, nuOptsDif(db, d));
     // Info de la compra vinculada para la UI de "Reprogramar Cuotas" (necesita el compra_id para el
     // POST /compras/:id/reprogramar-saldo y saber si es elegible: no grupo, no tercero, no USD pura).
     const compraVinc = db.prepare('SELECT id, grupo_id, persona_id, valor_cop, valor_usd, monto_abonado, ciclo FROM compras WHERE diferida_id=? ORDER BY id LIMIT 1').get(d.id);
     res.json({
-      ...d, amortizacion: amort.tabla, resumen: amort.resumen,
+      ...d, amortizacion: amort.tabla, resumen: amort.resumen, abonos,
       compra_id: compraVinc ? compraVinc.id : null,
       grupo_id: compraVinc ? compraVinc.grupo_id : null,
       es_de_tercero: !!(compraVinc && compraVinc.persona_id),

@@ -44,7 +44,8 @@ module.exports = function(db) {
       });
 
       diferidasActivas.forEach(d => {
-        const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, null, nuOptsDif(db, d));
+        const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte,
+          db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id), nuOptsDif(db, d));
         const cuota = amort.tabla.find(r => r.fechaCorte.slice(0, 7) === mesStr);
         if (cuota) { totalDiferidas += cuota.totalPagar; interesesDiferidas += cuota.interesTotal; }
       });

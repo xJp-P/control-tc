@@ -179,16 +179,19 @@ function calcularAmortizacionDiferida(monto, tasaMV, numCuotas, fechaCompra, fec
     if (i === 0) interesTotal += interesArrastrado;
 
     const capitalDeEstaCuota = (capitalMapa && capitalMapa[i + 1] != null) ? capitalMapa[i + 1] : cuotaCapitalFija;
-    let cuotaCapital = Math.min(capitalDeEstaCuota, saldoInicial);
-    // Lo FACTURADO es la cuota del plan; un abono anticipado no se factura (se paga al hacerlo).
+    const cuotaCapital = Math.min(capitalDeEstaCuota, saldoInicial);
+    // Lo FACTURADO es la cuota del plan; un abono a capital NO se factura: ya se pago al hacerlo.
     const capFacturado = cuotaCapital;
 
+    // Abono a capital dentro del periodo de esta cuota (uno propio desde "Abono a capital", o uno que
+    // aplico el banco, como el excedente de los pagos de oct-2026 a una diferida de junio). Baja el
+    // saldo DESPUES de la cuota del mes: el banco factura la cuota completa y lo abonado acorta el plan
+    // (se conserva la cuota base, igual que el extracto de nov-2026). Hasta v7.1.0 se sumaba a
+    // cuotaCapital y el mes lo FACTURABA: el minimo y la deuda subian en lo abonado hasta sellar el mes.
+    // Va en su propio campo, y solo en la fila que lo tiene, para que el resto de las tablas no cambie.
     const abonosAntes = abonosList.filter(a => a.fecha < fechaCorte && a.fecha >= (i === 0 ? fechaCompra : addMonths(fechaPrimerCorte, i - 1)));
     const montoAbonosAntes = abonosAntes.reduce((s, a) => s + a.monto, 0);
-    if (montoAbonosAntes > 0) {
-      cuotaCapital += montoAbonosAntes;
-      cuotaCapital = Math.min(cuotaCapital, saldoInicial);
-    }
+    const abonoCapital = montoAbonosAntes > 0 ? Math.min(montoAbonosAntes, Math.max(0, saldoInicial - cuotaCapital)) : 0;
 
     const totalPagar = interesTotal + cuotaCapital;
 
@@ -199,10 +202,11 @@ function calcularAmortizacionDiferida(monto, tasaMV, numCuotas, fechaCompra, fec
       interesTotal: Math.round(interesTotal * 100) / 100,
       interesCuotaFacturada: Math.round(interesCuotaFacturada * 100) / 100,
       cuotaCapital: Math.round(cuotaCapital * 100) / 100,
+      ...(abonoCapital > 0 ? { abonoCapital: Math.round(abonoCapital * 100) / 100 } : {}),
       totalPagar: Math.round(totalPagar * 100) / 100
     });
 
-    saldoInicial = Math.max(0, saldoInicial - cuotaCapital);
+    saldoInicial = Math.max(0, saldoInicial - cuotaCapital - abonoCapital);
     fechaAnterior = fechaCorte;
     capFacturadoPrev = capFacturado;
   }

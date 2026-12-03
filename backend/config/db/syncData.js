@@ -50,7 +50,9 @@ function syncData(db) {
   //    una cuota cuyo corte ya pasó puede estar pendiente de pago en el extracto.
   const diferidasActivas = db.prepare("SELECT * FROM diferidas WHERE estado='activo'").all();
   diferidasActivas.forEach(d => {
-    const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, null, nuOptsDif(db, d));
+    // Con sus abonos: un plan que el abono acorto se liquida al pagar su ULTIMA cuota real (v7.1.0).
+    const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte,
+      db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id), nuOptsDif(db, d));
     if (amort.resumen.saldoActual > 0) return;
     const ciclos = [...new Set(amort.tabla.map(c => c.fechaCorte.slice(0, 7)))];
     const allPaid = ciclos.every(ciclo => {

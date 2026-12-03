@@ -1287,12 +1287,17 @@ function CardResumen({ tarjeta, onDataChange }) {
       // detalle): dos superficies, un solo criterio y un solo origen de datos para el modal.
       const noElegible = motivoNoReprogramable(dd);
       const uniforme = planEsUniforme(dd);
+      // Abonos a capital (v7.1.0): la columna y la franja solo aparecen en un plan que los tiene, con el
+      // mismo diseno del detalle de Avances. El abono baja el saldo desde la cuota siguiente y no se factura.
+      const conAbonos = dd.amortizacion.some(r => (r.abonoCapital || 0) > 0);
       const filas = dd.amortizacion.map(r => {
         // El interés diferido no lo envía el backend: es lo que la cuota cobra por encima de su período.
         const diferido = (r.interesTotal || 0) - (r.interesPeriodo || 0);
         return e('tr', { key: r.numCuota, className: claseCuota(r) },
           e('td', { className: 'l' }, r.numCuota + desfase), e('td', { className: 'l' }, fechaCuota(r)), e('td', { className: 'x-dias' }, r.dias),
-          e('td', null, fm(r.saldoInicial)), e('td', null, fd(r.interesPeriodo)),
+          e('td', null, fm(r.saldoInicial)),
+          conAbonos && e('td', { className: 'abono' }, r.abonoCapital > 0 ? fm(r.abonoCapital) : null),
+          e('td', null, fd(r.interesPeriodo)),
           e('td', { className: 'x-dif' }, diferido > 0.005 ? fd(diferido) : null),
           e('td', null, fd(r.interesTotal)), e('td', null, fm(r.cuotaCapital)), e('td', { className: 'tot' }, fm(r.totalPagar)));
       });
@@ -1307,7 +1312,10 @@ function CardResumen({ tarjeta, onDataChange }) {
         avancePlan(dd.amortizacion, '--s-diferidas', r => r.totalPagar, fm, desfase),
         dd.resumen && e('div', { className: 'tb-kpis' },
           kv('Cuota capital fija', fm(dd.resumen.cuotaCapitalFija)), kv('Total intereses', fd(dd.resumen.totalIntereses)), kv('Saldo actual', fm(dd.resumen.saldoActual))),
-        cro([['#', 'l'], ['Corte', 'l'], ['Días', 'x-dias'], ['Saldo inicial'], ['Int. período'], ['Int. diferido', 'x-dif'], ['Int. total'], ['Capital'], ['Total a pagar']], filas))));
+        dd.abonos && dd.abonos.length > 0 && e('div', { className: 'tb-abonos' },
+          e('span', { className: 'k' }, 'Abonos a capital'),
+          dd.abonos.map(ab => e('span', { key: ab.id, className: 'tb-abono solo ds-num', title: ab.notas || undefined }, fc(ab.fecha) + ' · ', e('b', null, fm(ab.monto))))),
+        cro([['#', 'l'], ['Corte', 'l'], ['Días', 'x-dias'], ['Saldo inicial']].concat(conAbonos ? [['Abonos']] : [], [['Int. período'], ['Int. diferido', 'x-dif'], ['Int. total'], ['Capital'], ['Total a pagar']]), filas))));
     };
     const detalleAvance = (ad) => {
       const r = ad.resumen;
