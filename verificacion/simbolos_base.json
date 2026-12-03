@@ -210,7 +210,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 918,
+      "lineas": 919,
       "pieza": "js/changelog.js"
     },
     {
@@ -246,7 +246,7 @@
     {
       "nombre": "CardResumen",
       "tipo": "function",
-      "lineas": 1756,
+      "lineas": 1764,
       "pieza": "js/resumen.js"
     },
     {

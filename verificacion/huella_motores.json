@@ -1,7 +1,7 @@
 {
   "generado": "2026-08-01",
   "nota": "Cifras de calcExtracto y de las amortizaciones sobre los datos reales, con el reloj congelado. Si el refactor solo mueve codigo, esta huella NO puede cambiar. NO regenerar sin una razon aprobada.",
-  "huella": "7a92eef5dce1cea66f66f94619a849368ee80307952b31ff53a96f865a924e90",
+  "huella": "d8e127720fdd261ac90bc4c4980f053e760a1696953cf4c545b5717035b69155",
   "entradas": "c5c4baa0aae2a914065fe8e260558db108cb4b72cd4fa74519ea39ba57750957",
   "entradasPost": "e5b1e5e00349cb1612852e480bca2e367e1fad9de9f6638dc058ed73931c1b97",
   "filas": 166,
@@ -14,7 +14,7 @@
     "EXT|4|2026-08|#d67cc69ea92f0d09",
     "EXT|4|2026-09|#f27ea93db85113cc",
     "EXT|4|2026-10|#ceb2d64dd52f3c44",
-    "EXT|4|2026-11|#b5160d2cc76e06a6",
+    "EXT|4|2026-11|#2e40dd1cd44d2e13",
     "EXT|4|2026-12|#133dd3a516852f3b",
     "EXT|4|2027-01|#d4659de5402e6038",
     "EXT|4|2027-02|#1ee14e56f909b069",

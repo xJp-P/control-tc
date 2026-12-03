@@ -28,7 +28,8 @@ const DETECTORES = []
   .concat(require('./detectores/conciliacion'))
   .concat(require('./detectores/bancolombia'))
   .concat(require('./detectores/ia_contexto'))
-  .concat(require('./detectores/reversos'));
+  .concat(require('./detectores/reversos'))
+  .concat(require('./detectores/abonos'));
 
 async function principal() {
   const L = console.log;
