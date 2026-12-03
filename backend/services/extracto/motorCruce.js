@@ -131,6 +131,28 @@ function parsearTabular(texto, opts) {
   return out;
 }
 
+// Lineas de PLANES (compras a cuotas y avances) con el SALDO PENDIENTE que el banco imprime al final:
+//   "[aut] DD/MM/YYYY DESCRIPCION $ VALOR N/M $ CUOTA x,xxxx % xx,xxxx % $ SALDO"   (Bancolombia)
+// Solo planes de verdad (M >= 2) y solo valores positivos. El valor es el de la COMPRA, la cuota es el
+// capital del mes y el saldo, lo que queda por pagar tras esa cuota (y tras los abonos del periodo).
+const RE_PLAN = /^(?:\d{4,8}\s+)?(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(.+?)\s+\$\s*(\d[\d.]*(?:,\d{1,2})?)\s+(\d{1,3})\/(\d{1,3})\s+\$\s*(\d[\d.]*(?:,\d{1,2})?)\s.*\$\s*(\d[\d.]*(?:,\d{1,2})?)\s*$/;
+function parsearPlanesTabular(texto) {
+  const out = [];
+  String(texto || '').split(/\r?\n/).forEach(raw => {
+    const m = raw.trim().match(RE_PLAN);
+    if (!m) return;
+    const n = parseInt(m[6], 10), M = parseInt(m[7], 10);
+    if (!(M >= 2 && n >= 1 && n <= M)) return;
+    const valor = parseMontoCol(m[5]), cuota = parseMontoCol(m[8]), saldo = parseMontoCol(m[9]);
+    if (!(valor > 0) || cuota == null || saldo == null) return;
+    out.push({
+      fecha: m[3] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0'),
+      descripcion: m[4].replace(/\s{2,}/g, ' ').trim(), valor, cuota_n: n, cuota_m: M, cuota, saldo,
+    });
+  });
+  return out;
+}
+
 // Campo de monto en la compra de la app, según la moneda de la línea. Es el DEFECTO: un objeto puede
 // declarar su propio `campo_monto` (ver montoDe) cuando lo que el banco imprime en la línea NO es su
 // `total`. Caso real: las cuotas de diferida/avance se cruzan por su CAPITAL (lo que el banco factura
@@ -229,4 +251,4 @@ function cruzar(texto, comprasInput, estrategia, opts) {
   };
 }
 
-module.exports = { parseMontoCol, normalizarDesc, dice, fechaCercana, parsearTabular, parsearFechaDDMM, cruzar };
+module.exports = { parseMontoCol, normalizarDesc, dice, fechaCercana, parsearTabular, parsearPlanesTabular, parsearFechaDDMM, cruzar };

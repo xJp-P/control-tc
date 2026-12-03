@@ -20,6 +20,9 @@
 //   parsearIntereses(texto)  -> number | null   // el cargo INTERESES CORRIENTES del extracto (Fase C,
 //        oct-2026). Con él la conciliación compara el interés del banco contra el desglose de la app
 //        de forma determinista; sin él esa comparación se le deja a la IA, como antes.
+//   parsearPlanes(texto)     -> [{ fecha (ISO), descripcion, valor, cuota_n, cuota_m, cuota, saldo }]
+//        Cada plan (compra a cuotas o avance) con el SALDO PENDIENTE que imprime el banco (v7.1.0). Con
+//        él la conciliación compara el saldo de cada plan contra el de la app; sin él no se compara.
 //
 // El motor de cruce (motorCruce.cruzar) solo necesita parsearLineas; ia.js usa además reglasPrompt.
 //

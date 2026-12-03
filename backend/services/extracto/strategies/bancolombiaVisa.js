@@ -6,7 +6,7 @@
 //   2) reglasPrompt: las reglas del system prompt que asumen el modelo Bancolombia Visa
 //      (intereses corrientes residuales y la tasa de interés internacional / INT INTL).
 
-const { parsearTabular } = require('../motorCruce');
+const { parsearTabular, parsearPlanesTabular } = require('../motorCruce');
 const { isDualExtracto } = require('../../../helpers/banco');
 
 // Limpieza ESPECÍFICA de Bancolombia (se aplica antes de extraer monto/descripción):
@@ -29,6 +29,12 @@ module.exports = {
 
   parsearLineas(texto) {
     return parsearTabular(texto, { limpiezaExtra: LIMPIEZA_BANCOLOMBIA });
+  },
+
+  // Cada plan (compra a cuotas o avance) con el saldo pendiente que imprime en su ultima columna, para
+  // compararlo con el de la app (v7.1.0). Verificado con el layout de nov-2026.
+  parsearPlanes(texto) {
+    return parsearPlanesTabular(texto);
   },
 
   // Lee del encabezado las cifras que el banco IMPRIME, para que la app pueda mostrar el pago

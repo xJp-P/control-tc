@@ -13,7 +13,8 @@ const { cruzar, dice, normalizarDesc } = require('../../services/extracto/motorC
 const { getEstrategiaExtracto } = require('../../services/extracto');
 const { construirPrompt } = require('./_prompt');
 const { detectarReversos, detectarPagosOmitidos, calibrarSeveridad, conciliarIntereses, detectarFechasCorridas,
-  cruzarSobrantes, detectarClasificacionIntl, detectarFechasPlanes } = require('./_detectores');
+  cruzarSobrantes, detectarClasificacionIntl, detectarFechasPlanes, detectarAbonosReversados, marcarPagosReversados,
+  compararSaldosPlanes } = require('./_detectores');
 const { aplicaIntInternacional, esBancolombiaBank } = require('../../helpers/banco');
 
 module.exports = function(router, ctx) {
@@ -500,9 +501,28 @@ module.exports = function(router, ctx) {
             .filter(d => d && d.accion_sugerida && d.accion_sugerida.operacion === 'reversar_compra' && d.compra_id != null)
             .map(d => d.compra_id));
           reversos.forEach(rv => { if (!yaProp.has(rv.compra_id)) resu.discrepancias.push(rv); });
-          resu.reversos_detectados = reversos.length;
+          // v7.1.0: un credito que no cruza con ninguna compra (ni completa ni en parte) se reporta aparte.
+          const conCompra = reversos.filter(rv => rv.tipo === 'reverso_detectado').length;
+          if (conCompra) resu.reversos_detectados = conCompra;
+          if (reversos.length - conCompra) resu.creditos_sin_compra = reversos.length - conCompra;
         }
       } catch (e) { console.log('[ia/analizar] deteccion de reversos:', e && e.message); }
+
+      // ── Un ABONO que el banco reverso el mismo dia no es un pago (v7.1.0, conciliacion de nov-2026) ──
+      // Se emparejan las "REVERSION DE ABONO" con el abono que deshacen; si la app registro como pago lo
+      // reversado, se avisa, y lo que la IA haya dado por "coincidente" sumando ese abono deja de serlo.
+      try {
+        const rev = detectarAbonosReversados(db, texto_redactado, mv && mv.tarjeta && mv.tarjeta.id, negBanco);
+        if (rev.pares.length) {
+          resu.abonos_reversados = rev.pares;
+          const marcados = marcarPagosReversados(resu, rev.pares);
+          if (marcados) resu.pagos_reversados_marcados = marcados;
+          if (rev.discrepancias.length) {
+            if (!Array.isArray(resu.discrepancias)) resu.discrepancias = [];
+            resu.discrepancias.push(...rev.discrepancias);
+          }
+        }
+      } catch (e) { console.log('[ia/analizar] abonos reversados:', e && e.message); }
 
       // ── Detección determinista de PAGOS-DE-FACTURA omitidos ──
       // Un "ABONO SUCURSAL VIRTUAL" (negativo) suele ser el pago que saldó el extracto ANTERIOR. Si su
@@ -580,6 +600,20 @@ module.exports = function(router, ctx) {
           resu.fechas_corridas_detectadas = corridas.length;
         }
       } catch (e) { console.log('[ia/analizar] fechas corridas:', e && e.message); }
+
+      // ── El SALDO PENDIENTE de cada plan contra el que imprime el banco (v7.1.0) ──
+      // Un abono a capital que aplico el banco no cambia la cuota del mes, solo el saldo y el final del
+      // plan: sin esta comparacion nadie lo veia. Solo con estrategias que leen los planes (parsearPlanes).
+      try {
+        if (estrategia && typeof estrategia.parsearPlanes === 'function' && mv && mv.tarjeta) {
+          const saldos = compararSaldosPlanes(db, mv.tarjeta.id, mv.ciclo, estrategia.parsearPlanes(texto_redactado) || []);
+          resu.saldos_planes = { comparados: saldos.comparados, distintos: saldos.discrepancias.length, sin_pareja: saldos.sin_pareja };
+          if (saldos.discrepancias.length) {
+            if (!Array.isArray(resu.discrepancias)) resu.discrepancias = [];
+            resu.discrepancias.push(...saldos.discrepancias);
+          }
+        }
+      } catch (e) { console.log('[ia/analizar] saldos de planes:', e && e.message); }
 
       // ── Severidad por MONTO: el ULTIMO paso, para que alcance a todo lo que se agrego arriba ──
       try {

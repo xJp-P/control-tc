@@ -7,7 +7,22 @@
 // dos detectores de module.exports porque son exports del backend pensados para pruebas.
 const { parseMontoCol, dice, normalizarDesc, cruzar } = require('../../services/extracto/motorCruce');
 const { calcExtracto } = require('../../engine/extracto');
+const { calcularAmortizacionDiferida, calcularAmortizacionAvance } = require('../../engine/amortizacion');
+const { nuOptsDif, avanceOpts } = require('../../helpers/banco');
 const { addMonths } = require('../../helpers/dates');
+
+// Fecha de una linea del extracto en ISO: "17/11/2026" (Bancolombia) o "2026-11-17" (RappiCard).
+function fechaISO(s) {
+  const iso = String(s || '').match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return iso[0];
+  const m = String(s || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  if (!m) return null;
+  let y = m[3]; if (y.length === 2) y = '20' + y;
+  return y + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0');
+}
+const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
+// Linea NEGATIVA en pesos: [aut] DD/MM/YYYY  CONCEPTO  $ -NNN.NNN,NN
+const RE_NEG = /(\d{1,2}\/\d{1,2}\/\d{2,4})\s+(.+?)\s+\$\s*-\s*([\d][\d.]*(?:,\d{1,2})?)/;
 
 // ── Detección determinista de REVERSOS (devoluciones/refunds) ──────────────────
 // Un reverso aparece en el extracto como un movimiento de valor NEGATIVO cuyo concepto es un
@@ -36,28 +51,47 @@ function esConceptoDePago(c) {
   return /^(ABONOS?|PAGOS?)(?=\s|$)/i.test(t) || /\b(SU PAGO|SALDO A FAVOR|A FAVOR)\b/i.test(t);
 }
 
+// v7.1.0 (conciliacion de nov-2026): el banco devolvio PARTE de una compra -un credito menor que el
+// cargo, con la MISMA autorizacion y la misma fecha- y la linea se perdia en silencio: no cuadraba con
+// ninguna compra al peso y tampoco era un pago. Ahora, lo que no cruza al monto exacto se busca como
+// reverso PARCIAL: una compra de contado MAYOR que el credito, del mismo comercio y anterior a el. La
+// prueba fuerte es el cargo del propio extracto con la misma autorizacion y el valor de la compra; sin
+// ella (otro layout, o un cargo de otro mes) se acepta solo si una compra destaca sobre las demas. Y lo
+// que tampoco cruza en parte se REPORTA como credito sin compra: nunca vuelve a desaparecer.
+const DICE_REVERSO_PARCIAL = 0.55;      // mas exigente que el total: aqui el monto ya no discrimina
+const DIAS_REVERSO_PARCIAL = 120;       // una devolucion llega semanas despues de la compra, no antes
+// Cargo POSITIVO con su numero de autorizacion: "123456 15/03/2029 COMERCIO $ 250.000,00 1/1 ..."
+const RE_CARGO_AUT = /^(\d{4,8})\s+(\d{1,2}\/\d{1,2}\/\d{2,4})\s+.+?\s+\$\s*(\d[\d.]*(?:,\d{1,2})?)/;
+
 function detectarReversos(db, texto, tarjetaId, lineasBanco) {
   if (!texto || !tarjetaId) return [];
   const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CO');
   // + "NU": las líneas de Nu no son reversos de comercio (el detector de pagos no las toma).
   const esPago = (c) => esConceptoDePago(c) || /\bNU\b/i.test(c);
-  // Líneas con valor NEGATIVO en pesos: [auth] DD/MM/YYYY  CONCEPTO  $ -NNN.NNN,NN
-  const reNeg = /(\d{1,2}\/\d{1,2}\/\d{2,4})\s+(.+?)\s+\$\s*-\s*([\d][\d.]*(?:,\d{1,2})?)/;
   const candidatos = [];
-  const admitir = (concepto, monto) => {
+  const admitir = (concepto, monto, fecha, aut) => {
     const c = String(concepto || '').replace(/\s{2,}/g, ' ').trim();
     if (!c || c.length < 3 || esPago(c)) return;
     if (!/[A-Za-zÁÉÍÓÚÑ]{3,}/.test(c)) return;  // debe tener texto de comercio, no solo números
     const m = Number(monto);
     if (!(m > 0)) return;
-    candidatos.push({ concepto: c, monto: m });
+    candidatos.push({ concepto: c, monto: m, fecha: fecha || null, aut: aut || null });
   };
+  // Los CARGOS del extracto por numero de autorizacion (el '000000' de las lineas del sistema no cuenta).
+  const cargosPorAut = {};
   if (Array.isArray(lineasBanco) && lineasBanco.length) {
-    lineasBanco.forEach(l => admitir(l && l.concepto, l && l.monto));
+    lineasBanco.forEach(l => admitir(l && l.concepto, l && l.monto, l && fechaISO(l.fecha)));
   } else {
     String(texto).split(/\r?\n/).forEach(raw => {
-      const m = raw.trim().match(reNeg);
-      if (m) admitir(m[2], parseMontoCol(m[3]));
+      const linea = raw.trim();
+      const m = linea.match(RE_NEG);
+      if (m) {
+        const aut = (linea.match(/^(\d{4,8})\s+\d{1,2}\/\d{1,2}\/\d{2,4}\s/) || [])[1] || null;
+        admitir(m[2], parseMontoCol(m[3]), fechaISO(m[1]), aut);
+        return;
+      }
+      const p = linea.match(RE_CARGO_AUT);
+      if (p && !/^0+$/.test(p[1])) (cargosPorAut[p[1]] = cargosPorAut[p[1]] || []).push(parseMontoCol(p[3]));
     });
   }
   if (!candidatos.length) return [];
@@ -66,40 +100,211 @@ function detectarReversos(db, texto, tarjetaId, lineasBanco) {
     "SELECT id, descripcion, valor_cop, fecha, ciclo, persona_id, COALESCE(monto_bolsillo,0) AS monto_bolsillo, COALESCE(reversada,0) AS reversada " +
     "FROM compras WHERE tarjeta_id=? AND grupo_id IS NULL AND diferida_id IS NULL AND estado != 'diferida' AND COALESCE(valor_cop,0) > 0"
   ).all(tarjetaId);
-  const usados = {}, out = [];
+  const item = (cand, c, score, parcial) => {
+    const esTercero = c.persona_id != null;
+    const valor = Math.round(c.valor_cop), monto = Math.round(cand.monto);
+    return {
+      tipo: 'reverso_detectado',
+      descripcion: parcial
+        ? 'El banco devolvió ' + fmt(monto) + ' de "' + cand.concepto + '": es un reverso PARCIAL de la compra #' + c.id + ' "' + c.descripcion + '" (' + fmt(valor) + ') y quedan '
+          + fmt(valor - monto) + ' a cargo' + (parcial.gemelo ? ' (lleva la misma autorización que el cargo)' : ' (cruzado por nombre y fecha: confírmalo)')
+          + (esTercero ? '. Es de un tercero: tras el reverso solo te debe lo que el banco no devolvió' : '') + '.'
+        : 'El banco reversó "' + cand.concepto + '" por ' + fmt(cand.monto) + '. Coincide con la compra #' + c.id + ' "' + c.descripcion + '"' + (esTercero ? ' (de un tercero que ya reembolsó)' : '') + '.',
+      valor_extracto: -monto,
+      valor_app: valor,
+      compra_id: c.id,
+      // Ya aplicado no hay nada que hacer: es un aviso, no una alarma (en oct-2026 salia ALTA). Un parcial
+      // cruzado solo por nombre baja a media: la accion es la misma, pero pide mirarlo antes.
+      severidad: c.reversada ? 'baja' : (parcial && !parcial.gemelo ? 'media' : 'alta'),
+      ya_aplicado: !!c.reversada,
+      reverso: {
+        concepto_extracto: cand.concepto, monto,
+        compra_descripcion: c.descripcion, es_tercero: esTercero,
+        reembolso: esTercero ? Math.round(c.monto_bolsillo) : 0, score: Math.round(score * 100) / 100,
+        parcial: !!parcial, misma_autorizacion: !!(parcial && parcial.gemelo), queda: parcial ? valor - monto : 0
+      },
+      accion_sugerida: c.reversada
+        ? { operacion: 'ninguna', parametros: {} }
+        : { operacion: 'reversar_compra', parametros: { compra_id: c.id, monto } }
+    };
+  };
+  const usados = {}, out = [], sinPareja = [];
+  // Pasada 1: reverso TOTAL, monto exacto (±$2) + descripcion difusa (el banco acorta el nombre).
   candidatos.forEach(cand => {
     let best = null;
     compras.forEach(c => {
       if (usados[c.id]) return;
-      if (Math.abs(Math.round(c.valor_cop) - Math.round(cand.monto)) > 2) return;   // monto exacto (±$2)
-      const score = dice(normalizarDesc(cand.concepto), normalizarDesc(c.descripcion)); // difuso: banco acorta
+      if (Math.abs(Math.round(c.valor_cop) - Math.round(cand.monto)) > 2) return;
+      const score = dice(normalizarDesc(cand.concepto), normalizarDesc(c.descripcion));
       if (score < 0.4) return;
       if (!best || score > best.score) best = { c, score };
     });
-    if (!best) return;
+    if (!best) { sinPareja.push(cand); return; }
     usados[best.c.id] = 1;
-    const c = best.c;
-    const esTercero = c.persona_id != null;
+    out.push(item(cand, best.c, best.score, null));
+  });
+  // Pasada 2: reverso PARCIAL, despues de la total para no quitarle a otra linea su compra exacta.
+  sinPareja.forEach(cand => {
+    const cands = [];
+    compras.forEach(c => {
+      if (usados[c.id]) return;
+      if (!(Math.round(c.valor_cop) > Math.round(cand.monto) + 2)) return;          // devolvio MENOS que la compra
+      if (cand.fecha && c.fecha) {
+        const d = diasEntre(String(c.fecha).slice(0, 10), cand.fecha);
+        if (d < -1 || d > DIAS_REVERSO_PARCIAL) return;
+      }
+      const score = dice(normalizarDesc(cand.concepto), normalizarDesc(c.descripcion));
+      if (score < DICE_REVERSO_PARCIAL) return;
+      const gemelo = !!(cand.aut && (cargosPorAut[cand.aut] || []).some(v => Math.abs(v - c.valor_cop) <= 2));
+      cands.push({ c, score, gemelo });
+    });
+    cands.sort((a, b) => (b.gemelo - a.gemelo) || (b.score - a.score));
+    const best = cands[0], segundo = cands[1];
+    const claro = !!best && (best.gemelo ? !(segundo && segundo.gemelo) : (!segundo || segundo.score <= best.score - 0.1));
+    if (claro) {
+      usados[best.c.id] = 1;
+      out.push(item(cand, best.c, best.score, { gemelo: best.gemelo }));
+      return;
+    }
     out.push({
-      tipo: 'reverso_detectado',
-      descripcion: 'El banco reversó "' + cand.concepto + '" por ' + fmt(cand.monto) + '. Coincide con la compra #' + c.id + ' "' + c.descripcion + '"' + (esTercero ? ' (de un tercero que ya reembolsó)' : '') + '.',
-      valor_extracto: -Math.round(cand.monto),
-      valor_app: Math.round(c.valor_cop),
-      compra_id: c.id,
-      // Ya aplicado no hay nada que hacer: es un aviso, no una alarma (en oct-2026 salia ALTA).
-      severidad: c.reversada ? 'baja' : 'alta',
-      ya_aplicado: !!c.reversada,
-      reverso: {
-        concepto_extracto: cand.concepto, monto: Math.round(cand.monto),
-        compra_descripcion: c.descripcion, es_tercero: esTercero,
-        reembolso: esTercero ? Math.round(c.monto_bolsillo) : 0, score: Math.round(best.score * 100) / 100
-      },
-      accion_sugerida: c.reversada
-        ? { operacion: 'ninguna', parametros: {} }
-        : { operacion: 'reversar_compra', parametros: { compra_id: c.id, monto: Math.round(cand.monto) } }
+      tipo: 'reverso_sin_compra',
+      descripcion: 'El extracto trae un crédito de ' + fmt(cand.monto) + ' por "' + cand.concepto + '" que no corresponde '
+        + (cands.length ? 'a una sola compra: hay ' + cands.length + ' posibles y la app no elige por ti' : 'a ninguna compra de contado de la app, ni completa ni en parte')
+        + '. Puede ser el reverso de una compra a cuotas o de una que no registraste, o un ajuste del banco: revísalo.',
+      valor_extracto: -Math.round(cand.monto), valor_app: null, compra_id: null,
+      severidad: severidadPorMonto(cand.monto),
+      candidatas: cands.slice(0, 4).map(x => ({ id: x.c.id, descripcion: x.c.descripcion, valor_cop: Math.round(x.c.valor_cop), fecha: x.c.fecha })),
+      accion_sugerida: { operacion: 'ninguna', parametros: {} }
     });
   });
   return out;
+}
+
+// ── Un ABONO que el banco REVERSO el mismo dia no es un pago ─────────────────────────────────────────
+// Conciliacion de nov-2026: el dia del pago el extracto traia un "ABONO SUCURSAL VIRTUAL", un "ABONO
+// DEBITO AUTOMATICO" y, ese mismo dia, una "REVERSION DE ABONO" positiva por el valor exacto del debito.
+// La IA sumo los dos abonos, vio que cuadraban con el pago que la app tenia registrado (que justamente
+// incluia el debito) y dijo "coincide": el pago de la app estaba inflado en lo reversado. Aqui se
+// empareja cada reversion con el abono que deshace (mismo monto, a un dia o menos), y ese abono deja de
+// contar como pago en los dos sitios que lo sumaban: el cruce de pagos omitidos y lo que la IA reporta.
+
+// Las lineas NEGATIVAS de PAGO/ABONO, con su monto exacto (centavos) y la fecha en ISO.
+function lineasDePago(texto, lineasBanco) {
+  const out = [];
+  if (Array.isArray(lineasBanco) && lineasBanco.length) {
+    // Se aplica el MISMO filtro esConceptoDePago que a las líneas crudas: es lo que sostiene el reparto
+    // con detectarReversos (cada línea la procesa uno solo de los dos). Un reverso de comercio que llegue
+    // por aquí no lleva ABONO/PAGO en el concepto y queda fuera, igual que en la rama cruda.
+    lineasBanco.forEach(l => {
+      const concepto = String((l && l.concepto) || '').replace(/\s{2,}/g, ' ').trim();
+      const monto = Number(l && l.monto) || 0;
+      if (!concepto || !esConceptoDePago(concepto) || !(monto > 0)) return;
+      out.push({ concepto, monto, fecha: fechaISO(l && l.fecha) });
+    });
+  } else {
+    String(texto || '').split(/\r?\n/).forEach(raw => {
+      const m = raw.trim().match(RE_NEG);
+      if (!m) return;
+      const concepto = m[2].replace(/\s{2,}/g, ' ').trim();
+      if (!concepto || !esConceptoDePago(concepto)) return;
+      const monto = parseMontoCol(m[3]);
+      if (!(monto > 0)) return;
+      out.push({ concepto, monto, fecha: fechaISO(m[1]) });
+    });
+  }
+  return out;
+}
+
+// Lineas POSITIVAS que deshacen un pago: "REVERSION DE ABONO", "REVERSO DE PAGO", "ANULACION ABONO".
+const RE_REVERSION_PAGO = /(\d{1,2}\/\d{1,2}\/\d{2,4}|\d{4}-\d{2}-\d{2})\s+((?:REVERSI[OÓ]N|REVERSO|ANULACI[OÓ]N)\s+(?:DEL?\s+)?(?:ABONO|PAGO)S?\b[^$]*?)\s*\$\s*(\d[\d.]*(?:,\d{1,2})?)/i;
+function reversionesDePago(texto) {
+  const out = [];
+  String(texto || '').split(/\r?\n/).forEach(raw => {
+    const m = raw.trim().match(RE_REVERSION_PAGO);
+    if (!m) return;
+    const monto = parseMontoCol(m[3]);
+    if (monto > 0) out.push({ concepto: m[2].replace(/\s{2,}/g, ' ').trim(), monto, fecha: fechaISO(m[1]) });
+  });
+  return out;
+}
+
+// Cada reversion se queda con UN abono: el de su mismo monto (±$1), a un dia o menos, el mas cercano.
+// Devuelve los pares y los abonos que SI fueron pago (`efectivos`).
+function emparejarReversiones(pagos, reversiones) {
+  const usados = new Set(), pares = [];
+  reversiones.forEach(r => {
+    let best = -1, bestDias = 0, bestDif = 0;
+    pagos.forEach((p, i) => {
+      if (usados.has(i)) return;
+      const dif = Math.abs(p.monto - r.monto);
+      if (dif > 1) return;
+      const d = (p.fecha && r.fecha) ? Math.abs(diasEntre(p.fecha, r.fecha)) : 0;
+      if (d > 1) return;
+      if (best === -1 || d < bestDias || (d === bestDias && dif < bestDif)) { best = i; bestDias = d; bestDif = dif; }
+    });
+    if (best !== -1) { usados.add(best); pares.push({ pago: pagos[best], reversion: r }); }
+  });
+  return { pares, efectivos: pagos.filter((_, i) => !usados.has(i)) };
+}
+
+// Los pares abono/reversion del extracto y, si la app registro como pago lo que el banco reverso, la
+// discrepancia. Comparacion contra los pagos de la app de esos dias (±3: el usuario registra el pago el
+// dia que lo ve): un pago igual a lo efectivo MAS lo reversado, o igual a lo reversado, esta inflado.
+function detectarAbonosReversados(db, texto, tarjetaId, lineasBanco) {
+  const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CO');
+  const vacio = { pares: [], discrepancias: [] };
+  if (!texto) return vacio;
+  const { pares, efectivos } = emparejarReversiones(lineasDePago(texto, lineasBanco), reversionesDePago(texto));
+  if (!pares.length) return vacio;
+  const pagosApp = tarjetaId
+    ? db.prepare("SELECT id, fecha, monto, ciclo FROM pagos WHERE tarjeta_id=? AND COALESCE(moneda,'COP')='COP'").all(tarjetaId)
+    : [];
+  const out = { pares: [], discrepancias: [] };
+  pares.forEach(par => {
+    const f = par.pago.fecha, r = par.pago.monto;
+    const cerca = (x, dias) => !f || (x && Math.abs(diasEntre(String(x).slice(0, 10), f)) <= dias);
+    const efectivoDia = efectivos.filter(p => cerca(p.fecha, 1)).reduce((s, p) => s + p.monto, 0);
+    out.pares.push({ fecha: f, concepto: par.pago.concepto, concepto_reversion: par.reversion.concepto, monto: Math.round(r * 100) / 100, efectivo_dia: Math.round(efectivoDia * 100) / 100 });
+    const enVentana = pagosApp.filter(p => cerca(p.fecha, 3));
+    const sumaDia = pagosApp.filter(p => cerca(p.fecha, 1)).reduce((s, p) => s + Number(p.monto || 0), 0);
+    const inflado = enVentana.filter(p => Math.abs(Number(p.monto) - (efectivoDia + r)) <= 2 || Math.abs(Number(p.monto) - r) <= 2);
+    const sumaInflada = !inflado.length && sumaDia > 0 && Math.abs(sumaDia - (efectivoDia + r)) <= 2;
+    if (!inflado.length && !sumaInflada) return;
+    const valorApp = inflado.length ? Number(inflado[0].monto) : sumaDia;
+    out.discrepancias.push({
+      tipo: 'abono_reversado',
+      descripcion: 'El "' + par.pago.concepto + '" de ' + fmt(r) + (f ? ' del ' + f : '') + ' lo reversó el banco ("' + par.reversion.concepto + '"): no pagó nada. '
+        + 'Ese día el pago efectivo fue ' + fmt(efectivoDia) + ' y la app tiene ' + fmt(valorApp) + ', que incluye lo reversado. Corrige el pago en la pestaña Pagos.',
+      valor_extracto: Math.round(efectivoDia), valor_app: Math.round(valorApp), compra_id: null,
+      pago_ids: inflado.length ? inflado.map(p => p.id) : pagosApp.filter(p => cerca(p.fecha, 1)).map(p => p.id),
+      reversado: Math.round(r * 100) / 100, fecha: f,
+      severidad: severidadPorMonto(r),
+      accion_sugerida: { operacion: 'ninguna', parametros: {} },
+    });
+  });
+  return out;
+}
+
+// Lo que la IA lista en "pagos_detectados" sumando un abono reversado: deja de "coincidir" y lo dice.
+// Devuelve cuantos marco.
+function marcarPagosReversados(resu, pares) {
+  if (!resu || !Array.isArray(resu.pagos_detectados) || !pares || !pares.length) return 0;
+  const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CO');
+  let n = 0;
+  resu.pagos_detectados.forEach(pd => {
+    if (!pd) return;
+    const monto = Number(pd.monto) || 0;
+    const fd = /^\d{4}-\d{2}-\d{2}/.test(String(pd.fecha || '')) ? String(pd.fecha).slice(0, 10) : null;
+    const par = pares.find(p => (!p.fecha || !fd || Math.abs(diasEntre(p.fecha, fd)) <= 1)
+      && (Math.abs(monto - p.monto) <= 2 || Math.abs(monto - (p.efectivo_dia + p.monto)) <= 2));
+    if (!par) return;
+    pd.coincide_con_pago_app = false;
+    pd.reversado = true;
+    pd.monto_efectivo = Math.round(par.efectivo_dia);
+    pd.nota = 'Incluye ' + fmt(par.monto) + ' de un abono que el banco reversó: el pago efectivo de ese día fue ' + fmt(par.efectivo_dia) + '.';
+    n++;
+  });
+  return n;
 }
 
 // ── Detección determinista de PAGOS-DE-FACTURA omitidos ────────────────────────
@@ -127,34 +332,12 @@ function detectarPagosOmitidos(db, texto, tarjetaId, ciclo, lineasBanco) {
   // PLURALES: el `\b` de cierre hacía que "\bPAGO\b" NO matcheara "PAGOS RAPPIPAY APP" (el concepto real
   // de RappiCard/Davivienda), así que esa línea se caía de los DOS detectores y rompía el invariante de
   // arriba (el de reversos sí la matchea: su regex no lleva `\b` final, así que casa por prefijo).
-  // La MISMA definición que usa detectarReversos (esConceptoDePago): antes cada uno tenía su regex y
-  // el reparto dependía de mantenerlas sincronizadas a mano.
-  const esPago = esConceptoDePago;
-  const reNeg = /(\d{1,2}\/\d{1,2}\/\d{2,4})\s+(.+?)\s+\$\s*-\s*([\d][\d.]*(?:,\d{1,2})?)/;
-  const aISO = (s) => { const m = String(s).match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if (!m) return null; let y = m[3]; if (y.length === 2) y = '20' + y; return y + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0'); };
-  const lineas = [];
-  if (Array.isArray(lineasBanco) && lineasBanco.length) {
-    // Se aplica el MISMO filtro esPago que a las líneas crudas: es lo que sostiene el reparto con
-    // detectarReversos (cada línea la procesa uno solo de los dos). Un reverso de comercio que llegue
-    // por aquí no lleva ABONO/PAGO en el concepto y queda fuera, igual que en la rama cruda.
-    lineasBanco.forEach(l => {
-      const concepto = String((l && l.concepto) || '').replace(/\s{2,}/g, ' ').trim();
-      const monto = Math.round(Number(l && l.monto) || 0);
-      if (!concepto || !esPago(concepto) || !(monto > 0)) return;
-      lineas.push({ concepto, monto, fecha: (l && l.fecha) || null });
-    });
-  } else {
-    String(texto).split(/\r?\n/).forEach(raw => {
-      const linea = raw.trim();
-      const m = linea.match(reNeg);
-      if (!m) return;
-      const concepto = m[2].replace(/\s{2,}/g, ' ').trim();
-      if (!concepto || !esPago(concepto)) return;
-      const monto = parseMontoCol(m[3]);
-      if (!(monto > 0)) return;
-      lineas.push({ concepto, monto: Math.round(monto), fecha: aISO(m[1]) });
-    });
-  }
+  // La MISMA definición que usa detectarReversos (esConceptoDePago, dentro de lineasDePago): antes cada
+  // uno tenía su regex y el reparto dependía de mantenerlas sincronizadas a mano.
+  // v7.1.0: un abono que el banco REVERSO el mismo dia no fue un pago y no entra en la suma de abonos
+  // fraccionados (con el, la suma podia cuadrar con el minimo y proponer registrar un pago inflado).
+  const { efectivos } = emparejarReversiones(lineasDePago(texto, lineasBanco), reversionesDePago(texto));
+  const lineas = efectivos.map(l => ({ concepto: l.concepto, monto: Math.round(l.monto), fecha: l.fecha })).filter(l => l.monto > 0);
   if (!lineas.length) return [];
 
   // Ciclo anterior: el pago del extracto se aplica al mes previo (regla 1).
@@ -473,5 +656,94 @@ function detectarFechasPlanes(cruce, sobrantes, planesNuevos) {
   return out;
 }
 
+// ── El SALDO PENDIENTE de cada plan contra el que imprime el banco ───────────────────────────────────
+// Conciliacion de nov-2026: el excedente de un pago se fue como abono a capital a una compra a cuotas.
+// El extracto lo dejaba a la vista -el saldo pendiente de ese plan bajo en lo abonado- y nadie lo miro:
+// la IA solo cruza la cuota del mes, y la cuota no cambia con un abono (el plan se acorta). Aqui se
+// empareja cada plan del extracto (`planesBanco`, de estrategia.parsearPlanes) con el de la app por su
+// VALOR (±$2; el de una compra dividida es la suma de sus partes) y su fecha, y se compara el saldo que
+// queda tras la cuota de ESTE ciclo -y tras los abonos a capital que la app ya tiene-. Informativo: la
+// diferencia no cambia el minimo de este mes, pero si el interes de los siguientes y cuando termina el plan.
+const TOL_SALDO_PLAN = 100;            // pesos: por debajo es la convencion de centavos del motor
+function compararSaldosPlanes(db, tarjetaId, ciclo, planesBanco) {
+  const out = { comparados: 0, sin_pareja: 0, discrepancias: [] };
+  if (!Array.isArray(planesBanco) || !planesBanco.length || !tarjetaId || !ciclo) return out;
+  const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CO');
+  const r2 = (n) => Math.round(n * 100) / 100;
+  // Los planes de la app con cuota en este ciclo.
+  const app = [], grupos = new Map();
+  db.prepare("SELECT * FROM diferidas WHERE tarjeta_id=? AND estado IN ('activo','liquidado')").all(tarjetaId).forEach(d => {
+    const abonos = db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id);
+    const tabla = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonos, nuOptsDif(db, d)).tabla;
+    const f = tabla.find(r => String(r.fechaCorte).slice(0, 7) === ciclo);
+    if (!f) return;
+    const c = db.prepare('SELECT id, grupo_id FROM compras WHERE diferida_id=? ORDER BY id LIMIT 1').get(d.id);
+    const selladas = d.reprog_total ? Math.max(0, d.reprog_total - d.num_cuotas) : 0;
+    const p = { tipo: 'diferida', diferida_ids: [d.id], compra_ids: c ? [c.id] : [], etiqueta: d.etiqueta, fecha: String(d.fecha_compra).slice(0, 10),
+      valor: Number(d.monto) || 0, saldo: Math.max(0, f.saldoInicial - f.cuotaCapital - (f.abonoCapital || 0)), tasa: Number(d.tasa_mv) || 0,
+      cuota: (f.numCuota + selladas) + '/' + (d.reprog_total || d.num_cuotas) };
+    if (c && c.grupo_id) {
+      const g = grupos.get(c.grupo_id);
+      if (!g) { grupos.set(c.grupo_id, p); return; }
+      g.diferida_ids.push(d.id); g.compra_ids.push(...p.compra_ids); g.valor += p.valor; g.saldo += p.saldo;
+      return;
+    }
+    app.push(p);
+  });
+  app.push(...grupos.values());
+  db.prepare("SELECT * FROM avances WHERE tarjeta_id=? AND estado IN ('activo','liquidado')").all(tarjetaId).forEach(av => {
+    const abonos = db.prepare('SELECT * FROM abonos_avance WHERE avance_id=? ORDER BY fecha').all(av.id);
+    const tabla = calcularAmortizacionAvance(av.monto, av.tasa_mv, av.plazo, av.fecha_desembolso, av.dia_corte, abonos, av.comision, avanceOpts(db, av.tarjeta_id)).tabla;
+    const f = tabla.find(r => String(r.fechaCorte).slice(0, 7) === ciclo);
+    if (!f) return;
+    app.push({ tipo: 'avance', avance_ids: [av.id], compra_ids: [], etiqueta: av.etiqueta, fecha: String(av.fecha_desembolso).slice(0, 10),
+      valor: Number(av.monto) || 0, saldo: Number(f.saldoFinal) || 0, tasa: Number(av.tasa_mv) || 0, cuota: f.numCuota + '/' + av.plazo });
+  });
+  // Emparejar: valor exacto (±$2) obligatorio; luego nombre y fecha (el banco acorta el nombre y la
+  // fecha del plan puede diferir unos dias). Greedy por puntaje, cada plan una sola vez.
+  const pares = [];
+  planesBanco.forEach((b, bi) => {
+    app.forEach((p, pi) => {
+      if (Math.abs(Number(b.valor) - p.valor) > 2) return;
+      const d = (b.fecha && p.fecha) ? Math.abs(diasEntre(p.fecha, b.fecha)) : 99;
+      if (d > 10) return;
+      const s = dice(normalizarDesc(b.descripcion), normalizarDesc(p.etiqueta));
+      const avance = p.tipo === 'avance' && /AVANCE/i.test(String(b.descripcion || ''));
+      if (s < 0.3 && d > 3 && !avance) return;
+      pares.push({ bi, pi, puntaje: s + (d <= 3 ? 0.3 : 0) + (avance ? 0.3 : 0) });
+    });
+  });
+  pares.sort((a, b) => b.puntaje - a.puntaje);
+  const usB = new Set(), usP = new Set();
+  pares.forEach(x => {
+    if (usB.has(x.bi) || usP.has(x.pi)) return;
+    usB.add(x.bi); usP.add(x.pi);
+    const b = planesBanco[x.bi], p = app[x.pi];
+    out.comparados++;
+    const dif = r2(Number(b.saldo) - p.saldo);                 // + el banco tiene MAS, - tiene MENOS
+    if (Math.abs(dif) <= TOL_SALDO_PLAN) return;
+    const cuotaBanco = (b.cuota_n && b.cuota_m) ? b.cuota_n + '/' + b.cuota_m : null;
+    const interes = Math.abs(dif) * p.tasa;                    // un mes de interes sobre la diferencia
+    out.discrepancias.push({
+      tipo: 'saldo_plan_distinto',
+      descripcion: 'El banco deja ' + (p.tipo === 'avance' ? 'el avance' : 'el plan') + ' "' + p.etiqueta + '" (cuota ' + (cuotaBanco || p.cuota) + ') con ' + fmt(b.saldo) + ' por pagar y la app con ' + fmt(p.saldo)
+        + ': el banco tiene ' + fmt(Math.abs(dif)) + (dif < 0
+          ? ' MENOS. Suele ser un abono a capital (tuyo, o el excedente de un pago que aplicó el banco) que la app no tiene: regístralo como abono a capital del plan. Sin él, la app cobra unos ' + fmt(interes) + ' de interés de más el mes que viene.'
+          : ' MÁS. Revisa el plan en la app: un abono que el banco no aplicó, otro número de cuotas u otra tasa. Con esa diferencia la app cobra unos ' + fmt(interes) + ' de interés de menos el mes que viene.')
+        + (cuotaBanco && cuotaBanco !== p.cuota ? ' La app va en la cuota ' + p.cuota + '.' : ''),
+      valor_extracto: r2(Number(b.saldo)), valor_app: r2(p.saldo), diferencia: dif,
+      compra_id: p.compra_ids[0] != null ? p.compra_ids[0] : null, compra_ids: p.compra_ids,
+      plan: { tipo: p.tipo, etiqueta: p.etiqueta, cuota_app: p.cuota, cuota_extracto: cuotaBanco, valor: r2(p.valor), diferida_ids: p.diferida_ids || [], avance_ids: p.avance_ids || [] },
+      // Mismo signo que impacto_pago_minimo: + si la app va a cobrar de MAS que el banco el mes que viene.
+      impacto_pago_minimo: 0, efecto_mes_siguiente: Math.round(dif < 0 ? interes : -interes),
+      severidad: severidadPorMonto(dif),
+      accion_sugerida: { operacion: 'ninguna', parametros: {} },
+    });
+  });
+  out.sin_pareja = planesBanco.length - usB.size;
+  return out;
+}
+
 module.exports = { detectarReversos, detectarPagosOmitidos, severidadPorMonto, calibrarSeveridad, conciliarIntereses, detectarFechasCorridas,
-  cruzarSobrantes, detectarClasificacionIntl, detectarFechasPlanes, UMBRAL_SEVERIDAD_ALTA, UMBRAL_SEVERIDAD_MEDIA };
+  cruzarSobrantes, detectarClasificacionIntl, detectarFechasPlanes, detectarAbonosReversados, marcarPagosReversados, compararSaldosPlanes,
+  UMBRAL_SEVERIDAD_ALTA, UMBRAL_SEVERIDAD_MEDIA };

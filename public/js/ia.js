@@ -151,7 +151,8 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       reverso_detectado: 'Reverso detectado', mover_ciclo: 'Mover de ciclo', diferida_omitida: 'Diferida omitida',
       pago_omitido: 'Pago no registrado', compra_no_facturada: 'Compra que el banco no facturó',
       pago_minimo_oficial: 'Pago mínimo del extracto', intereses_corrientes: 'Intereses del extracto', corte_desfasado: 'Desfase de la fecha de corte',
-      fecha_corrida: 'Fecha corrida junto al corte', otro: 'Otra discrepancia'
+      fecha_corrida: 'Fecha corrida junto al corte', otro: 'Otra discrepancia',
+      abono_reversado: 'Pago reversado por el banco', reverso_sin_compra: 'Crédito sin compra', saldo_plan_distinto: 'Saldo pendiente distinto'
     };
     if (map[tipo]) return map[tipo];
     const s = String(tipo).replace(/_/g, ' ').trim();
@@ -316,7 +317,10 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       const filas = [['Compra', '#' + cid + '  ' + (rv.compra_descripcion || '')],
         ['Movimiento del extracto', (rv.concepto_extracto || '') + '  ' + fmtCOP(rv.monto != null ? rv.monto : Math.abs(Number(d.valor_extracto) || 0))],
         ['Efecto', 'el cargo sigue en su mes y lo devuelto rebaja el pago del mes anterior (o el de la compra, si ese ya está pagado)']];
-      if (rv.es_tercero) filas.push(['Tercero', rv.reembolso > 0 ? 'lo que ya te había reembolsado queda como saldo a favor suyo' : 'deja de deberte esta compra']);
+      if (rv.parcial) filas.splice(2, 0, ['Devolución', 'parcial: quedan ' + fmtCOP(rv.queda) + ' a cargo' + (rv.misma_autorizacion ? ' (misma autorización que el cargo)' : '')]);
+      if (rv.es_tercero) filas.push(['Tercero', rv.parcial
+        ? 'solo te debe lo que el banco no devolvió; si ya te había pagado más, el excedente queda como saldo a favor suyo'
+        : rv.reembolso > 0 ? 'lo que ya te había reembolsado queda como saldo a favor suyo' : 'deja de deberte esta compra']);
       return { titulo: 'Reversar compra (devolución del banco)', endpoint: 'POST /api/compras/' + cid + '/reversar', filas };
     }
     if (op === 'crear_diferida_omitida') {
@@ -762,8 +766,11 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
   const filasAnalisis = [];
   if (cruce && cruce.conciliadas > 0) filasAnalisis.push(['Cuadraron solas, por valor, fecha y nombre', cruce.conciliadas + (cruce.conciliadas === 1 ? ' compra' : ' compras')]);
   filasAnalisis.push(['Diferencias encontradas', String(filasDisc.length)]);
+  // Un pago que suma un abono que el banco reverso NO coincide con nada: se dice, con lo efectivo (v7.1.0).
   pagos.forEach(pg => filasAnalisis.push([
-    'Pago' + (pg.fecha ? ' del ' + fCorta(pg.fecha) : '') + (pg.coincide_con_pago_app ? ': coincide con uno tuyo' : ': no es una compra faltante'),
+    'Pago' + (pg.fecha ? ' del ' + fCorta(pg.fecha) : '') + (pg.reversado
+      ? ': incluye un abono que el banco reversó' + (pg.monto_efectivo != null ? ' (efectivo ' + fmtCOP(pg.monto_efectivo) + ')' : '')
+      : pg.coincide_con_pago_app ? ': coincide con uno tuyo' : ': no es una compra faltante'),
     fmtCOP(pg.monto)]));
   if (resultado && resultado.discrepancias_omitidas) filasAnalisis.push(['Diferencias de redondeo omitidas', String(resultado.discrepancias_omitidas)]);
   const delAnalisis = e('article', { className: 'ds-panel ia-del-analisis' },
