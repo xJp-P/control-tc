@@ -33,7 +33,8 @@ module.exports = function(router, ctx) {
     // saldo y las cuotas restantes como si nunca se hubiera abonado, distinto del extracto y la deuda.
     const abonosDe = id => db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(id);
     const result = diferidas.map(d => {
-      const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonosDe(d.id), nuOptsDif(db, d));
+      const abonos = abonosDe(d.id);
+      const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonos, nuOptsDif(db, d));
       const cuotaCiclo = ciclo
         ? amort.tabla.find(r => r.fechaCorte.slice(0, 7) === ciclo)
         : amort.tabla.find(r => r.fechaCorte >= hoyDif);
@@ -68,6 +69,8 @@ module.exports = function(router, ctx) {
         // para que la fila y el detalle no puedan discrepar sobre si el boton va habilitado.
         es_usd_pura: !!(compraVinc && compraVinc.valor_usd > 0 && !(compraVinc.valor_cop > 0)),
         tiene_abono_parcial: !!(compraVinc && (compraVinc.monto_abonado || 0) > 0),
+        // Un plan con abonos a capital no se reprograma por el saldo: el endpoint lo rechaza (v7.1.0).
+        tiene_abono_capital: abonos.length > 0,
         tercero_con_reembolso: !!(compraVinc && compraTerceroConReembolso(db, compraVinc.id)),
         // Bloqueo POR BANCO (RappiCard: solo con el extracto abierto). Lo resuelve el backend y la UI
         // solo lo muestra: si el frontend lo dedujera, el boton podria ofrecer algo que el endpoint
@@ -145,6 +148,7 @@ module.exports = function(router, ctx) {
       tercero_con_reembolso: !!(compraVinc && compraTerceroConReembolso(db, compraVinc.id)),
       es_usd_pura: !!(compraVinc && compraVinc.valor_usd > 0 && !(compraVinc.valor_cop > 0)),
       tiene_abono_parcial: !!(compraVinc && (compraVinc.monto_abonado || 0) > 0),
+      tiene_abono_capital: abonos.length > 0,
       // Mismo flag que el listado: fila y detalle no pueden discrepar sobre si el banco lo permite.
       bloqueo_banco: bloqueoCuotasCicloCerrado(db, d.tarjeta_id, cicloDeDiferida(d, compraVinc))
     });

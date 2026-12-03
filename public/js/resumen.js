@@ -553,6 +553,8 @@ function CardResumen({ tarjeta, onDataChange }) {
     if (d.grupo_id) return 'Compra dividida: reprograma cada parte por separado';
     if (d.es_usd_pura) return 'Compra solo en dólares (no soportado)';
     if (d.tiene_abono_parcial) return 'Tiene un abono parcial registrado';
+    // v7.1.0: el endpoint rechaza reprogramar el saldo de un plan con abonos a capital (el banco ya lo acortó).
+    if (d.tiene_abono_capital) return 'Tiene abonos a capital registrados: el saldo no se puede reprogramar';
     return null;
   }
   // Una diferida SIN compra vinculada no puede pasar por "Sellar y Renacer" (ese endpoint opera
