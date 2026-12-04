@@ -44,10 +44,12 @@ module.exports = {
   // 68 con la limpieza del rediseno v7: salen cuatro funciones sin ninguna llamada, `cicloActual`
   // (ciclos.js), `tasaIntlTd` y `estadoColor` (formato.js, de las tablas y colores viejos) y
   // `getBancoUrl` (tarjetas.js).
-  EXACTO_SIMBOLOS: 68,
+  // 70 desde v7.1.1: "Crear compra" de la conciliacion decide el ciclo por la fecha con
+  // `cicloCompraConciliada` y su ventana `DIAS_DESFASE_CORTE` (los dos en public/js/ia.js).
+  EXACTO_SIMBOLOS: 70,
   // Lo que cuenta F6: declaraciones de nivel superior halladas en el arbol, sin el bootstrap (que
   // es una sentencia, no una declaracion; a ese lo cubre F3 EJECUTANDO la carga).
-  EXACTO_DECLARACIONES: 67,
+  EXACTO_DECLARACIONES: 69,
 
   // Tolerancia de tamano POR SIMBOLO. Un refactor que solo MUEVE cumple esto por definicion;
   // un stub, un borrado o una "mejora" colada, no. Son 2 lineas para absorber el ajuste de

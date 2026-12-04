@@ -1,7 +1,7 @@
 {
   "generado": "2026-08-01",
   "nota": "Inventario de simbolos de nivel superior del frontend. F4 comprueba que existen; F5, que conservan su tamano. NO regenerar sin una razon aprobada.",
-  "total": 68,
+  "total": 70,
   "simbolos": [
     {
       "nombre": "e",
@@ -210,7 +210,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 923,
+      "lineas": 929,
       "pieza": "js/changelog.js"
     },
     {
@@ -246,7 +246,7 @@
     {
       "nombre": "CardResumen",
       "tipo": "function",
-      "lineas": 1766,
+      "lineas": 1769,
       "pieza": "js/resumen.js"
     },
     {
@@ -324,7 +324,7 @@
     {
       "nombre": "Terceros",
       "tipo": "function",
-      "lineas": 488,
+      "lineas": 490,
       "pieza": "js/terceros.js"
     },
     {
@@ -364,9 +364,21 @@
       "pieza": "js/ia.js"
     },
     {
+      "nombre": "DIAS_DESFASE_CORTE",
+      "tipo": "const",
+      "lineas": 1,
+      "pieza": "js/ia.js"
+    },
+    {
+      "nombre": "cicloCompraConciliada",
+      "tipo": "function",
+      "lineas": 17,
+      "pieza": "js/ia.js"
+    },
+    {
       "nombre": "IaResultado",
       "tipo": "function",
-      "lineas": 798,
+      "lineas": 819,
       "pieza": "js/ia.js"
     },
     {

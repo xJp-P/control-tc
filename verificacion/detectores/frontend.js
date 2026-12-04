@@ -1572,23 +1572,28 @@ const F11 = {
     // alguien reordena los useState, esto grita en vez de sembrar en otra variable y dar por bueno
     // un render que no es el que se cree. Hace falta un render de descubrimiento porque los useState
     // solo se ejecutan al invocar el componente.
-    let iCompras = -1, iSaldos = -1;
+    let iCompras = -1, iSaldos = -1, iAbiertas = -1;
     try {
       const disc = montarConEstado(raiz, []);
       disc.Terceros({ tarjeta: tarjeta });
       const orden = disc.__hooks || [];
       iCompras = orden.findIndex(v => Array.isArray(v));
       iSaldos = orden.findIndex(v => v && typeof v === 'object' && !Array.isArray(v) && 'creditos' in v);
+      // El acordeon arranca con todas cerradas ({} al entrar, v7.1.1): para ver las filas hay que abrir
+      // a las personas sembradas, como haria el usuario.
+      iAbiertas = orden.findIndex(v => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0);
     } catch (e) { return resultado(false, cifras, ['FALLO en el render de descubrimiento de ranuras: ' + e.message]); }
-    if (iCompras < 0 || iSaldos < 0) {
+    if (iCompras < 0 || iSaldos < 0 || iAbiertas < 0) {
       return resultado(false, cifras, ['FALLO: no se localizaron las ranuras de Terceros por el tipo de su valor inicial (compras=' +
-        iCompras + ', saldosFavor=' + iSaldos + ') -> los useState cambiaron de forma']);
+        iCompras + ', saldosFavor=' + iSaldos + ', acordeon=' + iAbiertas + ') -> los useState cambiaron de forma']);
     }
     cifras.ranuras = iCompras + '/' + iSaldos;
+    const abrirTodas = (items) => (items || []).reduce((m, c) => { if (c && c.persona_id != null) m[c.persona_id] = true; return m; }, {});
 
     const dibujar = (items) => {
       const semilla = [];
       semilla[iCompras] = items;
+      semilla[iAbiertas] = abrirTodas(items);
       semilla[iSaldos] = esc.saldos;
       const c = montarConEstado(raiz, semilla);
       return c.Terceros({ tarjeta: tarjeta });
@@ -1695,6 +1700,7 @@ const F11 = {
         const dib = (items, saldos) => {
           const semilla = [];
           semilla[iCompras] = items;
+          semilla[iAbiertas] = abrirTodas(items);
           semilla[iSaldos] = saldos;
           const c = montarConEstado(raiz, semilla);
           return c.Terceros({ tarjeta: tarjetaB });
@@ -1796,6 +1802,7 @@ const F11 = {
         const dibujarModal = (aplicarSel) => {
           const semilla = [];
           semilla[iCompras] = compras;
+          semilla[iAbiertas] = abrirTodas(compras);
           semilla[iSaldos] = saldos;
           semilla[3] = { persona_id: ids.persona_id, nombre: 'F11 DEUDOR', color: '#888888' };
           semilla[4] = aplicarSel;
@@ -1871,6 +1878,7 @@ const F11 = {
           };
           const semilla = [];
           semilla[iCompras] = compras;
+          semilla[iAbiertas] = abrirTodas(compras);
           semilla[iSaldos] = saldos;
           semilla[3] = { persona_id: ids.persona_id, nombre: 'F11 DEUDOR', color: '#888888' };
           semilla[4] = { creditoId: cred.id, compra_destino_id: partes[0], cuota_num: dest.cuota_num, monto: '25000' };
@@ -1916,6 +1924,7 @@ const F11 = {
             const espia = () => Promise.resolve({ ok: true, json: () => Promise.resolve(rechazo) });
             const semilla = [];
             semilla[iCompras] = compras;
+            semilla[iAbiertas] = abrirTodas(compras);
             semilla[iSaldos] = saldos;
             semilla[1] = { compra: { id: dest.compra_destino_id, descripcion: 'F11 DIFERIDA', es_diferida: true, monto_bolsillo: 100000, _cuota_num: dest.cuota_num }, target: 100000, monto: '' };
             const cQ = montarConEstado(raiz, semilla, { fetch: espia });
@@ -3524,14 +3533,15 @@ const F20 = {
     const TJ = { id: 20, nombre: 'T', dia_corte: 30, banco: 'Bancolombia', franquicia: 'Visa', tasa_mv_avances: 0.02 };
     const SALDOS = { creditos: [], porPersona: {}, gestionables: {} };
     const dibujar = (abiertas, compras, listo) => {
-      const sem = []; sem[0] = compras === undefined ? F20_COMPRAS : compras; sem[2] = SALDOS; sem[5] = abiertas === undefined ? null : abiertas; sem[6] = listo !== false;
+      const sem = []; sem[0] = compras === undefined ? F20_COMPRAS : compras; sem[2] = SALDOS; sem[5] = abiertas; sem[6] = listo !== false;
       const c = montarConEstado(raiz, sem);
       return { arbol: c.Terceros({ tarjeta: TJ }), c };
     };
     let todas, porDefecto;
     try { todas = dibujar({ 1: true, 2: true }); porDefecto = dibujar(); }
     catch (e) { return resultado(false, {}, ['FALLO renderizando Terceros: ' + e.message]); }
-    if (todas.c.__hooks[5] !== null || todas.c.__hooks[6] !== false) return resultado(false, {}, ['FALLO de sanidad: las ranuras 5 (abiertas) y 6 (listo) de Terceros cambiaron de orden']);
+    const ini5 = todas.c.__hooks[5];
+    if (!ini5 || typeof ini5 !== 'object' || Array.isArray(ini5) || Object.keys(ini5).length !== 0 || todas.c.__hooks[6] !== false) return resultado(false, {}, ['FALLO de sanidad: las ranuras 5 (abiertas, {} al entrar) y 6 (listo) de Terceros cambiaron de orden o de valor inicial']);
 
     // [A] Fila, mes, persona y panel: los mismos pesos a todos los niveles.
     const hero = nodosConClase(todas.arbol, 'dash-hero-figure')[0];
@@ -3563,17 +3573,26 @@ const F20 = {
     });
     if (sumaHero !== pendHero) F('[A]: las personas suman ' + sumaHero + ' y el panel dice ' + pendHero);
 
-    // [B] Acordeon: por defecto, solo quien mas debe.
+    // [B] Acordeon: al entrar, todas cerradas (v7.1.1; antes se abria sola la que mas debe). Cada
+    // persona se abre y se cierra por su cuenta. F30 vigila la entrada con su propio control negativo.
     const detDef = nodosConClase(porDefecto.arbol, 'tb-det');
-    if (detDef.length !== 1 || texto(detDef[0]).indexOf('COMPRA F20 5') === -1) F('[B]: por defecto debe abrirse solo la persona que mas debe (hay ' + detDef.length + ' abiertas)');
-    if (nodosConClase(dibujar({}).arbol, 'tb-det').length !== 0) F('[B]: con todas cerradas sigue mostrando un libro');
-    const ch = nodosConClase(porDefecto.arbol, 'tc-persona')[1];
-    if (!ch.props.onClick) F('[B]: la fila de la persona no despliega sus compras');
+    cifras.abiertasAlEntrar = detDef.length;
+    if (detDef.length !== 0) F('[B]: al entrar deben estar todas cerradas y hay ' + detDef.length + ' abiertas');
+    const unaAbierta = dibujar({ 2: true });
+    const detUna = nodosConClase(unaAbierta.arbol, 'tb-det');
+    if (detUna.length !== 1 || texto(detUna[0]).indexOf('COMPRA F20 5') === -1) F('[B]: con una persona abierta se ven ' + detUna.length + ' libros');
+    const filasP = nodosConClase(unaAbierta.arbol, 'tc-persona');
+    const tras = (fila) => {
+      fila.props.onClick();
+      const ll = unaAbierta.c.__setState.filter(x => x.ranura === 5).pop();
+      return ll && typeof ll.valor === 'function' ? ll.valor({ 2: true }) : (ll && ll.valor);
+    };
+    if (!filasP[1] || !filasP[1].props.onClick) F('[B]: la fila de la persona no despliega sus compras');
     else {
-      ch.props.onClick();
-      const ll = porDefecto.c.__setState.filter(x => x.ranura === 5).pop();
-      const res = ll && typeof ll.valor === 'function' ? ll.valor(null) : (ll && ll.valor);
+      const res = tras(filasP[1]);
       if (!res || !res[1] || !res[2]) F('[B]: abrir una persona cierra la que ya estaba abierta (' + JSON.stringify(res) + ')');
+      const res0 = tras(filasP[0]);
+      if (!res0 || res0[2]) F('[B]: pulsar una persona abierta no la cierra (' + JSON.stringify(res0) + ')');
     }
 
     // [C] El estado es el boton del bolsillo; lo cerrado no ofrece nada.
@@ -4958,7 +4977,188 @@ const F29 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29];
+// ─── F30: Terceros arranca con todas las personas cerradas (v7.1.1) ──────────────────────────────
+//
+// POR QUE EXISTE: el prototipo abria sola a la persona que mas debe, y como la pantalla se vuelve a
+// montar en cada visita, el director tenia que cerrarla cada vez que entraba. La orden (dic-2026) es
+// que al entrar todas arranquen cerradas. Se mira el arbol dibujado, no la variable: un "abrir la
+// primera" metido en cualquier otro sitio (el estado inicial, estaAbierta o el render) tambien cuenta.
+const F30 = {
+  id: 'F30',
+  nombre: 'Terceros: al entrar, todas las personas cerradas',
+  medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const TJ = { id: 30, nombre: 'T', dia_corte: 30, banco: 'Bancolombia', franquicia: 'Visa', tasa_mv_avances: 0.02 };
+    const SALDOS = { creditos: [], porPersona: {}, gestionables: {} };
+    const dibujar = (compras, abiertas) => {
+      const sem = []; sem[0] = compras; sem[2] = SALDOS; sem[5] = abiertas; sem[6] = true;
+      return montarConEstado(raiz, sem).Terceros({ tarjeta: TJ });
+    };
+    const escenarios = {
+      dos_personas: F20_COMPRAS,
+      una_persona: F20_COMPRAS.filter(c => c.persona_id === 2),
+      // La que mas debe tiene una cuota abierta: el caso que mas tentaria a "abrirla para que se vea".
+      con_diferida: F20_COMPRAS.filter(c => c.persona_id === 1),
+    };
+    try {
+      Object.keys(escenarios).forEach(k => {
+        const arbol = dibujar(escenarios[k]);
+        const personas = nodosConClase(arbol, 'tc-persona').length;
+        const abiertas = nodosConClase(arbol, 'tb-det').length;
+        cifras[k] = personas + ' personas, ' + abiertas + ' abiertas';
+        if (!personas) F('[' + k + ']: no se dibujo ninguna persona (sanidad)');
+        if (abiertas !== 0) F('[' + k + ']: al entrar hay ' + abiertas + ' persona(s) desplegada(s); deben arrancar todas cerradas');
+        nodosConClase(arbol, 'tc-persona').forEach(f => { if (!f.props || typeof f.props.onClick !== 'function') F('[' + k + ']: una persona no se puede desplegar'); });
+      });
+      // Sanidad del propio detector: si el render nunca dibujara libros, "0 abiertas" no probaria nada.
+      const abierta = nodosConClase(dibujar(F20_COMPRAS, { 1: true }), 'tb-det').length;
+      cifras.sanidad_una_abierta = abierta;
+      if (abierta !== 1) F('[sanidad]: con una persona abierta a mano deberia verse 1 libro y se ven ' + abierta);
+      // Cambiar de tarjeta sin salir de Terceros tambien es entrar: el efecto atado a la tarjeta cierra
+      // lo que se habia abierto en la otra (el componente no se vuelve a montar al cambiar de tarjeta).
+      const sem = []; sem[0] = F20_COMPRAS; sem[2] = SALDOS; sem[5] = { 1: true }; sem[6] = true;
+      const cT = montarConEstado(raiz, sem);
+      cT.Terceros({ tarjeta: TJ });
+      const efT = (cT.__efectos || []).find(x => Array.isArray(x.deps) && x.deps.length === 1 && x.deps[0] === TJ.id);
+      if (!efT) F('[cambio de tarjeta]: no hay un efecto atado a la tarjeta que cierre las personas');
+      else {
+        efT.fn();
+        const ll = cT.__setState.filter(x => x.ranura === 5).pop();
+        const tras = ll && typeof ll.valor === 'function' ? ll.valor({ 1: true }) : (ll && ll.valor);
+        cifras.cambio_de_tarjeta = JSON.stringify(tras);
+        if (!tras || Object.keys(tras).some(k => tras[k])) F('[cambio de tarjeta]: al cambiar de tarjeta la persona abierta sigue abierta (' + JSON.stringify(tras) + ')');
+      }
+    } catch (e) { return resultado(false, cifras, ['FALLO renderizando Terceros: ' + e.message]); }
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'al entrar a Terceros se despliega sola la persona que mas debe',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'terceros.js');
+    const src = leer(p);
+    const aguja = 'const estaAbierta = (p) => !!abiertas[p.persona_id];';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro estaAbierta en terceros.js');
+    fs.writeFileSync(p, src.replace(aguja, 'const estaAbierta = (p) => !!abiertas[p.persona_id] || (Object.keys(abiertas).length === 0 && personas[0] === p);'), 'utf8');
+  },
+};
+
+// ─── F31: "Crear compra" desde la conciliacion respeta la fecha (v7.1.1) ──────────────────────────
+//
+// POR QUE EXISTE: ejecutarAccion enviaba SIEMPRE `ciclo: <el del extracto>, ciclo_manual: 1`, asi que una
+// compra omitida fechada semanas antes caia en el mes conciliado (caso de jun-2026: fecha 1-abr y
+// ciclo mayo). Ahora manda la fecha, como en una compra registrada a mano; solo el DESFASE DE CORTE (la
+// compra se hizo hasta 5 dias antes del corte del mes anterior, o hasta 5 despues del de este, y el banco
+// la facturo en este extracto) o la falta de fecha fijan el ciclo del extracto. Se mide el cuerpo que sale
+// por fetch al confirmar en el modal (el camino real) y la regla pura en una rejilla de fechas.
+const F31 = {
+  id: 'F31',
+  nombre: 'Crear compra desde la IA: el ciclo sale de la fecha (solo el desfase de corte fija el del extracto)',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    let ctx;
+    try { ctx = montarConEstado(raiz, []); }
+    catch (e) { return resultado(false, {}, ['FALLO cargando el frontend: ' + e.message]); }
+    if (typeof ctx.cicloCompraConciliada !== 'function') return resultado(false, {}, ['FALLO: cicloCompraConciliada no es alcanzable en el ambito global']);
+
+    // [A] La regla pura. Tarjeta de corte 30 y otra de corte 15 con un corte real adelantado.
+    const T30 = { dia_corte: 30, cortes_custom: {} };
+    const T15 = { dia_corte: 15, cortes_custom: { '2026-04': '2026-04-13' } };
+    const rejilla = [
+      ['misma fecha y ciclo', '2026-05-12', T30, '2026-05', false],
+      ['fecha de un mes antes', '2026-04-01', T30, '2026-04', false],
+      ['seis dias antes del corte anterior', '2026-04-24', T30, '2026-04', false],
+      ['cinco dias antes del corte anterior', '2026-04-25', T30, '2026-05', true],
+      ['el dia del corte anterior', '2026-04-30', T30, '2026-05', true],
+      ['tres dias despues del corte del extracto', '2026-06-02', T30, '2026-05', true],
+      ['seis dias despues del corte del extracto', '2026-06-05', T30, '2026-06', false],
+      ['dos meses antes', '2026-03-29', T30, '2026-03', false],
+      ['sin fecha', '', T30, '2026-05', true],
+      ['corte real adelantado: despues de el ya es de este ciclo', '2026-04-14', T15, '2026-05', false],
+      ['corte real adelantado: dos dias antes de el', '2026-04-11', T15, '2026-05', true],
+      ['corte real adelantado: seis dias antes de el', '2026-04-07', T15, '2026-04', false],
+    ];
+    let bienA = 0;
+    rejilla.forEach(([nombre, fecha, tj, ciclo, fijar]) => {
+      const r = ctx.cicloCompraConciliada(fecha, '2026-05', tj);
+      if (r && r.ciclo === ciclo && r.fijar === fijar) bienA++;
+      else F('[A ' + nombre + ']: ' + fecha + ' en el extracto 2026-05 da ' + JSON.stringify(r) + '; esperado ciclo ' + ciclo + (fijar ? ' fijado' : ' por la fecha'));
+    });
+    cifras.rejilla = bienA + '/' + rejilla.length;
+
+    // [B] El camino real: el modal de confirmacion y el POST que sale por fetch.
+    const TJ = { id: 4, dia_corte: 30, cortes_custom: {} };
+    const disc = (fecha) => ({ tipo: 'compra_omitida', severidad: 'media', descripcion: 'compra que la app no tiene', valor_extracto: 52000, valor_app: 0,
+      accion_sugerida: { operacion: 'crear_compra', parametros: Object.assign({ descripcion: 'COMERCIO F31', valor_cop: 52000 }, fecha ? { fecha } : {}) } });
+    const props = (d) => ({ resultado: { conciliacion_pago_minimo: {}, pagos_detectados: [], discrepancias: [d] }, isMock: false, tarjetaId: 4, ciclo: '2026-05',
+      onAplicada: () => {}, onReanalizar: () => {}, reanalizando: false });
+    const sonda = montarConEstado(raiz, []);
+    try { sonda.IaResultado(props(disc('2026-05-12'))); } catch (e) { return resultado(false, cifras, ['FALLO renderizando IaResultado: ' + e.message]); }
+    const orden = sonda.__hooks;
+    // Ranura 8 = tarjetaViva (null al montar), justo despues de comprasTj (array) y minimoAppVivo.
+    if (!Array.isArray(orden[6]) || orden[8] !== null) return resultado(false, cifras, ['FALLO de sanidad: la ranura 8 de IaResultado ya no es tarjetaViva (comprasTj en la 6, tarjetaViva en la 8)']);
+    const casos = [
+      { nombre: 'fecha de un mes antes', fecha: '2026-04-01', tj: TJ, fijado: false, ciclo: null, fila: 'Ciclo Abril 2026 Por qué es el mes de su fecha' },
+      { nombre: 'desfase de corte', fecha: '2026-04-29', tj: TJ, fijado: true, ciclo: '2026-05', fila: 'Ciclo Mayo 2026 Por qué su fecha es de abril 2026, pero el banco la facturó en este extracto por el desfase del corte' },
+      { nombre: 'misma fecha y ciclo', fecha: '2026-05-12', tj: TJ, fijado: false, ciclo: null, fila: 'Ciclo Mayo 2026 Cancelar' },
+      { nombre: 'sin fecha', fecha: null, tj: TJ, fijado: true, ciclo: '2026-05', fila: 'Ciclo Mayo 2026 Por qué el extracto no trae la fecha' },
+      { nombre: 'tarjeta aun sin cargar', fecha: '2026-04-01', tj: null, fijado: false, ciclo: null, fila: null },
+    ];
+    for (const caso of casos) {
+      const enviados = [];
+      const espia = (url, opts) => {
+        const u = String(url), metodo = (opts && opts.method) || 'GET';
+        let cuerpo = null;
+        try { cuerpo = opts && opts.body ? JSON.parse(opts.body) : null; } catch (e2) { cuerpo = opts && opts.body; }
+        enviados.push({ url: u, metodo, cuerpo });
+        const datos = (metodo === 'GET' && /\/tarjetas\/4$/.test(u)) ? TJ : (metodo === 'POST' ? { id: 9001 } : []);
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(datos) });
+      };
+      const d = disc(caso.fecha);
+      const sem = []; sem[0] = { d, idx: 0 }; sem[8] = caso.tj;
+      const c = montarConEstado(raiz, sem, { fetch: espia });
+      if (c.window) c.window.__addToast = () => {};
+      let arbol, btn;
+      try {
+        arbol = c.IaResultado(props(d));
+        btn = buscarNodo(arbol, n => n.type === 'button' && /\bia-confirmar-btn\b/.test(n.props.className || ''));
+      } catch (e3) { F('[B ' + caso.nombre + '] renderizando el modal: ' + e3.message); continue; }
+      if (caso.fila) {
+        const modal = buscarNodo(arbol, n => n.props && n.props.className === 'ia-confirmar');
+        const t = modal ? textoPlano(modal) : '';
+        if (t.indexOf(caso.fila) === -1) F('[B ' + caso.nombre + ']: la vista previa no dice "' + caso.fila + '" en el ciclo (dice: ' + t.slice(0, 220) + ')');
+      }
+      if (!btn || typeof btn.props.onClick !== 'function') { F('[B ' + caso.nombre + ']: no se encontro el boton de confirmar (ia-confirmar-btn)'); continue; }
+      await btn.props.onClick();
+      const post = enviados.filter(x => x.metodo === 'POST' && /\/compras$/.test(x.url))[0];
+      if (!post) { F('[B ' + caso.nombre + ']: confirmar no envio el POST /compras'); continue; }
+      const cu = post.cuerpo || {};
+      cifras[caso.nombre] = JSON.stringify({ fecha: cu.fecha, ciclo: cu.ciclo, ciclo_manual: cu.ciclo_manual });
+      if (caso.fijado) {
+        if (cu.ciclo !== caso.ciclo || cu.ciclo_manual !== 1) F('[B ' + caso.nombre + ']: debia fijar el ciclo ' + caso.ciclo + ' con ciclo_manual y envio ' + cifras[caso.nombre]);
+      } else if (cu.ciclo_manual || cu.ciclo) {
+        F('[B ' + caso.nombre + ']: impuso el ciclo ' + cu.ciclo + ' (ciclo_manual ' + cu.ciclo_manual + ') en vez de dejar que lo decida la fecha ' + cu.fecha);
+      }
+      if (caso.fecha && cu.fecha !== caso.fecha) F('[B ' + caso.nombre + ']: la fecha viajo como ' + cu.fecha + ' en vez de ' + caso.fecha);
+      if (!caso.fecha && cu.fecha !== '2026-05-15') F('[B sin fecha]: sin fecha debia usar el dia 15 del ciclo y envio ' + cu.fecha);
+      if (cu.desde_conciliacion !== true) F('[B ' + caso.nombre + ']: se perdio desde_conciliacion');
+      if (!caso.tj && !enviados.some(x => x.metodo === 'GET' && /\/tarjetas\/4$/.test(x.url))) F('[B tarjeta sin cargar]: decidio el ciclo sin pedir la tarjeta');
+    }
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'Crear compra vuelve a imponer el ciclo del extracto (ciclo_manual) aunque la fecha diga otro mes',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'ia.js');
+    const src = leer(p);
+    const aguja = 'if (dest.fijar) { body.ciclo = dest.ciclo; body.ciclo_manual = 1; }';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro la decision del ciclo de crear_compra en ia.js');
+    fs.writeFileSync(p, src.replace(aguja, 'body.ciclo = ciclo; body.ciclo_manual = 1;'), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;
