@@ -9,6 +9,7 @@ const { creditosDeTarjeta, cicloAnterior } = require('../helpers/creditoReverso'
 const { nuOptsDif, avanceOpts, isDualExtracto, aplicaIntInternacional } = require('../helpers/banco');
 const { fechaPagoProyectada, esBancolombiaVisa } = require('../helpers/fechaPago');
 const { interesColaCuotasFinales } = require('../engine/colaCuotaFacturada');
+const { deudaDiferidaTercero } = require('../helpers/deudaTercero');
 
 module.exports = function(db) {
   const router = Router();
@@ -123,38 +124,13 @@ module.exports = function(db) {
     comprasTerceroAll.forEach(c => {
       let pendiente = 0;
       let pendienteUsd = 0;
-      let cuotasArr = null;
       if (c.estado === 'diferida') {
-        // Buscar la diferida vinculada (igual que en routes/terceros.js)
-        const dif = c.diferida_id
-          ? db.prepare('SELECT * FROM diferidas WHERE id=?').get(c.diferida_id)
-          : db.prepare('SELECT * FROM diferidas WHERE tarjeta_id=? AND etiqueta=? AND fecha_compra=?').get(c.tarjeta_id, c.descripcion, c.fecha);
-        if (!dif) return;
-        const amort = calcularAmortizacionDiferida(c.valor_cop, dif.tasa_mv, dif.num_cuotas, dif.fecha_compra, dif.fecha_primer_corte, null, nuOptsDif(db, dif));
-        const cuotasBase = amort.tabla.map(r => ({
-          total: Math.round(r.totalPagar),
-          pagada: r.fechaCorte < hoy
-        }));
-        const bolCuotasDash = db.prepare('SELECT cuota_num, monto FROM bolsillo_cuotas WHERE compra_id=?').all(c.id);
-        const bolMapDash = {};
-        bolCuotasDash.forEach(b => { bolMapDash[b.cuota_num] = Math.round(b.monto); });
-        cuotasArr = cuotasBase.map((q, i) => ({
-          ...q,
-          monto_bolsillo_cuota: (bolMapDash[i + 1] || 0),
-          cubierta_bolsillo: (bolMapDash[i + 1] || 0) >= q.total
-        }));
-        // Deuda del tercero: cuenta como pendiente mientras NO esté reembolsada (cubierta_bolsillo);
-        // no se excluye por corte vencido (mismo criterio que routes/terceros.js).
-        // PROPORCIONAL (24-ago-2026), espejo de routes/terceros.js: lo ya reembolsado de una cuota
-        // deja de contar como deuda. Capado a [0, total]. Identico a la formula vieja salvo en las
-        // cuotas con reembolso PARCIAL, que es donde la deuda se sobrestimaba.
-        pendiente = cuotasArr.reduce((s, q) => s + Math.max(0, q.total - Math.min(q.monto_bolsillo_cuota, q.total)), 0);
-        // USD: prorrateo del valor USD entre cuotas pendientes (asume mismo plazo).
-        if (c.valor_usd && c.valor_usd > 0) {
-          const cuotaUsd = c.valor_usd / dif.num_cuotas;
-          const pendientesCount = cuotasArr.filter(q => !q.cubierta_bolsillo).length;
-          pendienteUsd = cuotaUsd * pendientesCount;
-        }
+        // Deuda cuota por cuota (capital + interés − lo reembolsado en el bolsillo de cada cuota).
+        // Misma cuenta que la pestaña Terceros: las dos leen helpers/deudaTercero (v7.1.1).
+        const deuda = deudaDiferidaTercero(db, c, { hoy });
+        if (!deuda) return;
+        pendiente = deuda.pendiente;
+        pendienteUsd = deuda.pendienteUsd;
       } else {
         // 1 cuota: valor + interés sellado - bolsillo (+ interés intl si la tarjeta aplica).
         // interes_sellado: si es una cuota SELLADA por reprogramación de saldo, el tercero me debe

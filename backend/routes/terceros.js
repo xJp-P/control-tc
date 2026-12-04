@@ -1,8 +1,7 @@
 // backend/routes/terceros.js — /api/terceros
 const { Router } = require('express');
 const { hoyLocal } = require('../helpers/dates');
-const { calcularAmortizacionDiferida } = require('../engine/amortizacion');
-const { nuOptsDif } = require('../helpers/banco');
+const { deudaDiferidaTercero } = require('../helpers/deudaTercero');
 
 module.exports = function(db, { logAction, tjNombre }) {
   const router = Router();
@@ -18,8 +17,11 @@ module.exports = function(db, { logAction, tjNombre }) {
     //       b) monto_bolsillo cubre el total de la compra (apartó todo via bolsillo).
     //       Bolsillo PARCIAL (monto_bolsillo > 0 pero < total) NO cuenta como saldado.
     //
-    // Para diferidas solo aceptamos tercero_pagado=1 (rastrear "bolsillo cubre todas
-    // las cuotas" via SQL agregado a bolsillo_cuotas sería costoso y poco común).
+    // Para diferidas liquidadas el SQL solo oculta las marcadas "Recibido" (tercero_pagado=1); el
+    // resto se decide abajo con la deuda REAL cuota por cuota (helpers/deudaTercero, la misma de
+    // "Me deben"): se ocultan solo si esa deuda es cero. Antes el SQL las ocultaba cuando el bolsillo
+    // total cubría el CAPITAL, y un plan con interés aún sin reembolsar desaparecía de esta pestaña
+    // mientras el Resumen seguía cobrándolo (v7.1.1).
     let sql = `SELECT c.id, c.fecha, c.descripcion, c.nota_personal, c.tasa_intl, c.valor_cop, c.valor_usd, c.estado, c.ciclo, c.tercero_pagado,
                COALESCE(c.tercero_monto_abonado, 0) as tercero_monto_abonado,
                -- interes_sellado: interés de una cuota SELLADA por reprogramación de saldo. El tercero
@@ -55,14 +57,11 @@ module.exports = function(db, { logAction, tjNombre }) {
                                  WHERE ext.tarjeta_id = c.tarjeta_id AND ext.ciclo = c.ciclo
                                    AND ext.estado_usd = 'pagado'))
                    OR
-                   -- (c) Diferida (COP o USD): la diferida vinculada quedó liquidada
-                   --     (todas sus cuotas billed y pagadas via extractos cerrados, es decir
-                   --     la cuota N/N pasó por su extracto y se cerró) Y la deuda del tercero
-                   --     se saldó (tercero_pagado=1 O monto_bolsillo total cubre el valor de
-                   --     la compra — equivalente a "todas las cuotas tienen bolsillo per-cuota
-                   --     suficiente", aproximación al capital total).
+                   -- (c) Diferida (COP o USD) marcada "Recibido" cuya diferida vinculada quedó
+                   --     liquidada (la cuota N/N pasó por su extracto y se cerró). Las liquidadas
+                   --     SIN marcar se filtran después del SQL, por su deuda real (ver arriba).
                    (c.estado = 'diferida' AND c.diferida_id IS NOT NULL
-                    AND (c.tercero_pagado = 1 OR COALESCE(c.monto_bolsillo, 0) >= c.valor_cop)
+                    AND c.tercero_pagado = 1
                     AND EXISTS (SELECT 1 FROM diferidas d
                                  WHERE d.id = c.diferida_id AND d.estado = 'liquidado'))
                  )`;
@@ -72,54 +71,16 @@ module.exports = function(db, { logAction, tjNombre }) {
     const compras = db.prepare(sql).all(...params);
     const hoy = hoyLocal();
 
-    const result = compras.map(c => {
-      if (c.estado !== 'diferida') return c;
-      let dif = c.diferida_id
-        ? db.prepare('SELECT * FROM diferidas WHERE id=?').get(c.diferida_id)
-        : db.prepare('SELECT * FROM diferidas WHERE tarjeta_id=? AND etiqueta=? AND fecha_compra=?').get(c.tarjeta_id, c.descripcion, c.fecha);
-      if (!dif) return c;
-      const amort = calcularAmortizacionDiferida(c.valor_cop, dif.tasa_mv, dif.num_cuotas, dif.fecha_compra, dif.fecha_primer_corte, null, nuOptsDif(db, dif));
-      const bolsillo = Math.round(c.monto_bolsillo || 0);
-      const cuotasBase = amort.tabla.map(r => {
-        // ciclo_pagado: el extracto del ciclo de ESTA cuota ya se pagó al banco (estado real "con el
-        // banco" por cuota). NO confundir con `pagada` (solo corte vencido): entre el corte y la fecha
-        // límite de pago el corte ya venció pero el extracto aún no está pagado.
-        const extCuota = db.prepare("SELECT estado FROM extractos WHERE tarjeta_id=? AND ciclo=?").get(c.tarjeta_id, r.fechaCorte.slice(0, 7));
-        return {
-          num: r.numCuota,
-          fecha_corte: r.fechaCorte,
-          capital: Math.round(r.cuotaCapital),
-          interes: Math.round(r.interesTotal),
-          total: Math.round(r.totalPagar),
-          pagada: r.fechaCorte < hoy,
-          ciclo_pagado: !!(extCuota && extCuota.estado === 'pagado')
-        };
-      });
-      // Per-cuota bolsillo: cada cuota tiene su propio monto apartado
-      const bolCuotasRows = db.prepare('SELECT cuota_num, monto FROM bolsillo_cuotas WHERE compra_id=?').all(c.id);
-      const bolMap = {};
-      bolCuotasRows.forEach(b => { bolMap[b.cuota_num] = Math.round(b.monto); });
-      const cuotas = cuotasBase.map(q => ({
-        ...q,
-        monto_bolsillo_cuota: bolMap[q.num] || 0,
-        cubierta_bolsillo: (bolMap[q.num] || 0) >= q.total
-      }));
-      // Deuda del tercero: una cuota cuenta como pendiente mientras el tercero NO la haya reembolsado
-      // (cubierta_bolsillo). NO se excluye por `pagada` (corte vencido): que el banco ya haya facturado
-      // la cuota no significa que el deudor te la haya pagado — si se excluyera, las cuotas vencidas e
-      // impagas desaparecerían silenciosamente de lo que el tercero debe.
-      // PROPORCIONAL (24-ago-2026): antes era TODO-O-NADA -una cuota con reembolso parcial contaba
-      // ENTERA como pendiente e ignoraba lo ya recibido-, asi que la deuda del tercero se sobrestimaba
-      // y esta vista se contradecia con su propia fila, que si mostraba el abono. Se capa a [0, total]:
-      // un reembolso de mas no genera deuda negativa. Para cuotas cubiertas del todo o sin nada, da
-      // EXACTAMENTE lo mismo que antes; solo cambia en las parciales. Espejo: dashboard.js Me Deben.
-      const pendiente = cuotas.reduce((s, q) => s + Math.max(0, q.total - Math.min(q.monto_bolsillo_cuota, q.total)), 0);
-      // USD: prorrateo del valor_usd entre cuotas pendientes (mismo plazo que COP)
-      const pendientesCount = cuotas.filter(q => !q.cubierta_bolsillo).length;
-      const valor_usd_pendiente = (c.valor_usd && c.valor_usd > 0)
-        ? Math.round((c.valor_usd / dif.num_cuotas) * pendientesCount * 100) / 100
-        : 0;
-      return { ...c, es_diferida: true, cuotas, valor_pendiente: Math.round(pendiente), valor_usd_pendiente, reprog_total: dif.reprog_total || null };
+    const result = [];
+    compras.forEach(c => {
+      if (c.estado !== 'diferida') { result.push(c); return; }
+      const deuda = deudaDiferidaTercero(db, c, { hoy, conCicloPagado: true });
+      if (!deuda) { result.push(c); return; }
+      // Plan liquidado con el banco y sin deuda del tercero (ni en pesos ni en dólares): ya no hay
+      // nada que cobrar, se oculta. Con deuda (p. ej. el interés que el reembolso no cubrió) se queda.
+      if (c.diferida_id && deuda.dif.estado === 'liquidado' && !c.tercero_pagado && deuda.pendiente <= 0 && deuda.pendienteUsd <= 0) return;
+      const valor_usd_pendiente = deuda.pendienteUsd > 0 ? Math.round(deuda.pendienteUsd * 100) / 100 : 0;
+      result.push({ ...c, es_diferida: true, cuotas: deuda.cuotas, valor_pendiente: Math.round(deuda.pendiente), valor_usd_pendiente, reprog_total: deuda.dif.reprog_total || null });
     });
 
     res.json(result);
