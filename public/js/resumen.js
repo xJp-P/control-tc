@@ -1050,6 +1050,9 @@ function CardResumen({ tarjeta, onDataChange }) {
     const m3 = (key, texto) => e('span', { key, className: 'm3 ds-num' }, texto);
     const hija = (nombre, color) => e('span', { className: 'hija-n' }, avatar(nombre, color), nombre || 'Personal');
     const cuotaDe = (texto) => 'Cuota ' + String(texto).replace('/', ' de ');
+    // Cuota de una compra SELLADA por reprogramación o DIVIDIDA en cuotas: el número vive en `notas`
+    // ("Cuota k/n …") desde que el nombre comercial dejó de llevar el sufijo " (cuota k/n)" (v7.1.1).
+    const cuotaEnNotas = (notas) => { const m = /^Cuota (\d+\/\d+) /.exec(notas || ''); return m ? cuotaDe(m[1]) : null; };
     const celdaFecha = (iso, visible) => e('td', { className: 'x-fecha fe' }, visible ? fc(iso) : e('span', { className: 'sr-only' }, fc(iso)));
     const col = () => e('colgroup', null, ['c-fecha', 'c-desc', 'c-resp', 'c-a', 'c-b', 'c-hero', 'c-estado', 'c-acc'].map(k => e('col', { key: k, className: k })));
     const cabecera = (b, c, d, h) => e('thead', null, e('tr', null,
@@ -1186,7 +1189,7 @@ function CardResumen({ tarjeta, onDataChange }) {
           });
       return e('tr', { key: keyMov(c.id, claseFila), 'data-cid': 'c' + c.id, className: ['f', claseFila, !row._ultimoDia && 'cont'].filter(Boolean).join(' ') },
         celdaFecha(c.fecha, row._primeroDia),
-        e('td', null, descripcion(c.descripcion, [c.nota_personal, isDif && c.cuota_num && cuotaDe(badgeCuotaLabel(c.cuota_num, c.cuotas_total, c.reprog_total))], c.persona_id ? c.persona_nombre : null)),
+        e('td', null, descripcion(c.descripcion, [c.nota_personal, isDif ? (c.cuota_num && cuotaDe(badgeCuotaLabel(c.cuota_num, c.cuotas_total, c.reprog_total))) : cuotaEnNotas(c.notas)], c.persona_id ? c.persona_nombre : null)),
         e('td', { className: 'x-resp' }, c.persona_id ? quien(c.persona_nombre, c.persona_color) : null),
         celdasDeMonto(c),
         e('td', null, estado),

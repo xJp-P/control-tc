@@ -479,9 +479,12 @@ module.exports = function(router, ctx) {
         // el extracto de junio). Heredarlos hacía que el recargo se RECALCULARA con la fecha ORIGINAL de la
         // compra contra el corte de la cuota k (dias≈30·k) → interés fantasma inflado ×k; sumado a
         // interes_sellado sería DOBLE COBRO al tercero. El interés real de la cuota vive en interes_sellado.
+        // El nombre comercial queda LIMPIO (v7.1.1): antes se le pegaba " (cuota k/M)" y ensuciaba el
+        // autocompletado y el cruce con el extracto. El número de la cuota vive en `notas` ("Cuota k/M
+        // sellada…"): de ahí lo leen la pestaña Diferidas (diferidas/lectura.js) y el Resumen.
         const r = db.prepare(`INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, persona_id, estado, ciclo, notas, nota_personal, es_internacional, ciclo_manual, tasa_intl, monto_abonado, monto_bolsillo, interes_sellado)
                               VALUES (?,?,?,?,?,?,?,?,?,0,1,NULL,?,?,?)`)
-          .run(c.tarjeta_id, c.fecha, c.descripcion + ' (cuota ' + (i + 1) + '/' + M + ')', capital, c.persona_id || null, estadoSello, ciCuota,
+          .run(c.tarjeta_id, c.fecha, c.descripcion, capital, c.persona_id || null, estadoSello, ciCuota,
                'Cuota ' + (i + 1) + '/' + M + ' sellada por reprogramacion de saldo (' + d.num_cuotas + '->' + M + ')', c.nota_personal || null, abonado, bolSello, intSellado);
         sellados.push(r.lastInsertRowid);
       }

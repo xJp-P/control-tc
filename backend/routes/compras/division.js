@@ -168,21 +168,28 @@ module.exports = function(router, ctx) {
     // PAGADOS de arriba (que cubre TODOS los ciclos involucrados) es el único cierre.
 
     const n = cuotas.length;
+    // El nombre comercial queda LIMPIO (v7.1.1): el número de cada cuota va en `notas` ("Cuota k/n de
+    // una compra dividida en cuotas"), donde el Resumen lo muestra debajo del nombre. Antes vivía solo
+    // en el nombre (" (cuota k/n)") y ensuciaba el autocompletado y el cruce con el extracto. Si la
+    // compra ya traía la marca de una división anterior, se reemplaza en vez de acumularse.
+    const MARCA = /^Cuota \d+\/\d+ de una compra dividida en cuotas(?: · )?/;
+    const notasPrevias = String(c.notas || '').replace(MARCA, '');
+    const notasCuota = (k) => 'Cuota ' + k + '/' + n + ' de una compra dividida en cuotas' + (notasPrevias ? ' · ' + notasPrevias : '');
     const ids = db.transaction(() => {
       const difId = c.diferida_id;
       // Cuota 1: reutiliza la compra original (1 cuota, ciclo_manual). Se desvincula de la diferida
       // y se limpia su bolsillo per-cuota.
       const q0 = cuotas[0];
       db.prepare('DELETE FROM bolsillo_cuotas WHERE compra_id=?').run(c.id);
-      db.prepare(`UPDATE compras SET estado='pendiente', valor_cop=?, valor_usd=NULL, tasa_usd=NULL, fecha=?, ciclo=?, ciclo_manual=1, es_internacional=?, diferida_id=NULL, monto_bolsillo=0, monto_bolsillo_usd=0, descripcion=? WHERE id=?`)
-        .run(Math.round(q0.monto), q0.fecha || c.fecha, q0.ciclo, q0.es_internacional ? 1 : 0, c.descripcion + ' (cuota 1/' + n + ')', c.id);
+      db.prepare(`UPDATE compras SET estado='pendiente', valor_cop=?, valor_usd=NULL, tasa_usd=NULL, fecha=?, ciclo=?, ciclo_manual=1, es_internacional=?, diferida_id=NULL, monto_bolsillo=0, monto_bolsillo_usd=0, notas=? WHERE id=?`)
+        .run(Math.round(q0.monto), q0.fecha || c.fecha, q0.ciclo, q0.es_internacional ? 1 : 0, notasCuota(1), c.id);
       const out = [c.id];
       // Cuotas 2..N: nuevas compras de 1 cuota con ciclo_manual.
       for (let i = 1; i < n; i++) {
         const q = cuotas[i];
         const r = db.prepare(`INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, persona_id, estado, ciclo, notas, es_internacional, ciclo_manual)
                               VALUES (?,?,?,?,?,?,?,?,?,1)`)
-          .run(c.tarjeta_id, q.fecha || c.fecha, c.descripcion + ' (cuota ' + (i + 1) + '/' + n + ')', Math.round(q.monto), c.persona_id || null, 'pendiente', q.ciclo, c.notas || null, q.es_internacional ? 1 : 0);
+          .run(c.tarjeta_id, q.fecha || c.fecha, c.descripcion, Math.round(q.monto), c.persona_id || null, 'pendiente', q.ciclo, notasCuota(i + 1), q.es_internacional ? 1 : 0);
         out.push(r.lastInsertRowid);
       }
       // La diferida quedó sin compras vinculadas → eliminarla (cascade limpia sus bolsillo_cuotas).
