@@ -85,6 +85,34 @@ function cuotasFacturadasAntesDe(dif, ciclo) {
   return tabla.filter(q => q && q.fechaCorte && String(q.fechaCorte).slice(0, 7) < String(ciclo)).length;
 }
 
+// Ciclo de la compra que crea "Crear compra" desde la conciliación (v7.1.1). Antes se forzaba SIEMPRE el
+// ciclo del extracto (ciclo_manual=1), aunque la fecha dijera otro mes: una línea fechada semanas antes
+// caía en el mes conciliado. Ahora manda la FECHA, como en una compra registrada a mano, salvo el
+// DESFASE DE CORTE: la compra se hizo en los últimos días antes del corte del mes anterior (o justo
+// después del corte de este) y el banco la facturó en este extracto. Esa ventana es la misma de 1 a 5
+// días que usa el cruce de fechas de corte (routes/ia/analizar.js). Sin fecha legible no hay nada que
+// respetar: se queda en el ciclo del extracto, como antes.
+// tarjeta: { dia_corte, cortes_custom } (GET /tarjetas/:id). Devuelve { ciclo, fijar, motivo, cicloFecha }:
+// fijar=true → se envía ciclo + ciclo_manual=1; si no, el backend deriva el ciclo de la fecha.
+const DIAS_DESFASE_CORTE = 5;
+function cicloCompraConciliada(fecha, cicloExtracto, tarjeta) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || '')) || !tarjeta) return { ciclo: cicloExtracto, fijar: true, motivo: 'sin_fecha', cicloFecha: null };
+  const dc = tarjeta.dia_corte || 30, cortes = tarjeta.cortes_custom || {};
+  const cf = cicloConCorteFront(fecha, dc, cortes);
+  if (cf === cicloExtracto) return { ciclo: cf, fijar: false, motivo: 'fecha', cicloFecha: cf };
+  // Corte efectivo de un ciclo: el real si el extracto lo fijó (cortes_custom), si no el teórico. Por
+  // string, sin toISOString, para no depender de la zona horaria.
+  const corte = (c) => {
+    if (cortes[c]) return cortes[c];
+    const y = Number(c.slice(0, 4)), m = Number(c.slice(5, 7)), d = Math.min(dc, new Date(y, m, 0).getDate());
+    return c + '-' + String(d).padStart(2, '0');
+  };
+  const dias = (a, b) => Math.round((Date.parse(a + 'T12:00:00') - Date.parse(b + 'T12:00:00')) / 86400000);
+  const desfase = (cf === cicloAnterior(cicloExtracto) && dias(corte(cf), fecha) <= DIAS_DESFASE_CORTE)
+    || (cf === cicloSiguiente(cicloExtracto) && dias(fecha, corte(cicloExtracto)) <= DIAS_DESFASE_CORTE);
+  return desfase ? { ciclo: cicloExtracto, fijar: true, motivo: 'desfase', cicloFecha: cf } : { ciclo: cf, fijar: false, motivo: 'fecha', cicloFecha: cf };
+}
+
 // ── Render del resultado de conciliación + aplicar acciones con 1 clic (Fase 4) ──
 function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanalizar, reanalizando }) {
   const c = (resultado && resultado.conciliacion_pago_minimo) || {};
@@ -115,8 +143,12 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
   // jerarquia obliga a mover primero y fijar despues, esa cifra estaba obsoleta practicamente siempre.
   const [comprasTj, setComprasTj] = useState([]);
   const [minimoAppVivo, setMinimoAppVivo] = useState(null);
+  // Día de corte y cortes reales (cortes_custom) de la tarjeta: con ellos "Crear compra" decide el ciclo
+  // por la fecha. Se relee tras cada acción porque "Aplicar corte adelantado" cambia esos cortes.
+  const [tarjetaViva, setTarjetaViva] = useState(null);
   function recargarContexto() {
-    if (!tarjetaId) { setComprasTj([]); setMinimoAppVivo(null); return; }
+    if (!tarjetaId) { setComprasTj([]); setMinimoAppVivo(null); setTarjetaViva(null); return; }
+    api('/tarjetas/' + Number(tarjetaId)).then(t => setTarjetaViva(t && !t.error ? t : null)).catch(() => setTarjetaViva(null));
     api('/compras?tarjeta_id=' + Number(tarjetaId)).then(l => setComprasTj(Array.isArray(l) ? l : [])).catch(() => setComprasTj([]));
     api('/extractos?tarjeta_id=' + Number(tarjetaId)).then(rows => {
       const ex = Array.isArray(rows) ? rows.find(x => x.ciclo === ciclo) : null;
@@ -219,7 +251,18 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     const op = d.accion_sugerida ? d.accion_sugerida.operacion : 'ninguna';
     const p = paramsDe(d);
     const cid = p.compra_id != null ? p.compra_id : d.compra_id;
-    if (op === 'crear_compra') return { titulo: 'Crear la compra', endpoint: 'POST /api/compras', filas: [['Descripción', p.descripcion || d.descripcion || ''], ['Valor', fmtCOP(p.valor_cop != null ? p.valor_cop : d.valor_extracto)], ['Ciclo', ciclo], ['Fecha', p.fecha || (ciclo + '-15')]] };
+    if (op === 'crear_compra') {
+      // El ciclo lo decide la FECHA (cicloCompraConciliada); la fila dice por qué cuando no es el del extracto.
+      const dest = cicloCompraConciliada(p.fecha, ciclo, tarjetaViva);
+      const mesTx = (c) => DS.mesLargo(c) + ' ' + String(c).slice(0, 4);
+      const porque = !tarjetaViva ? 'se confirma al crearla, con la fecha de la compra'
+        : dest.motivo === 'sin_fecha' ? 'el extracto no trae la fecha: se usa el día 15 del ciclo'
+        : dest.motivo === 'desfase' ? 'su fecha es de ' + mesTx(dest.cicloFecha) + ', pero el banco la facturó en este extracto por el desfase del corte'
+        : dest.ciclo !== ciclo ? 'es el mes de su fecha; este extracto es de ' + mesTx(ciclo) : null;
+      const filas = [['Descripción', p.descripcion || d.descripcion || ''], ['Valor', fmtCOP(p.valor_cop != null ? p.valor_cop : d.valor_extracto)], ['Fecha', p.fecha || (ciclo + '-15')], ['Ciclo', tarjetaViva ? dest.ciclo : ciclo]];
+      if (porque) filas.push(['Por qué', porque]);
+      return { titulo: 'Crear la compra', endpoint: 'POST /api/compras', filas };
+    }
     if (op === 'eliminar_compra') {
       // Accion DESTRUCTIVA e irreversible: el resumen se arma con los datos REALES de la compra tomados
       // de la tabla (no los que reporta la IA), para que la confirmacion no sea a ciegas.
@@ -387,7 +430,13 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       if (op === 'crear_compra') {
         // desde_conciliacion: exime del candado de "ciclo cerrado" del POST (la IA registra compras
         // que el extracto YA facturado trae y la app no tiene); el de ciclos PAGADOS sigue aplicando.
-        const body = { tarjeta_id: Number(tarjetaId), ciclo: ciclo, ciclo_manual: 1, fecha: p.fecha || (ciclo + '-15'), descripcion: p.descripcion || d.descripcion || 'Compra (conciliacion)', valor_cop: Number(p.valor_cop != null ? p.valor_cop : d.valor_extracto) || 0, es_internacional: p.es_internacional ? 1 : 0, desde_conciliacion: true };
+        // Ciclo (v7.1.1): manda la fecha; solo el desfase de corte (o la falta de fecha) fija el del
+        // extracto con ciclo_manual. Sin la tarjeta en memoria se pide aquí: nunca se decide a ciegas.
+        let tj = tarjetaViva;
+        if (!tj) { const t = await api('/tarjetas/' + Number(tarjetaId)); tj = t && !t.error ? t : null; }
+        const dest = cicloCompraConciliada(p.fecha, ciclo, tj);
+        const body = { tarjeta_id: Number(tarjetaId), fecha: p.fecha || (ciclo + '-15'), descripcion: p.descripcion || d.descripcion || 'Compra (conciliacion)', valor_cop: Number(p.valor_cop != null ? p.valor_cop : d.valor_extracto) || 0, es_internacional: p.es_internacional ? 1 : 0, desde_conciliacion: true };
+        if (dest.fijar) { body.ciclo = dest.ciclo; body.ciclo_manual = 1; }
         const r = await api('/compras', { method: 'POST', body });
         if (r && r.error) throw new Error(r.error);
       } else if (op === 'eliminar_compra') {
