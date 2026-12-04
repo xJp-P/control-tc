@@ -13,7 +13,7 @@ function Terceros({ tarjeta }) {
   const [saldosFavor, setSaldosFavor] = useState({ creditos: [], porPersona: {}, gestionables: {} });
   const [favorModal, setFavorModal] = useState(null);   // { persona_id, nombre, color }
   const [aplicarSel, setAplicarSel] = useState(null);   // { creditoId, compra_destino_id, monto }
-  const [abiertas, setAbiertas] = useState(null);       // acordeón: { persona_id: true }; null = solo la que más debe
+  const [abiertas, setAbiertas] = useState({});         // acordeón: { persona_id: true }; al entrar, todas cerradas
   const [listo, setListo] = useState(false);            // sin esto, mientras carga diría "$0, Todo cobrado"
 
   const loadData = useCallback(() => {
@@ -22,6 +22,10 @@ function Terceros({ tarjeta }) {
   }, [tarjeta.id]);
 
   useEffect(() => { loadData(); }, [loadData]);
+  // Cambiar de tarjeta sin salir de Terceros también es "entrar": las personas vuelven a cerrarse
+  // (si no, la que se abrió en una tarjeta seguía abierta en la otra). Recargar tras una acción no
+  // pasa por aquí, así que marcar "Recibido" no cierra lo que el usuario tiene abierto.
+  useEffect(() => { setAbiertas(prev => (Object.keys(prev).length ? {} : prev)); }, [tarjeta.id]);
 
   async function togglePagado(id) {
     // api() NO lanza en un 4xx con cuerpo JSON: lo devuelve como {error} (contrato de v6.1.1). Sin
@@ -186,12 +190,10 @@ function Terceros({ tarjeta }) {
   const mesAnio = c => (c === 'Sin ciclo' ? c : cap(mes(c)) + ' ' + c.slice(0, 4));
   const plural = (n, s, p) => n + ' ' + (n === 1 ? s : p);
   const avatar = (nombre, color) => e('span', { className: 'ds-avatar', 'aria-hidden': 'true', style: { boxShadow: 'inset 0 0 0 1.5px ' + (color || 'var(--line-strong)') } }, iniciales(nombre));
-  // null = todavía nadie tocó el acordeón: abierta solo la persona que más debe.
-  const estaAbierta = (p, i) => (abiertas === null ? i === 0 : !!abiertas[p.persona_id]);
-  const alternar = (p) => setAbiertas(prev => {
-    const base = prev === null ? (personas[0] ? { [personas[0].persona_id]: true } : {}) : prev;
-    return Object.assign({}, base, { [p.persona_id]: !base[p.persona_id] });
-  });
+  // Al entrar todas las personas arrancan cerradas (orden del director, v7.1.1: el prototipo abría la
+  // que más debe y había que cerrarla en cada visita). Cada una se abre y se cierra por su cuenta.
+  const estaAbierta = (p) => !!abiertas[p.persona_id];
+  const alternar = (p) => setAbiertas(prev => Object.assign({}, prev, { [p.persona_id]: !prev[p.persona_id] }));
   const abrirFavor = p => { setAplicarSel(null); setFavorModal({ persona_id: p.persona_id, nombre: p.nombre, color: p.color }); };
 
   // El estado del reembolso ES el botón del bolsillo, como en el Resumen.
@@ -281,8 +283,8 @@ function Terceros({ tarjeta }) {
         e('th', { scope: 'col', className: 'r' }, aplicaIntl ? 'Total' : 'Valor'), e('th', { scope: 'col', className: 'x-ban' }, 'Banco'), e('th', { scope: 'col' }, 'Reembolso'), e('th', { scope: 'col' }, e('span', { className: 'sr-only' }, 'Acciones')))),
       e('tbody', null, filas));
   };
-  const filaPersona = (p, i) => {
-    const abierta = estaAbierta(p, i);
+  const filaPersona = (p) => {
+    const abierta = estaAbierta(p);
     const total = p.pendiente + p.recibido, porc = total > 0 ? p.recibido / total * 100 : 0;
     const disponible = saldosFavor.porPersona[p.persona_id] || 0;
     const nMeses = new Set(p.compras.map(c => c.ciclo)).size;
