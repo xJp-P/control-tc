@@ -12,6 +12,12 @@
 
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
+  '7.1.1': [
+    'LO QUE TE DEBE UN TERCERO, IGUAL EN EL RESUMEN Y EN TERCEROS. Una compra a cuotas ya pagada al banco desaparecía de Terceros cuando lo reembolsado cubría su valor, aunque faltara parte del interés, mientras "Me deben" la seguía contando. Ahora las dos pantallas hacen la misma cuenta, cuota por cuota, y Terceros solo la oculta cuando no queda nada por cobrar o la marcas como "Recibido".',
+    'Al entrar a Terceros todas las personas aparecen cerradas: despliega solo la que quieras ver.',
+    'Las cuotas que salen de reprogramar el saldo de un plan o de dividir una compra en cuotas conservan el nombre de la compra, sin "(cuota 1/3)" pegado al final, así que ya no ensucian el autocompletado. En el Resumen, el número de la cuota aparece debajo del nombre.',
+    'EL ASISTENTE DE IA RESPETA LA FECHA AL CREAR UNA COMPRA QUE FALTABA. Antes la metía siempre en el mes del extracto que concilias; ahora va al mes de su fecha, como cuando la registras a mano. Solo se queda en el mes del extracto si su fecha cae a 5 días o menos del corte (el banco la facturó en ese mes por el desfase del corte) o si el extracto no trae la fecha. La ventana de confirmación dice en qué mes queda y por qué.',
+  ],
   '7.1.0': [
     'REVERSOS PARCIALES. Cuando el banco devuelve solo una parte de una compra, "Reversar" te pregunta cuánto devolvió (por defecto, todo). Lo devuelto rebaja el pago del mes anterior si aún no lo has pagado, o el del mes de la compra si ya lo pagaste; el resto de la compra sigue contando como gasto tuyo o como deuda del tercero. La compra queda marcada como "Reverso parcial".',
     'LOS REVERSOS DE COMPRAS DE TERCEROS, EN EL MES CORRECTO. Antes la compra se anulaba en su propio mes; ahora el cargo se queda donde el banco lo factura y lo devuelto rebaja el mes que el banco rebajó, igual que con tus compras. Si el tercero ya te había pagado, lo que sobra queda como saldo a favor suyo; si no, sigue debiendo solo la diferencia.',
