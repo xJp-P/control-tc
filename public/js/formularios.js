@@ -1,6 +1,23 @@
 // public/js/formularios.js — Formularios de captura: compra, avance, abono, diferida,
 // reprogramacion de saldo y persona.
 
+// Atajos de fecha (v7.1.2) bajo el campo Fecha al REGISTRAR una compra o un avance: Hoy, Ayer y
+// Anteayer. Fechas LOCALES contadas desde todayISO() (nunca toISOString: en Colombia salta al dia
+// siguiente despues de las 19:00). El activo se DERIVA de la fecha del campo, sin estado propio
+// (CompraForm tiene sus ranuras fijas): una fecha escrita a mano que no sea ninguna de las tres deja
+// los tres apagados. Solo escriben el campo: el ciclo se sigue derivando de la fecha.
+function atajosFecha(fecha, setFecha) {
+  const haceDias = (n) => {
+    const d = new Date(todayISO() + 'T12:00:00');
+    d.setDate(d.getDate() - n);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  };
+  return e('div', { className: 'mf-atajos', role: 'group', 'aria-label': 'Fecha rápida' },
+    [['Hoy', 0], ['Ayer', 1], ['Anteayer', 2]].map(([nombre, n]) => {
+      const f = haceDias(n);
+      return e('button', { key: nombre, type: 'button', className: fecha === f ? 'activa' : '', 'aria-pressed': fecha === f, onClick: () => setFecha(f) }, nombre);
+    }));
+}
 
 function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
   const [fecha, setFecha] = useState(item ? item.fecha : todayISO());
@@ -486,7 +503,8 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
   const enDolares = (props) => e('span', { className: 'mf-dinero usd' }, e('span', { className: 'pre', 'aria-hidden': 'true' }, 'USD'), e('input', props));
   const campoFecha = e('div', { className: 'form-group' },
     e('label', { className: 'form-label' }, 'Fecha'),
-    e('input', { type: 'date', className: 'form-input', value: fecha, onChange: ev => setFecha(ev.target.value), required: true, disabled: isCicloCerrado }));
+    e('input', { type: 'date', className: 'form-input', value: fecha, onChange: ev => setFecha(ev.target.value), required: true, disabled: isCicloCerrado }),
+    !item && atajosFecha(fecha, setFecha));
   const pistaTrm = !tasaUsd && trmInfo && trmInfo.trm && nota('Si lo dejas vacío se usa la TRM ' + (trmInfo.de_fecha_compra ? 'de la fecha de la compra' : 'del día') + ': $' + new Intl.NumberFormat('es-CO').format(Math.round(trmInfo.trm)) +
     (trmInfo.fecha ? ' (' + trmInfo.fecha + ')' : '') + (trmInfo.ok === false ? ', valor guardado: sin conexión' : '') +
     (!trmInfo.de_fecha_compra && fecha && fecha < todayISO() ? '. No se encontró la TRM de esa fecha: revisa el valor' : ''));
@@ -751,7 +769,8 @@ function AvanceForm({ item, tarjeta, onSave, onCancel }) {
     e('div', { className: 'form-row' },
       e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, 'Fecha de desembolso'),
-        e('input', { type: 'date', className: 'form-input', value: fechaDesembolso, onChange: ev => setFechaDesembolso(ev.target.value), required: true, disabled: isEdit })
+        e('input', { type: 'date', className: 'form-input', value: fechaDesembolso, onChange: ev => setFechaDesembolso(ev.target.value), required: true, disabled: isEdit }),
+        !isEdit && atajosFecha(fechaDesembolso, setFechaDesembolso)
       ),
       e('div', { className: 'form-group' },
         e('label', { className: 'form-label' }, 'Plazo'),

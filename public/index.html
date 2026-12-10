@@ -946,6 +946,12 @@ select.cl-input option { background: var(--surface); color: var(--text); }
 .mf-seg button:disabled { opacity: .45; cursor: not-allowed; }
 .mf-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mf-movimiento { margin-bottom: 24px; }
+/* Atajos de fecha (Hoy / Ayer / Anteayer) bajo el campo Fecha al registrar: pequenos y tenues; el activo, con relleno suave. */
+.mf-atajos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.mf-atajos button { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--text-3); cursor: pointer; white-space: nowrap; }
+.mf-atajos button:hover:not(.activa) { color: var(--text); }
+.mf-atajos button.activa { background: var(--surface-3); border-color: transparent; color: var(--text); }
+.mf-atajos button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mf-sub { margin-top: 14px; }
 /* Compra dividida: una fila por persona y la linea que dice cuanto falta por repartir. */
 .mf-partes { display: grid; gap: 10px; }
