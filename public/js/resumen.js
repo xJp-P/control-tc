@@ -142,18 +142,26 @@ function CardResumen({ tarjeta, onDataChange }) {
   function saveCompra(compraData) {
     // Split purchase: array de nuevas compras
     if (Array.isArray(compraData)) {
-      // Si la edición convierte una compra individual existente en dividida,
-      // borramos la original primero para evitar duplicados (Delete & Recreate).
+      // Si la edición convierte una compra individual existente en dividida (Recreate & Delete, v7.1.2):
+      // las partes nacen PRIMERO heredando el lugar de la original en su día (`hereda_orden_de`: su
+      // registro y su orden manual), y solo después se borra la original. Antes se borraba primero y las
+      // partes nuevas saltaban al primer lugar del día. Si alguna parte falla, se borran las que sí se
+      // crearon y la original queda intacta (no hay duplicados ni compra perdida).
       const replaceId = compraData._replaceItemId;
-      const prep = replaceId
-        ? api('/compras/' + replaceId, { method: 'DELETE' })
-        : Promise.resolve();
-      prep.then(() => Promise.all(compraData.map(d => {
+      Promise.all(compraData.map(d => {
         d.tarjeta_id = tarjeta.id;
+        if (replaceId) d.hereda_orden_de = replaceId;
         return api('/compras', { method: 'POST', body: d });
-      }))).then((resultados) => {
+      })).then(async (resultados) => {
         const conError = (resultados || []).find(r => r && r.error);
-        if (conError) { refreshAll(); toastErr(conError.error); return; }
+        if (conError) {
+          if (replaceId) await Promise.all((resultados || []).filter(r => r && r.id).map(r => api('/compras/' + r.id, { method: 'DELETE' })));
+          refreshAll(); toastErr(conError.error); return;
+        }
+        if (replaceId) {
+          const borrada = await api('/compras/' + replaceId, { method: 'DELETE' });
+          if (borrada && borrada.error) { refreshAll(); toastErr(borrada.error); return; }
+        }
         setShowCompraModal(false); setShowMovModal(false); refreshAll();
         toast(replaceId ? 'Compra convertida en dividida' : compraData.length + ' compras registradas');
       });
@@ -699,30 +707,31 @@ function CardResumen({ tarjeta, onDataChange }) {
         _ordenId: Math.min(...items.map(c => c.id)),
         // Orden manual del grupo: todas sus partes comparten valor, así la dividida se mueve entera.
         _ordenDia: items.reduce((m, c) => (c.orden_dia != null && (m == null || c.orden_dia < m) ? c.orden_dia : m), null),
-        // Timestamp de orden del grupo = la updated_at MÁS RECIENTE de sus partes: el grupo salta si
-        // editas cualquier parte (mismo criterio que un single). Desempate primario ante misma fecha.
-        _ordenTs: items.reduce((m, c) => { const t = c.updated_at || c.created_at || ''; return t > m ? t : m; }, ''),
+        // Registro del grupo = el created_at de su parte MÁS VIEJA (su nacimiento): agregar una persona
+        // o editar una parte no lo mueve. Desempate ante misma fecha y sin orden manual (v7.1.2).
+        _ordenTs: items.reduce((m, c) => { const t = c.created_at || ''; return m == null || t < m ? t : m; }, null) || '',
         partes: items.sort((a, b) => (a.persona_id ? 1 : 0) - (b.persona_id ? 1 : 0))
       });
     });
-    // Orden de la tabla (mismo criterio que el ORDER BY del backend, para reordenar EN VIVO al guardar):
-    // 1) fecha DESC; 2) última EDICIÓN MANUAL (updated_at) DESC → la compra recién editada sube al primer
-    // lugar de su día; 3) id DESC como desempate determinista final. Para grupos se usa la updated_at más
-    // reciente de sus partes (_ordenTs) y el menor id (_ordenId). Sin desempate, el sort estable dejaba
-    // todos los singles antes que todos los grupos (una dividida nueva caía bajo un single más viejo).
+    // Orden de la tabla (mismo criterio que el ORDER BY del backend y que POST /compras/:id/mover):
+    // 1) fecha DESC; 2) orden manual del día (flechas); 3) REGISTRO (created_at) DESC → la más nueva
+    // arriba, y editar una compra NO la mueve (v7.1.2; antes saltaba al primer lugar de su día);
+    // 4) id DESC como desempate determinista final. Para grupos: el created_at de su parte más vieja
+    // (_ordenTs) y el menor id (_ordenId). Sin desempate, el sort estable dejaba todos los singles antes
+    // que todos los grupos (una dividida nueva caía bajo un single más viejo).
     result.sort((a, b) => {
       const fa = a.tipo === 'grupo' ? a.fecha : a.data.fecha;
       const fb = b.tipo === 'grupo' ? b.fecha : b.data.fecha;
       const byFecha = fb.localeCompare(fa);
       if (byFecha !== 0) return byFecha;
       // ORDEN MANUAL (v6.0.0): si el usuario fijó el orden de ese día con las flechas, MANDA sobre
-      // el salto automático por última edición. Espejo exacto del ORDER BY del backend.
+      // el orden de registro. Espejo exacto del ORDER BY del backend.
       const oa = (a.tipo === 'grupo' ? a._ordenDia : a.data.orden_dia);
       const ob = (b.tipo === 'grupo' ? b._ordenDia : b.data.orden_dia);
       const byOrden = (oa == null ? 999999 : oa) - (ob == null ? 999999 : ob);
       if (byOrden !== 0) return byOrden;
-      const ta = a.tipo === 'grupo' ? a._ordenTs : (a.data.updated_at || a.data.created_at || '');
-      const tb = b.tipo === 'grupo' ? b._ordenTs : (b.data.updated_at || b.data.created_at || '');
+      const ta = a.tipo === 'grupo' ? a._ordenTs : (a.data.created_at || '');
+      const tb = b.tipo === 'grupo' ? b._ordenTs : (b.data.created_at || '');
       const byTs = String(tb).localeCompare(String(ta));
       if (byTs !== 0) return byTs;
       const ia = a.tipo === 'grupo' ? a._ordenId : a.data.id;

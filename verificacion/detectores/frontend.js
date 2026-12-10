@@ -5259,7 +5259,187 @@ const F32 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32];
+// ─── F33: editar una compra no la mueve dentro de su dia (camino real del usuario) ───
+//
+// POR QUE EXISTE (v7.1.2): editar una compra la hacia saltar al primer lugar de su dia. Venia del
+// diseno de v5.4.0 (el dia se desempataba por la ULTIMA EDICION) y vivia en DOS sitios a la vez: el
+// ORDER BY del backend y el sort de la tabla del Resumen, que reordena EN VIVO al guardar. R21 mide el
+// backend por HTTP; F33 mide el camino entero que recorre el usuario, que es donde v6.0.0 aprendio que
+// se esconden los fallos (la suite probaba el handler y no la capa api()): el `saveCompra` REAL de
+// CardResumen, el `api()` real, un backend real sobre una copia de la BD y la tabla dibujada.
+//
+// Un dia con tres compras registradas a horas distintas: UNO (la mas vieja), DOS (dividida) y TRES.
+//   1  editar UNO desde el formulario -> sigue de ultima
+//   2  editar la dividida DOS          -> sigue en el medio
+//   3  convertir UNO en dividida       -> las partes quedan en el lugar de UNO (nacen heredandolo y la
+//                                         original se borra DESPUES; antes se borraba primero y las
+//                                         partes nuevas saltaban arriba)
+// La tabla se dibuja ademas con las filas en orden INVERSO al del backend: asi el sort del frontend se
+// mide solo, sin apoyarse en que el GET ya venga bien ordenado.
+const F33_DIA = '2026-07-20';
+const F33 = {
+  id: 'F33',
+  nombre: 'Editar una compra no la mueve dentro de su dia (saveCompra real -> backend real -> tabla del Resumen)',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    let total = 0, ok = 0;
+    const chk = (nombre, cond, detalle) => { total++; if (cond) ok++; else notas.push('FALLO [' + nombre + ']: ' + detalle); };
+    const igual = (a, b) => a.join(',') === b.join(',');
+    const crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(crudo).join('') : (n.hijos || []).map(crudo).join(''));
+    const TOK = ['F33-UNO', 'F33-DOS', 'F33-TRES'];
+    try {
+      await conApp(raiz, 'F33', async (port, db) => {
+        const T = db.prepare("INSERT INTO tarjetas (nombre, banco, dia_corte, dia_pago, estado, cupo_total) VALUES ('F33 TARJETA', 'Banco F33', 30, 15, 'activa', 5000000)").run().lastInsertRowid;
+        const P = db.prepare("INSERT INTO personas (nombre, color) VALUES ('PERSONA F33', '#557733')").run().lastInsertRowid;
+        const ins = db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, persona_id, estado, ciclo, grupo_id, created_at, updated_at) VALUES (?,?,?,?,?, 'pendiente', '2026-07', ?, ?, ?)");
+        const sem = (desc, valor, persona, grupo, hora) => ins.run(T, F33_DIA, desc, valor, persona, grupo, F33_DIA + ' ' + hora, F33_DIA + ' ' + hora).lastInsertRowid;
+        const UNO = sem('F33-UNO', 10000, null, null, '08:00:00');
+        sem('F33-DOS', 30000, P, 'F33-G', '09:00:00');
+        sem('F33-DOS', 20000, null, 'F33-G', '09:00:00');
+        sem('F33-TRES', 40000, null, null, '10:00:00');
+
+        // fetch del frontend -> backend real. Se lleva la cuenta de lo que sigue en vuelo para saber
+        // cuando termino la cadena de saveCompra (que no devuelve promesa).
+        const log = [];
+        const avisos = [];
+        let enVuelo = 0;
+        const fetchReal = (url, opts) => {
+          const ruta = String(url).replace(/^https?:\/\/[^/]+/, '');
+          const metodo = (opts && opts.method) || 'GET';
+          let cuerpo = null;
+          try { cuerpo = opts && opts.body ? JSON.parse(opts.body) : null; } catch (e) { cuerpo = null; }
+          log.push({ metodo, ruta, cuerpo });
+          enVuelo++;
+          return pedir(port, metodo, ruta, cuerpo).then(r => {
+            enVuelo--;
+            return { ok: typeof r.s === 'number' && r.s < 400, status: r.s, json: () => Promise.resolve(r.j) };
+          });
+        };
+        const calma = async () => {
+          let quietos = 0;
+          for (let i = 0; i < 400 && quietos < 4; i++) {
+            await new Promise(r => setTimeout(r, 15));
+            quietos = enVuelo === 0 ? quietos + 1 : 0;
+          }
+        };
+        const leerDia = async () => {
+          const r = await pedir(port, 'GET', '/api/compras?tarjeta_id=' + T);
+          if (r.s !== 200 || !Array.isArray(r.j)) throw new Error('GET /api/compras respondio ' + r.s);
+          return r.j;
+        };
+        // CardResumen montado con estas compras y, si se pide, con una compra abierta en "Editar".
+        const tarjeta = Object.assign({}, TARJETA_F8, { id: T, nombre: 'F33 TARJETA', banco: 'Banco F33', franquicia: 'Mastercard', ciclo_vigente: '2026-07', ciclo_sugerido: '2026-07' });
+        const montar = (compras, editCompra) => {
+          const semilla = [];
+          semilla[0] = fixtureDataF8();
+          semilla[1] = compras;
+          semilla[4] = '2026-07';
+          if (editCompra) semilla[12] = editCompra;
+          const c = montarConEstado(raiz, semilla, { fetch: fetchReal });
+          c.window.__addToast = (msg, tipo) => avisos.push({ msg, tipo });
+          return { c, arbol: c.CardResumen({ tarjeta, onDataChange: () => {} }) };
+        };
+        const ordenTabla = (compras) => {
+          const { arbol } = montar(compras);
+          const t = nodosConClase(arbol, 'tb-t').find(n => n.props['aria-label'] === 'Compras del ciclo');
+          if (!t) return ['(sin tabla de Compras)'];
+          const txt = crudo(t);
+          return TOK.map(k => [k, txt.indexOf(k)]).filter(x => x[1] !== -1).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+        };
+        // El orden que pinta la tabla, alimentada con las filas tal cual y al REVES.
+        const tabla = (filas, etiqueta, espera) => {
+          const directa = ordenTabla(filas), inversa = ordenTabla(filas.slice().reverse());
+          chk(etiqueta + '-tabla', igual(directa, espera) && igual(inversa, espera),
+            'la tabla del Resumen pinta ' + directa.join(', ') + ' (con las filas al reves: ' + inversa.join(', ') + '); deberia ser ' + espera.join(', '));
+          return directa;
+        };
+        const backend = (filas, etiqueta, espera) => {
+          const toks = [];
+          filas.filter(c => c.fecha === F33_DIA).forEach(c => { const k = String(c.descripcion).split(' ')[0]; if (toks[toks.length - 1] !== k) toks.push(k); });
+          chk(etiqueta + '-backend', igual(toks, espera), 'el GET devuelve el dia como ' + toks.join(', ') + '; deberia ser ' + espera.join(', '));
+        };
+        const ESPERA = ['F33-TRES', 'F33-DOS', 'F33-UNO'];
+
+        // 0) de sanidad: el punto de partida ya es el orden de registro
+        let filas = await leerDia();
+        tabla(filas, '0', ESPERA);
+
+        // 1) editar UNO por el formulario: saveCompra -> PUT -> refreshAll
+        const filaUno = filas.find(c => c.id === UNO);
+        let m = montar(filas, filaUno);
+        let form = buscarNodo(m.arbol, n => n.type === m.c.CompraForm && n.props.item === filaUno);
+        chk('1-sanidad', !!form, 'no se encontro el formulario de "Editar compra" con UNO abierta (la ranura de editCompra se movio)');
+        if (form) {
+          form.props.onSave({ fecha: F33_DIA, descripcion: 'F33-UNO EDITADA', valor_cop: 15000, valor_usd: null, tasa_usd: null, persona_id: null, estado: 'pendiente', notas: null, nota_personal: null, es_internacional: 0 });
+          await calma();
+        }
+        chk('1-sanidad', log.some(x => x.metodo === 'PUT' && x.ruta === '/api/compras/' + UNO), 'guardar la edicion no envio el PUT de UNO');
+        filas = await leerDia();
+        const uno = filas.find(c => c.id === UNO) || {};
+        chk('1-sanidad', uno.descripcion === 'F33-UNO EDITADA' && String(uno.updated_at || '') > String(uno.created_at || ''), 'la edicion no se aplico o no marco la ultima edicion: el caso no mide nada');
+        backend(filas, '1', ESPERA);
+        cifras.tras_editar = tabla(filas, '1', ESPERA).join(' > ');
+
+        // 2) editar la dividida DOS (handleEditGrupo: un PUT por parte)
+        const partesDos = filas.filter(c => c.grupo_id === 'F33-G');
+        m = montar(filas, null);
+        form = buscarNodo(m.arbol, n => n.type === m.c.CompraForm && 'item' in n.props);
+        if (form) {
+          form.props.onSave({ _editGrupo: true, _grupoId: 'F33-G', _partesOriginales: partesDos, fecha: F33_DIA, descripcion: 'F33-DOS EDITADA',
+            valor_usd: null, tasa_usd: null, es_internacional: 0, splits: [{ persona_id: String(P), monto: '30000' }], remainder: 25000, ciclo: null, ciclo_manual: 0 });
+          await calma();
+        }
+        filas = await leerDia();
+        chk('2-sanidad', filas.filter(c => c.grupo_id === 'F33-G').every(c => c.descripcion === 'F33-DOS EDITADA'), 'la edicion de la dividida no se aplico');
+        backend(filas, '2', ESPERA);
+        tabla(filas, '2', ESPERA);
+
+        // 3) convertir UNO en dividida, como lo hace el formulario: un arreglo de partes con _replaceItemId
+        const nLog = log.length;
+        const base = { fecha: F33_DIA, descripcion: 'F33-UNO DIVIDIDA', valor_usd: null, tasa_usd: null, estado: 'pendiente', ciclo: '2026-07', ciclo_manual: 0, notas: null, nota_personal: null, es_internacional: 0, grupo_id: 'F33-G2' };
+        const partes = [Object.assign({}, base, { persona_id: P, valor_cop: 9000, diferida_id: null }), Object.assign({}, base, { persona_id: null, valor_cop: 6000, diferida_id: null })];
+        partes._replaceItemId = UNO;
+        m = montar(filas, null);
+        form = buscarNodo(m.arbol, n => n.type === m.c.CompraForm && 'item' in n.props);
+        if (form) { form.props.onSave(partes); await calma(); }
+        const escrituras = log.slice(nLog).filter(x => x.metodo !== 'GET');
+        const posts = escrituras.filter(x => x.metodo === 'POST' && x.ruta === '/api/compras');
+        const iBorrado = escrituras.findIndex(x => x.metodo === 'DELETE' && x.ruta === '/api/compras/' + UNO);
+        cifras.conversion = escrituras.map(x => x.metodo).join(' ');
+        chk('3', posts.length === 2 && posts.every(x => x.cuerpo && Number(x.cuerpo.hereda_orden_de) === UNO), 'las partes no piden heredar el lugar de la original (hereda_orden_de)');
+        chk('3', iBorrado !== -1 && escrituras.slice(0, iBorrado).filter(x => x.metodo === 'POST').length === 2, 'la original no se borra DESPUES de crear las partes (orden: ' + cifras.conversion + ')');
+        filas = await leerDia();
+        chk('3-sanidad', !filas.some(c => c.id === UNO) && filas.filter(c => c.grupo_id === 'F33-G2').length === 2, 'la conversion no dejo dos partes y la original borrada');
+        backend(filas, '3', ESPERA);
+        tabla(filas, '3', ESPERA);
+        const errores = avisos.filter(a => a.tipo === 'error');
+        chk('avisos', errores.length === 0, 'el frontend aviso errores: ' + errores.map(a => a.msg).join(' | ').slice(0, 200));
+      });
+    } catch (e) {
+      notas.push('FALLO montando el escenario: ' + e.message);
+    }
+    cifras.comprobaciones = ok + '/' + total;
+    return resultado(notas.length === 0 && total > 0, cifras, notas);
+  },
+  defecto: 'la tabla del Resumen vuelve a ordenar el dia por la ultima edicion: la compra recien editada salta al primer lugar de su dia en vivo',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'resumen.js');
+    let src = leer(p);
+    const cambios = [
+      ["const ta = a.tipo === 'grupo' ? a._ordenTs : (a.data.created_at || '');", "const ta = a.tipo === 'grupo' ? a._ordenTs : (a.data.updated_at || a.data.created_at || '');"],
+      ["const tb = b.tipo === 'grupo' ? b._ordenTs : (b.data.created_at || '');", "const tb = b.tipo === 'grupo' ? b._ordenTs : (b.data.updated_at || b.data.created_at || '');"],
+      ["_ordenTs: items.reduce((m, c) => { const t = c.created_at || ''; return m == null || t < m ? t : m; }, null) || '',", "_ordenTs: items.reduce((m, c) => { const t = c.updated_at || c.created_at || ''; return t > m ? t : m; }, ''),"],
+    ];
+    cambios.forEach(([a, b]) => {
+      if (src.indexOf(a) === -1) throw new Error('no se encontro en resumen.js: ' + a.slice(0, 60));
+      src = src.replace(a, b);
+    });
+    fs.writeFileSync(p, src, 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;

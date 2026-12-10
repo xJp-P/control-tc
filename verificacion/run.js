@@ -32,7 +32,8 @@ const DETECTORES = []
   .concat(require('./detectores/abonos'))
   .concat(require('./detectores/ia_auditoria'))
   .concat(require('./detectores/terceros'))
-  .concat(require('./detectores/nombres'));
+  .concat(require('./detectores/nombres'))
+  .concat(require('./detectores/orden'));
 
 async function principal() {
   const L = console.log;

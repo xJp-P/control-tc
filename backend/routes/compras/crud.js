@@ -53,10 +53,23 @@ module.exports = function(router, ctx) {
         }
       }
     }
-    // updated_at = ahora al crear: una compra nueva es lo más reciente de su día en la tabla (display).
-    const r = db.prepare(`INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, valor_usd, tasa_usd, persona_id, estado, ciclo, notas, nota_personal, diferida_id, grupo_id, es_internacional, ciclo_manual, tasa_intl, updated_at)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now','localtime'))`)
-      .run(tarjeta_id || null, fecha, descripcion, valor_cop, valor_usd || null, tasa_usd || null, persona_id || null, estado || 'pendiente', ciclo, notas || null, nota_personal || null, diferida_id || null, grupo_id || null, es_internacional ? 1 : 0, cicloManual, tasaIntlFinal);
+    // Lugar en su día (v7.1.2): dentro de un mismo día la tabla ordena por REGISTRO (created_at, la
+    // más nueva arriba), así que una compra nueva aterriza arriba. Excepción: una compra que REEMPLAZA a
+    // otra (convertir una compra suelta en dividida: el frontend crea las partes y después borra la
+    // original) hereda su lugar con `hereda_orden_de`: su created_at y, si conserva la fecha, su orden
+    // manual. Solo de una compra de la MISMA tarjeta; si no existe, se registra como cualquier otra.
+    let heredaCreada = null, heredaOrdenDia = null;
+    if (req.body.hereda_orden_de != null) {
+      const src = db.prepare('SELECT tarjeta_id, fecha, created_at, orden_dia FROM compras WHERE id=?').get(req.body.hereda_orden_de);
+      if (src && Number(src.tarjeta_id) === Number(tarjeta_id)) {
+        heredaCreada = src.created_at || null;
+        if (String(src.fecha) === String(fecha)) heredaOrdenDia = src.orden_dia;
+      }
+    }
+    // updated_at = ahora al crear (fecha de la última modificación; ya no decide el orden).
+    const r = db.prepare(`INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, valor_usd, tasa_usd, persona_id, estado, ciclo, notas, nota_personal, diferida_id, grupo_id, es_internacional, ciclo_manual, tasa_intl, orden_dia, created_at, updated_at)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?, datetime('now','localtime')),datetime('now','localtime'))`)
+      .run(tarjeta_id || null, fecha, descripcion, valor_cop, valor_usd || null, tasa_usd || null, persona_id || null, estado || 'pendiente', ciclo, notas || null, nota_personal || null, diferida_id || null, grupo_id || null, es_internacional ? 1 : 0, cicloManual, tasaIntlFinal, heredaOrdenDia != null ? heredaOrdenDia : null, heredaCreada);
     const fmt = new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(valor_cop);
     logAction('crear', tjNombre(tarjeta_id) + 'Compra registrada: ' + descripcion + ' por ' + fmt);
     res.json({ id: r.lastInsertRowid, tasa_intl_aplicada: tasaIntlFinal, tasa_intl_fuente: tasaIntlFuente,
@@ -118,12 +131,11 @@ module.exports = function(router, ctx) {
         finalEstado = (topeEdit > 0 && finalBolsillo >= topeEdit) ? 'bolsillo' : (finalBolsillo > 0 ? 'bolsillo_parcial' : 'pendiente');
       }
     }
-    // updated_at=ahora: BUMP de display — la compra editada por el usuario en el FORMULARIO salta al
-    // primer lugar de su día en la tabla de Compras. Se GATEA por desde_conciliacion: las acciones de la
-    // IA de conciliación (mover_ciclo / editar_valor) reusan ESTE mismo PUT con ese flag y NO deben
-    // reordenar la tabla (son correcciones de extractos pasados, no una edición manual). La edición manual
-    // del formulario (saveCompra / edición de grupo dividido) nunca envía el flag → sí bumpea. El POST de
-    // crear SÍ bumpea siempre (aunque crear_compra de la IA lo envíe: una compra nueva es lo más reciente).
+    // updated_at=ahora: fecha de la última edición MANUAL (formulario). Desde v7.1.2 ya NO decide el
+    // orden de la tabla: dentro de su día una compra conserva su lugar de registro (created_at) al
+    // editarla; antes (v5.4.0) saltaba al primer lugar de su día. Se sigue GATEANDO por
+    // desde_conciliacion: las acciones de la IA de conciliación (mover_ciclo / editar_valor) reusan
+    // ESTE PUT con ese flag y no son una edición manual.
     const bumpUpdated = !(req.body && req.body.desde_conciliacion);
     // Si la compra CAMBIA DE DÍA, su orden manual deja de tener sentido: el número pertenecía al
     // orden de otro día y ahí chocaría con las filas que ya lo tienen. Se limpia y la compra aterriza
@@ -180,22 +192,25 @@ module.exports = function(router, ctx) {
     // `sin_gracia_cuota1` vive en DIFERIDAS, no en compras (el GET la expone por join), así que la
     // compra RENACIDA de una reprogramación se detecta por ahí.
     const filas = db.prepare(
-      "SELECT c.id, c.grupo_id, c.orden_dia, COALESCE(c.updated_at, c.created_at) ts FROM compras c " +
+      "SELECT c.id, c.grupo_id, c.orden_dia, c.created_at ts FROM compras c " +
       "LEFT JOIN diferidas d ON d.id = c.diferida_id " +
       "WHERE c.tarjeta_id=? AND c.fecha=? AND COALESCE(d.sin_gracia_cuota1,0)=0 " +
       "  AND (c.notas IS NULL OR c.notas NOT LIKE '%sellada por reprogramacion%')"
     ).all(c.tarjeta_id, c.fecha);
     if (!filas.length) return res.status(404).json({ error: 'No hay compras en ese dia.' });
 
-    // Se agrupa en UNIDADES (un grupo = una unidad) y se ordenan por el criterio VISIBLE.
+    // Se agrupa en UNIDADES (un grupo = una unidad) y se ordenan por el criterio VISIBLE (el mismo del
+    // GET y de la tabla): orden manual, luego REGISTRO (created_at DESC; un grupo usa el de su parte
+    // más vieja, su nacimiento), luego id. Desde v7.1.2 la última edición ya no cuenta.
     const porClave = new Map();
     filas.forEach(f => {
       const k = f.grupo_id || ('c' + f.id);
-      if (!porClave.has(k)) porClave.set(k, { clave: k, ids: [], orden: null, ts: '', minId: f.id });
+      if (!porClave.has(k)) porClave.set(k, { clave: k, ids: [], orden: null, ts: null, minId: f.id });
       const u = porClave.get(k);
       u.ids.push(f.id);
       if (f.orden_dia != null && (u.orden == null || f.orden_dia < u.orden)) u.orden = f.orden_dia;
-      if (String(f.ts || '') > u.ts) u.ts = String(f.ts || '');
+      const t = String(f.ts || '');
+      if (u.ts == null || t < u.ts) u.ts = t;
       if (f.id < u.minId) u.minId = f.id;
     });
     const unidades = [...porClave.values()].sort((a, b) => {

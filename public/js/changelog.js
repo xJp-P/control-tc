@@ -14,6 +14,7 @@
 const CHANGELOG = {
   '7.1.2': [
     'FECHAS RÁPIDAS AL REGISTRAR UN MOVIMIENTO. Debajo de la fecha, en Compra y en Avance de dinero, tres botones: Hoy, Ayer y Anteayer. El que coincide con la fecha del campo queda marcado; si escribes otra fecha, ninguno.',
+    'EDITAR UNA COMPRA YA NO LA CAMBIA DE LUGAR. Si un día tenía varias compras y corregías una de las de abajo, al guardar saltaba al primer lugar del día, como si fuera la última que registraste. Ahora conserva su sitio: dentro de cada día las compras van en el orden en que las registraste (la más nueva arriba), y si las ordenaste con las flechas, manda ese orden. Lo mismo al convertir una compra en dividida: sus partes quedan donde estaba.',
   ],
   '7.1.1': [
     'LO QUE TE DEBE UN TERCERO, IGUAL EN EL RESUMEN Y EN TERCEROS. Una compra a cuotas ya pagada al banco desaparecía de Terceros cuando lo reembolsado cubría su valor, aunque faltara parte del interés, mientras "Me deben" la seguía contando. Ahora las dos pantallas hacen la misma cuenta, cuota por cuota, y Terceros solo la oculta cuando no queda nada por cobrar o la marcas como "Recibido".',

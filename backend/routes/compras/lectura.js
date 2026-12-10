@@ -24,13 +24,12 @@ module.exports = function(router, ctx) {
     const params = [];
     if (tarjeta_id) { sql += ' AND c.tarjeta_id = ?'; params.push(tarjeta_id); }
     if (ciclo) { sql += ' AND c.ciclo = ?'; params.push(ciclo); }
-    // Orden de display: fecha DESC; ante misma fecha, última EDICIÓN MANUAL primero (updated_at DESC,
-    // COALESCE con created_at para filas viejas); id DESC como desempate determinista final. El frontend
-    // (purchaseRows) replica exactamente este criterio para reordenar EN VIVO al guardar sin recargar.
-    // `orden_dia` (v6.0.0) va por delante de la última edición: cuando el usuario fija un orden a
-    // mano con las flechas, ese orden MANDA y editar una compra ya no la hace saltar. Con NULL
-    // (nadie tocó las flechas ese día) el criterio es el de siempre.
-    sql += ' ORDER BY c.fecha DESC, COALESCE(c.orden_dia, 999999) ASC, COALESCE(c.updated_at, c.created_at) DESC, c.id DESC';
+    // Orden de display: fecha DESC; dentro del día, el orden manual de las flechas (`orden_dia`, v6.0.0)
+    // y si no hay, el de REGISTRO: created_at DESC (la más nueva arriba); id DESC como desempate final
+    // (partes de una dividida y registros del mismo segundo). Desde v7.1.2 editar una compra NO la mueve:
+    // antes (v5.4.0) el desempate era la última edición (updated_at) y la editada saltaba al primer
+    // lugar de su día. El frontend (purchaseRows) y POST /:id/mover replican exactamente este criterio.
+    sql += ' ORDER BY c.fecha DESC, COALESCE(c.orden_dia, 999999) ASC, c.created_at DESC, c.id DESC';
     const compras = db.prepare(sql).all(...params);
     const hoy = hoyLocal();
 

@@ -28,7 +28,7 @@
     "4|2026-07|/api/tarjetas/pendientes-config": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
     "4|2026-07|/api/tarjetas/4": "32253eaf9e9400511748071da3d4340380444e3c019ccb663fbb22f4a28f7450",
     "4|2026-07|/api/personas": "967c3e0b171a2a3eb3761e951ca48a7b6a8b7d2d09e8432e888f43b94a9e73b6",
-    "4|2026-07|/api/compras?tarjeta_id=4&ciclo=2026-07": "dd93d13e4a189de4c10af3ab9125aa71445cc8cddad973a1d0bd732d28dd76a3",
+    "4|2026-07|/api/compras?tarjeta_id=4&ciclo=2026-07": "649312f41ef97fde5f84c18928f6dda4464dacddd3e2a9d76aab95c6282d90a5",
     "4|2026-07|/api/compras/resumen?tarjeta_id=4&ciclo=2026-07": "9f49c98426f303b04792922bb404f6bdb893816cce56fdccaa550b0e64b6ba61",
     "4|2026-07|/api/compras/intl-descripciones": "2dbcaffb245fb32093f9bec89aa3c7d343d6bbffd2015e6b074c1f2f8a7f06b6",
     "4|2026-07|/api/compras/nombres-unicos?tarjeta_id=4": "dd29f4b68fd6c95ce440cdeb402f2721c50961f882a0064144124b028a252998",
