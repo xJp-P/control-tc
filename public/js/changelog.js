@@ -12,6 +12,9 @@
 
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
+  '7.1.2': [
+    'FECHAS RÁPIDAS AL REGISTRAR UN MOVIMIENTO. Debajo de la fecha, en Compra y en Avance de dinero, tres botones: Hoy, Ayer y Anteayer. El que coincide con la fecha del campo queda marcado; si escribes otra fecha, ninguno.',
+  ],
   '7.1.1': [
     'LO QUE TE DEBE UN TERCERO, IGUAL EN EL RESUMEN Y EN TERCEROS. Una compra a cuotas ya pagada al banco desaparecía de Terceros cuando lo reembolsado cubría su valor, aunque faltara parte del interés, mientras "Me deben" la seguía contando. Ahora las dos pantallas hacen la misma cuenta, cuota por cuota, y Terceros solo la oculta cuando no queda nada por cobrar o la marcas como "Recibido".',
     'Al entrar a Terceros todas las personas aparecen cerradas: despliega solo la que quieras ver.',
