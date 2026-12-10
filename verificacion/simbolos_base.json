@@ -1,7 +1,7 @@
 {
   "generado": "2026-08-01",
   "nota": "Inventario de simbolos de nivel superior del frontend. F4 comprueba que existen; F5, que conservan su tamano. NO regenerar sin una razon aprobada.",
-  "total": 70,
+  "total": 71,
   "simbolos": [
     {
       "nombre": "e",
@@ -210,7 +210,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 929,
+      "lineas": 932,
       "pieza": "js/changelog.js"
     },
     {
@@ -250,15 +250,21 @@
       "pieza": "js/resumen.js"
     },
     {
+      "nombre": "atajosFecha",
+      "tipo": "function",
+      "lineas": 12,
+      "pieza": "js/formularios.js"
+    },
+    {
       "nombre": "CompraForm",
       "tipo": "function",
-      "lineas": 691,
+      "lineas": 692,
       "pieza": "js/formularios.js"
     },
     {
       "nombre": "AvanceForm",
       "tipo": "function",
-      "lineas": 83,
+      "lineas": 84,
       "pieza": "js/formularios.js"
     },
     {

@@ -5158,7 +5158,108 @@ const F31 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31];
+// ═══ F32 — Atajos de fecha en "Registrar movimiento" (v7.1.2) ═══
+// Hoy / Ayer / Anteayer bajo el campo Fecha de las DOS pestanas (Compra y Avance de dinero), solo al
+// registrar. Lo que vigila: que cada boton escriba SU fecha LOCAL contada desde todayISO() -tambien al
+// cruzar un mes y un ano, que es donde una resta mal hecha se delata-, que el activo salga de la fecha
+// del campo (una fecha escrita a mano no marca ninguno), que sean type="button" (un submit guardaria el
+// movimiento al pulsarlos), que vivan junto al campo Fecha y que al EDITAR no aparezcan. La ranura de la
+// fecha se localiza por su valor inicial (la fecha congelada), no por indice.
+const F32 = {
+  id: 'F32',
+  nombre: 'Registrar movimiento: atajos Hoy, Ayer y Anteayer en Compra y Avance de dinero',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    const F = (m) => notas.push('FALLO ' + m);
+    const crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(crudo).join('') : (n.hijos || []).map(crudo).join(''));
+    const texto = n => crudo(n).replace(/\s+/g, ' ').trim();
+    const clase = (n, c) => !!(n && n.props && typeof n.props.className === 'string' && n.props.className.split(' ').indexOf(c) !== -1);
+    const tarjeta = { id: 32, nombre: 'TARJETA F32', banco: 'Banco X', franquicia: 'Visa', dia_corte: 30, tasa_mv_diferidas: 0.018, tasa_mv_avances: 0.02, ciclo_vigente: '2027-01', url_tasas: '' };
+    const FORMS = {
+      Compra: (c, item) => c.CompraForm({ item, personas: [], ciclo: '2027-01', tarjeta, onSave: () => {}, onCancel: () => {} }),
+      'Avance de dinero': (c, item) => c.AvanceForm({ item, tarjeta, onSave: () => {}, onCancel: () => {} }),
+    };
+    const EDITAR = {
+      Compra: { id: 1, fecha: '2026-12-15', descripcion: 'COMPRA F32', valor_cop: 1000, estado: 'pendiente', ciclo: '2027-01' },
+      'Avance de dinero': { id: 1, etiqueta: 'AVANCE F32', monto: 1000000, tasa_mv: 0.02, fecha_desembolso: '2026-12-15', comision: 0, notas: '' },
+    };
+    // Monta el formulario con "hoy" congelado; `fecha` siembra la ranura de la fecha (undefined = la de hoy).
+    const montar = (tab, hoy, fecha) => {
+      const c0 = montarConEstado(raiz, []);
+      c0.todayISO = () => hoy;
+      FORMS[tab](c0, null);
+      const ranuras = c0.__hooks.map((v, i) => (v === hoy ? i : -1)).filter(i => i >= 0);
+      if (ranuras.length !== 1) throw new Error(tab + ': la fecha no esta en una sola ranura (' + ranuras.join(',') + ')');
+      const s = [];
+      if (fecha !== undefined) s[ranuras[0]] = fecha;
+      const c = montarConEstado(raiz, s);
+      c.todayISO = () => hoy;
+      return { c, arbol: FORMS[tab](c, null), ranura: ranuras[0] };
+    };
+    const grupo = a => nodosConClase(a, 'mf-atajos')[0] || null;
+    const botones = g => { const out = []; recorrerArbol(g, n => { if (n.type === 'button') out.push(n); }); return out; };
+    const activos = g => botones(g).filter(b => clase(b, 'activa')).map(texto);
+
+    const CASOS = [
+      { hoy: '2027-01-01', ayer: '2026-12-31', anteayer: '2026-12-30' },   // cruza ano
+      { hoy: '2026-03-01', ayer: '2026-02-28', anteayer: '2026-02-27' },   // cruza mes (febrero corto)
+    ];
+    for (const tab of Object.keys(FORMS)) {
+      for (const caso of CASOS) {
+        let m;
+        try { m = montar(tab, caso.hoy); } catch (e) { F('[' + tab + ']: no se pudo dibujar: ' + e.message); break; }
+        const g = grupo(m.arbol);
+        if (!g) { F('[' + tab + ']: no hay atajos de fecha al registrar'); break; }
+        const bs = botones(g);
+        if (bs.map(texto).join('|') !== 'Hoy|Ayer|Anteayer') F('[' + tab + ']: los atajos deben ser Hoy, Ayer y Anteayer, en ese orden: ' + bs.map(texto).join('|'));
+        if (bs.some(b => b.props.type !== 'button')) F('[' + tab + ']: un atajo no es type="button" (pulsarlo enviaria el formulario)');
+        // Junto al campo Fecha: el mismo form-group que el input de fecha.
+        const campo = buscarNodo(m.arbol, n => clase(n, 'form-group') && buscarNodo(n, x => x.type === 'input' && x.props.type === 'date') && buscarNodo(n, x => x === g));
+        if (!campo) F('[' + tab + ']: los atajos no estan junto al campo Fecha');
+        // Cada boton escribe su fecha.
+        bs.forEach(b => { if (typeof b.props.onClick === 'function') b.props.onClick(); });
+        const escritas = m.c.__setState.filter(x => x.ranura === m.ranura).map(x => x.valor);
+        cifras[tab + ' ' + caso.hoy] = escritas.join(' ');
+        if (escritas.join('|') !== [caso.hoy, caso.ayer, caso.anteayer].join('|')) F('[' + tab + ' ' + caso.hoy + ']: Hoy/Ayer/Anteayer escriben ' + escritas.join('|') + ' (esperado ' + [caso.hoy, caso.ayer, caso.anteayer].join('|') + ')');
+        // El activo sale de la fecha del campo.
+        const marca = (fecha, esperado, nombre) => {
+          const a = activos(grupo(montar(tab, caso.hoy, fecha).arbol));
+          if (a.join('|') !== esperado) F('[' + tab + ' ' + caso.hoy + ']: con ' + nombre + ' (' + (fecha === undefined ? caso.hoy : fecha || 'vacia') + ') el activo es "' + a.join('|') + '" y debia ser "' + esperado + '"');
+        };
+        marca(undefined, 'Hoy', 'la fecha de hoy');
+        marca(caso.ayer, 'Ayer', 'la de ayer');
+        marca(caso.anteayer, 'Anteayer', 'la de anteayer');
+        marca('2026-12-15', '', 'una fecha escrita a mano');
+        marca('', '', 'el campo vacio');
+        const ap = botones(grupo(montar(tab, caso.hoy, caso.ayer).arbol)).map(b => b.props['aria-pressed']);
+        if (ap.join('|') !== 'false|true|false') F('[' + tab + ']: aria-pressed no acompana al activo: ' + ap.join('|'));
+      }
+      // Al editar no hay atajos.
+      try {
+        const c = montarConEstado(raiz, []);
+        c.todayISO = () => CASOS[0].hoy;
+        if (grupo(FORMS[tab](c, EDITAR[tab]))) F('[' + tab + ']: al editar no deben aparecer los atajos');
+      } catch (e) { F('[' + tab + ']: no se pudo dibujar en edicion: ' + e.message); }
+    }
+    // El modal "Registrar movimiento" monta las dos pestanas SIN item (si no, los atajos no saldrian) y el CSS existe.
+    const res = leer(path.join(raiz, 'public', 'js', 'resumen.js'));
+    if (res.indexOf("movType === 'compra' && e(CompraForm, { personas, ciclo, tarjeta,") === -1 || res.indexOf("movType === 'avance' && e(AvanceForm, { tarjeta,") === -1) F('[modal]: "Registrar movimiento" ya no monta Compra y Avance de dinero como registro nuevo');
+    const css = leer(INDEX(raiz));
+    ['.mf-atajos {', '.mf-atajos button.activa {'].forEach(r => { if (css.indexOf(r) === -1) F('[CSS]: falta ' + r); });
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: '"Ayer" vuelve a escribir la fecha de hoy (y queda marcado junto con "Hoy")',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'formularios.js');
+    const src = leer(p);
+    const aguja = "[['Hoy', 0], ['Ayer', 1], ['Anteayer', 2]]";
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontraron los atajos de fecha en formularios.js');
+    fs.writeFileSync(p, src.replace(aguja, "[['Hoy', 0], ['Ayer', 0], ['Anteayer', 2]]"), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;
