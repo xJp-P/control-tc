@@ -5499,7 +5499,7 @@ const F33 = {
 // POR QUE EXISTEN: Terceros no tenia regla para las compras de un mismo dia. El endpoint ordenaba solo por
 // fecha y ni enviaba el orden manual ni el de registro, asi que salia la mas VIEJA arriba, al reves que en
 // Compras (F34). Y los meses iban todos en descendente: las cuotas FUTURAS de una diferida quedaban encima
-// y empujaban el mes en curso al fondo (F35). Los dos dibujan Terceros con lo que responde un backend real
+// y empujaban el mes en curso al fondo del libro y fuera de los 6 meses del panel "Por mes" (F35). Los dos dibujan Terceros con lo que responde un backend real
 // sobre una copia de la BD.
 const f34Crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(f34Crudo).join('') : (n.hijos || []).map(f34Crudo).join(''));
 // El libro de UNA persona, tal como se pinta: [{ mes: 'Julio 2026', filas: ['TOKEN', ...] }].
@@ -5521,6 +5521,18 @@ function libroTerceros(raiz, compras, personaId, tarjeta, hoy) {
     else if (clases.indexOf('fl') !== -1 && meses.length) { const m = /F3[45]-[A-Z]+?(?=Cuota|[^A-Z]|$)/.exec(f34Crudo(n)); meses[meses.length - 1].filas.push(m ? m[0] : '?'); }
   });
   return meses;
+}
+// El panel "Por mes" (lo que falta cobrar entre todas las personas): [{ mes, valor }], tal como se pinta.
+function panelPorMes(raiz, compras, tarjeta) {
+  const semilla = [];
+  semilla[0] = compras;
+  semilla[2] = { creditos: [], porPersona: {}, gestionables: {} };
+  semilla[5] = {};
+  semilla[6] = true;
+  const c = montarConEstado(raiz, semilla);
+  const panel = nodosConClase(c.Terceros({ tarjeta }), 'tc-por-mes')[0];
+  if (!panel) throw new Error('no se encontro el panel "Por mes"');
+  return nodosConClase(panel, 'ds-row').map(f => ({ mes: f34Crudo(nodosConClase(f, 'k')[0]).trim(), valor: f34Crudo(nodosConClase(f, 'v')[0]).replace(/[^\d]/g, '') }));
 }
 const F34_DIA = '2026-07-20';
 const F34 = {
@@ -5615,7 +5627,7 @@ const F34 = {
 
 const F35 = {
   id: 'F35',
-  nombre: 'Terceros: el mes en curso arriba, los anteriores debajo y las cuotas futuras al final',
+  nombre: 'Terceros: mes en curso arriba, anteriores debajo y cuotas futuras al final (libro y panel Por mes)',
   async medir(raiz) {
     const notas = [];
     const cifras = {};
@@ -5626,9 +5638,10 @@ const F35 = {
       await conApp(raiz, 'F35', async (port, db) => {
         const T = db.prepare("INSERT INTO tarjetas (nombre, banco, dia_corte, dia_pago, estado, cupo_total) VALUES ('F35 TARJETA', 'Banco F35', 30, 15, 'activa', 5000000)").run().lastInsertRowid;
         const P = db.prepare("INSERT INTO personas (nombre, color) VALUES ('PERSONA F35', '#664488')").run().lastInsertRowid;
-        const plan = (desc, fecha, registrada, corte, cuotas) => {
+        const Q = db.prepare("INSERT INTO personas (nombre, color) VALUES ('PERSONA F35 DOS', '#886644')").run().lastInsertRowid;
+        const plan = (desc, fecha, registrada, corte, cuotas, quien) => {
           const D = db.prepare("INSERT INTO diferidas (tarjeta_id, etiqueta, monto, tasa_mv, num_cuotas, fecha_compra, fecha_primer_corte, estado) VALUES (?,?,60000,0,?,?,?, 'activo')").run(T, desc, cuotas, fecha, corte).lastInsertRowid;
-          db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, persona_id, estado, ciclo, diferida_id, created_at) VALUES (?,?,?,60000,?, 'diferida', ?, ?, ?)").run(T, fecha, desc, P, corte.slice(0, 7), D, registrada);
+          db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, persona_id, estado, ciclo, diferida_id, created_at) VALUES (?,?,?,60000,?, 'diferida', ?, ?, ?)").run(T, fecha, desc, quien || P, corte.slice(0, 7), D, registrada);
         };
         // 6 cuotas de mayo a octubre, con julio como mes en curso: dos meses atras y tres por venir.
         plan('F35-LARGA', '2026-05-10', '2026-05-10 08:00:00', '2026-05-30', 6);
@@ -5637,8 +5650,11 @@ const F35 = {
         plan('F35-RECIENTE', '2026-07-09', '2026-07-09 07:00:00', '2026-07-30', 1);
         plan('F35-VIEJA', '2026-07-05', '2026-07-15 08:00:00', '2026-07-30', 1);
         plan('F35-NUEVA', '2026-07-05', '2026-07-15 09:00:00', '2026-07-30', 1);
+        // Otra persona con 10 cuotas, todas futuras (agosto 2026 a mayo 2027): entre las dos hay 13 meses por
+        // cobrar y el panel "Por mes" solo muestra 6.
+        plan('F35-FUTURA', '2026-07-12', '2026-07-12 08:00:00', '2026-08-30', 10, Q);
         const ter = (await pedir(port, 'GET', '/api/terceros?tarjeta_id=' + T)).j;
-        if (!Array.isArray(ter) || ter.length !== 4) throw new Error('GET /api/terceros deberia devolver 4 compras');
+        if (!Array.isArray(ter) || ter.length !== 5) throw new Error('GET /api/terceros deberia devolver 5 compras');
         const TJ = { id: T, nombre: 'F35 TARJETA', dia_corte: 30, banco: 'Banco F35', franquicia: 'Mastercard' };
         const meses = (tarjeta, hoy, filas) => libroTerceros(raiz, filas || ter, P, tarjeta, hoy);
         const ver = (letra, libro, espera, que) => chk(letra, igual(libro.map(m => m.mes), espera), que + ': los meses salen ' + libro.map(m => m.mes).join(', ') + ' y deberian ser ' + espera.join(', '));
@@ -5651,7 +5667,7 @@ const F35 = {
         // c) sin ciclo_vigente (backend viejo) se deduce del dia de corte: el 10 de julio corre julio
         ver('c', meses(TJ, '2026-07-10'), ['Julio 2026', 'Junio 2026', 'Mayo 2026', 'Agosto 2026', 'Septiembre 2026', 'Octubre 2026'], 'sin ciclo_vigente, el 10 de julio');
         // d) una fila sin ciclo no se cuela entre los meses: va al final
-        const suelta = Object.assign({}, ter[0], { id: 99999991, descripcion: 'F35-SUELTA', es_diferida: false, cuotas: null, estado: 'pendiente', ciclo: null });
+        const suelta = Object.assign({}, ter[0], { id: 99999991, persona_id: P, descripcion: 'F35-SUELTA', es_diferida: false, cuotas: null, estado: 'pendiente', ciclo: null });
         const conSuelta = meses(Object.assign({ ciclo_vigente: '2026-07' }, TJ), null, ter.concat([suelta])).map(m => m.mes);
         chk('d', conSuelta.length === 7 && conSuelta[0] === 'Julio 2026' && conSuelta[6] === 'Sin ciclo', 'la compra sin ciclo deberia ir al final y los meses salen ' + conSuelta.join(', '));
         // e) las cuotas de un mismo corte: la compra mas reciente primero y, del mismo dia, la ultima registrada
@@ -5660,6 +5676,20 @@ const F35 = {
         // f) ordenar no pierde ni repite filas: 6 cuotas de LARGA y una de cada una de las otras
         const n = libro.reduce((s, m) => s + m.filas.length, 0);
         chk('f', n === 9, 'el libro deberia tener 9 cuotas y tiene ' + n);
+
+        // ── Panel "Por mes": la misma regla, y el mes en curso siempre dentro de los 6 visibles ──
+        const panel = panelPorMes(raiz, ter, Object.assign({ ciclo_vigente: '2026-07' }, TJ));
+        cifras.panel = panel.map(m => m.mes).join(' > ');
+        ver('g', panel, ['Julio 2026', 'Junio 2026', 'Mayo 2026', 'Agosto 2026', 'Septiembre 2026', 'Octubre 2026'], 'panel Por mes con julio en curso');
+        // h) cada mes conserva SU cifra: julio = 10.000 de LARGA + 60.000 de cada una de las otras tres;
+        //    agosto = 10.000 de LARGA + 6.000 de FUTURA
+        const valor = m => (panel.find(x => x.mes === m) || {}).valor;
+        chk('h', valor('Julio 2026') === '190000' && valor('Agosto 2026') === '16000', 'el panel dice julio=' + valor('Julio 2026') + ' y agosto=' + valor('Agosto 2026') + '; deberian ser 190000 y 16000');
+        // i) avanza el mes en curso: ya hay mas de 6 meses entre el actual y los anteriores, y se ven esos
+        ver('i', panelPorMes(raiz, ter, Object.assign({ ciclo_vigente: '2026-11' }, TJ)), ['Noviembre 2026', 'Octubre 2026', 'Septiembre 2026', 'Agosto 2026', 'Julio 2026', 'Junio 2026'], 'panel Por mes con noviembre en curso');
+        // j) un mes en curso ya cobrado no aparece (no falta nada), y el siguiente de la regla queda primero
+        const cobrado = ter.map(c => Object.assign({}, c, { cuotas: (c.cuotas || []).map(q => (String(q.fecha_corte).slice(0, 7) === '2026-07' ? Object.assign({}, q, { monto_bolsillo_cuota: q.total, cubierta_bolsillo: true }) : q)) }));
+        ver('j', panelPorMes(raiz, cobrado, Object.assign({ ciclo_vigente: '2026-07' }, TJ)), ['Junio 2026', 'Mayo 2026', 'Agosto 2026', 'Septiembre 2026', 'Octubre 2026', 'Noviembre 2026'], 'panel Por mes con julio ya cobrado');
       });
     } catch (e) {
       notas.push('FALLO montando el escenario: ' + e.message);
@@ -5667,13 +5697,15 @@ const F35 = {
     cifras.comprobaciones = ok + '/' + total;
     return resultado(notas.length === 0 && total > 0, cifras, notas);
   },
-  defecto: 'los meses vuelven a ir todos en descendente: las cuotas futuras quedan encima y el mes en curso se hunde',
+  defecto: 'los meses vuelven a ir todos en descendente, en el libro y en el panel: las cuotas futuras quedan encima y el mes en curso se hunde o desaparece',
   mutar(raiz) {
     const p = path.join(raiz, 'public', 'js', 'terceros.js');
-    const src = leer(p);
-    const aguja = 'Object.keys(meses).sort(ordenMeses)';
-    if (src.indexOf(aguja) === -1) throw new Error('no se encontro el orden de los meses en terceros.js');
-    fs.writeFileSync(p, src.replace(aguja, 'Object.keys(meses).sort((a, b) => b.localeCompare(a))'), 'utf8');
+    let src = leer(p);
+    ['Object.keys(meses).sort(ordenMeses)', 'filter(k => porMes[k] > 0).sort(ordenMeses)'].forEach(aguja => {
+      if (src.indexOf(aguja) === -1) throw new Error('no se encontro el orden de los meses en terceros.js: ' + aguja);
+      src = src.replace(aguja, aguja.replace('ordenMeses', '(a, b) => b.localeCompare(a)'));
+    });
+    fs.writeFileSync(p, src, 'utf8');
   },
 };
 

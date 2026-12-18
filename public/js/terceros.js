@@ -173,9 +173,16 @@ function Terceros({ tarjeta }) {
   const totalPendienteUsd = suma(personas, 'pendienteUsd');
   const totalRecibido = suma(personas, 'recibido');
   const comprasPendientes = suma(personas, 'nPendientes');
+  // Orden de los meses, el MISMO en el panel "Por mes" y en el libro de cada persona (v7.1.3): el mes en
+  // curso arriba, debajo los anteriores del más reciente al más viejo, y al final las cuotas que aún no
+  // llegan, de la próxima a la más lejana. Antes iban todos en descendente: las cuotas futuras de una
+  // diferida hundían el mes actual en el libro y lo sacaban de los 6 meses que muestra el panel.
+  const vigente = tarjeta.ciclo_vigente || cicloVigente(tarjeta.dia_corte);
+  const tramoMes = m => (m === 'Sin ciclo' ? 2 : m > vigente ? 1 : 0);
+  const ordenMeses = (a, b) => tramoMes(a) - tramoMes(b) || (tramoMes(a) === 1 ? a.localeCompare(b) : b.localeCompare(a));
   const porMes = {};
   personas.forEach(p => p.filas.forEach(f => { porMes[f.mes] = (porMes[f.mes] || 0) + f.pendiente; }));
-  const mesesPendientes = Object.keys(porMes).filter(k => porMes[k] > 0).sort((a, b) => b.localeCompare(a));
+  const mesesPendientes = Object.keys(porMes).filter(k => porMes[k] > 0).sort(ordenMeses);
 
   // Compras que recibieron un cruce de saldo a favor: su estado/bolsillo NO se tocan por la vía directa
   // (Desmarcar / quitar bolsillo) porque descuadraría el crédito. Se gestionan con "Deshacer" en el
@@ -261,12 +268,6 @@ function Terceros({ tarjeta }) {
       e('td', null, estadoFila(f, p)),
       e('td', { className: 'acc' }, verDesmarcar ? e('button', { type: 'button', className: 'tc-boton b', onClick: () => togglePagado(c.id) }, 'Desmarcar') : null));
   };
-  // Meses del libro (v7.1.3): el mes en curso arriba, debajo los anteriores del más reciente al más
-  // viejo, y al final las cuotas que aún no llegan, de la próxima a la más lejana. Antes iban todos en
-  // descendente y las cuotas futuras de una diferida empujaban el mes actual al fondo.
-  const vigente = tarjeta.ciclo_vigente || cicloVigente(tarjeta.dia_corte);
-  const tramoMes = m => (m === 'Sin ciclo' ? 2 : m > vigente ? 1 : 0);
-  const ordenMeses = (a, b) => tramoMes(a) - tramoMes(b) || (tramoMes(a) === 1 ? a.localeCompare(b) : b.localeCompare(a));
   // Filas de un mes (v7.1.3): fecha DESC; dentro del mismo día, las marcadas "Recibido" al final y el
   // resto como en la tabla de Compras: orden manual de las flechas (sin número = arriba), luego la última
   // registrada primero. `lugar_*` lo manda el backend (routes/terceros.js). Dos cuotas comparten la fecha
