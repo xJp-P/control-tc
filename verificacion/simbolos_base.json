@@ -210,7 +210,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 937,
+      "lineas": 939,
       "pieza": "js/changelog.js"
     },
     {
@@ -330,7 +330,7 @@
     {
       "nombre": "Terceros",
       "tipo": "function",
-      "lineas": 490,
+      "lineas": 507,
       "pieza": "js/terceros.js"
     },
     {

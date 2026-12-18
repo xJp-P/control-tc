@@ -35,6 +35,12 @@ module.exports = function(db, { logAction, tjNombre }) {
                COALESCE(c.monto_bolsillo_usd, 0) as monto_bolsillo_usd,
                COALESCE(c.es_internacional, 0) as es_internacional,
                c.diferida_id, c.tarjeta_id,
+               -- Lugar de la compra en su día (v7.1.3), para que Terceros la ordene igual que Compras. Una
+               -- parte de una DIVIDIDA usa el de su GRUPO, que es como Compras la ordena: el orden manual y
+               -- el registro de su parte más vieja (una parte agregada después no cambia de lugar al resto).
+               CASE WHEN c.grupo_id IS NULL THEN c.orden_dia ELSE (SELECT MIN(g.orden_dia) FROM compras g WHERE g.grupo_id = c.grupo_id) END as lugar_orden,
+               CASE WHEN c.grupo_id IS NULL THEN c.created_at ELSE (SELECT MIN(g.created_at) FROM compras g WHERE g.grupo_id = c.grupo_id) END as lugar_registro,
+               CASE WHEN c.grupo_id IS NULL THEN c.id ELSE (SELECT MIN(g.id) FROM compras g WHERE g.grupo_id = c.grupo_id) END as lugar_id,
                p.nombre as persona_nombre, p.color as persona_color, p.id as persona_id
                FROM compras c JOIN personas p ON c.persona_id = p.id
                WHERE c.persona_id IS NOT NULL AND COALESCE(c.anulada,0)=0
@@ -67,7 +73,10 @@ module.exports = function(db, { logAction, tjNombre }) {
                  )`;
     const params = [];
     if (tarjeta_id) { sql += ' AND c.tarjeta_id = ?'; params.push(tarjeta_id); }
-    sql += ' ORDER BY c.tercero_pagado ASC, c.fecha DESC';
+    // Las marcadas "Recibido" al final; luego fecha DESC y, dentro del día, el criterio de GET /compras:
+    // orden manual (sin número = 0 = arriba), registro DESC, id DESC. Antes no había desempate y SQLite
+    // devolvía la más vieja primero, al revés que Compras. terceros.js aplica este mismo criterio por mes.
+    sql += ' ORDER BY c.tercero_pagado ASC, c.fecha DESC, COALESCE(lugar_orden, 0) ASC, lugar_registro DESC, lugar_id DESC, c.id DESC';
     const compras = db.prepare(sql).all(...params);
     const hoy = hoyLocal();
 

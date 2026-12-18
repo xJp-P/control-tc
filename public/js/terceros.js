@@ -261,13 +261,30 @@ function Terceros({ tarjeta }) {
       e('td', null, estadoFila(f, p)),
       e('td', { className: 'acc' }, verDesmarcar ? e('button', { type: 'button', className: 'tc-boton b', onClick: () => togglePagado(c.id) }, 'Desmarcar') : null));
   };
+  // Meses del libro (v7.1.3): el mes en curso arriba, debajo los anteriores del más reciente al más
+  // viejo, y al final las cuotas que aún no llegan, de la próxima a la más lejana. Antes iban todos en
+  // descendente y las cuotas futuras de una diferida empujaban el mes actual al fondo.
+  const vigente = tarjeta.ciclo_vigente || cicloVigente(tarjeta.dia_corte);
+  const tramoMes = m => (m === 'Sin ciclo' ? 2 : m > vigente ? 1 : 0);
+  const ordenMeses = (a, b) => tramoMes(a) - tramoMes(b) || (tramoMes(a) === 1 ? a.localeCompare(b) : b.localeCompare(a));
+  // Filas de un mes (v7.1.3): fecha DESC; dentro del mismo día, las marcadas "Recibido" al final y el
+  // resto como en la tabla de Compras: orden manual de las flechas (sin número = arriba), luego la última
+  // registrada primero. `lugar_*` lo manda el backend (routes/terceros.js). Dos cuotas comparten la fecha
+  // del corte sin ser compras del mismo día: entre ellas manda antes la fecha de su compra.
+  const ordenFilas = (a, b) => String(b.fecha).localeCompare(String(a.fecha))
+    || (a.c.tercero_pagado ? 1 : 0) - (b.c.tercero_pagado ? 1 : 0)
+    || String(b.c.fecha).localeCompare(String(a.c.fecha))
+    || (a.c.lugar_orden || 0) - (b.c.lugar_orden || 0)
+    || String(b.c.lugar_registro || '').localeCompare(String(a.c.lugar_registro || ''))
+    || (b.c.lugar_id || 0) - (a.c.lugar_id || 0)
+    || b.c.id - a.c.id;
   // El libro de una persona: UNA tabla; los meses son separadores.
   const libro = p => {
     const meses = {};
     p.filas.forEach(f => { (meses[f.mes] = meses[f.mes] || []).push(f); });
-    const orden = Object.keys(meses).sort((a, b) => b.localeCompare(a));
+    const orden = Object.keys(meses).sort(ordenMeses);
     const filas = orden.flatMap(m => {
-      const lista = meses[m].slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+      const lista = meses[m].slice().sort(ordenFilas);
       const debe = suma(lista, 'pendiente'), recibido = suma(lista, 'recibido');
       return [e('tr', { key: 'm' + m, className: 'mes' }, e('td', { colSpan: 8 },
         e('span', { className: 'nom' }, mesAnio(m)),

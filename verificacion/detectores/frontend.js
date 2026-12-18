@@ -5494,7 +5494,190 @@ const F33 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33];
+// ─── F34 y F35: el orden del libro de una persona en Terceros (v7.1.3) ───
+//
+// POR QUE EXISTEN: Terceros no tenia regla para las compras de un mismo dia. El endpoint ordenaba solo por
+// fecha y ni enviaba el orden manual ni el de registro, asi que salia la mas VIEJA arriba, al reves que en
+// Compras (F34). Y los meses iban todos en descendente: las cuotas FUTURAS de una diferida quedaban encima
+// y empujaban el mes en curso al fondo (F35). Los dos dibujan Terceros con lo que responde un backend real
+// sobre una copia de la BD.
+const f34Crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(f34Crudo).join('') : (n.hijos || []).map(f34Crudo).join(''));
+// El libro de UNA persona, tal como se pinta: [{ mes: 'Julio 2026', filas: ['TOKEN', ...] }].
+function libroTerceros(raiz, compras, personaId, tarjeta, hoy) {
+  const semilla = [];
+  semilla[0] = compras.filter(c => c.persona_id === personaId);
+  semilla[2] = { creditos: [], porPersona: {}, gestionables: {} };
+  semilla[5] = { [personaId]: true };
+  semilla[6] = true;
+  const c = montarConEstado(raiz, semilla);
+  if (hoy) c.todayISO = () => hoy;
+  const det = nodosConClase(c.Terceros({ tarjeta }), 'tb-det');
+  if (det.length !== 1) throw new Error('se esperaba un libro abierto y hay ' + det.length);
+  const meses = [];
+  recorrerArbol(det[0], n => {
+    if (n.type !== 'tr' || !n.props) return;
+    const clases = String(n.props.className || '').split(' ');
+    if (clases.indexOf('mes') !== -1) meses.push({ mes: f34Crudo(nodosConClase(n, 'nom')[0]).trim(), filas: [] });
+    else if (clases.indexOf('fl') !== -1 && meses.length) { const m = /F3[45]-[A-Z]+?(?=Cuota|[^A-Z]|$)/.exec(f34Crudo(n)); meses[meses.length - 1].filas.push(m ? m[0] : '?'); }
+  });
+  return meses;
+}
+const F34_DIA = '2026-07-20';
+const F34 = {
+  id: 'F34',
+  nombre: 'Terceros ordena las compras de un mismo dia igual que Compras (flechas, registro, divididas y Recibido)',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    let total = 0, ok = 0;
+    const chk = (nombre, cond, detalle) => { total++; if (cond) ok++; else notas.push('FALLO [' + nombre + ']: ' + detalle); };
+    const igual = (a, b) => a.join(',') === b.join(',');
+    try {
+      await conApp(raiz, 'F34', async (port, db) => {
+        const T = db.prepare("INSERT INTO tarjetas (nombre, banco, dia_corte, dia_pago, estado, cupo_total) VALUES ('F34 TARJETA', 'Banco F34', 30, 15, 'activa', 5000000)").run().lastInsertRowid;
+        const persona = n => db.prepare('INSERT INTO personas (nombre, color) VALUES (?, ?)').run(n, '#446688').lastInsertRowid;
+        const P = persona('PERSONA F34 UNO'), Q = persona('PERSONA F34 DOS');
+        const tarjeta = { id: T, nombre: 'F34 TARJETA', dia_corte: 30, banco: 'Banco F34', franquicia: 'Mastercard', ciclo_vigente: '2026-07' };
+        const ins = db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, persona_id, estado, ciclo, grupo_id, created_at, updated_at) VALUES (?,?,?,?,?, 'pendiente', '2026-07', ?, ?, ?)");
+        const sem = (desc, quien, grupo, hora, fecha) => ins.run(T, fecha || F34_DIA, desc, 10000, quien, grupo, F34_DIA + ' ' + hora, F34_DIA + ' ' + hora).lastInsertRowid;
+        sem('F34-OTRODIA', P, null, '23:00:00', '2026-07-10');          // otro dia, registrada la ultima: la fecha manda
+        sem('F34-UNO', P, null, '08:00:00');
+        sem('F34-DOS', P, 'F34-G', '09:00:00'); sem('F34-DOS', null, 'F34-G', '09:00:00');
+        const TRES = sem('F34-TRES', P, null, '10:00:00');
+
+        // Lo que pinta Terceros (con las filas tal cual y al REVES: el sort del frontend se mide solo) y, al
+        // lado, las mismas compras en el orden del GET de Compras. Los tres tienen que coincidir.
+        const comparar = async (letra, quien, espera, que, compasCompras) => {
+          const ter = (await pedir(port, 'GET', '/api/terceros?tarjeta_id=' + T)).j;
+          const com = (await pedir(port, 'GET', '/api/compras?tarjeta_id=' + T)).j;
+          if (!Array.isArray(ter) || !Array.isArray(com)) throw new Error('las rutas no devolvieron listas');
+          const pinta = f => { const l = libroTerceros(raiz, f, quien, tarjeta); if (l.length !== 1) throw new Error('se esperaba un solo mes y hay ' + l.length); return l[0].filas; };
+          const directa = pinta(ter), inversa = pinta(ter.slice().reverse());
+          const api = ter.filter(c => c.persona_id === quien).map(c => c.descripcion);
+          chk(letra + '-tabla', igual(directa, espera) && igual(inversa, espera), que + ': Terceros pinta ' + directa.join(', ') + ' (filas al reves: ' + inversa.join(', ') + ') y deberia ser ' + espera.join(', '));
+          if (compasCompras !== false) {
+            chk(letra + '-api', igual(api, espera), que + ': GET /api/terceros devuelve ' + api.join(', ') + ' y deberia ser ' + espera.join(', '));
+            const compras = com.filter(c => c.persona_id === quien).map(c => c.descripcion);
+            chk(letra + '-compras', igual(compras, espera), que + ': de sanidad, Compras las ordena ' + compras.join(', ') + ' y no como se espera aqui (' + espera.join(', ') + ')');
+          }
+          return directa;
+        };
+
+        // a) sin flechas: la ultima registrada arriba
+        cifras.sin_flechas = (await comparar('a', P, ['F34-TRES', 'F34-DOS', 'F34-UNO', 'F34-OTRODIA'], 'sin flechas')).join(' > ');
+        // b) una flecha en Compras tambien manda aqui, y lo registrado despues queda arriba
+        const rm = await pedir(port, 'POST', '/api/compras/' + TRES + '/mover', { direccion: 'abajo' });
+        chk('b-sanidad', rm.s === 200, 'la flecha respondio ' + rm.s);
+        await comparar('b', P, ['F34-DOS', 'F34-TRES', 'F34-UNO', 'F34-OTRODIA'], 'tras bajar TRES con la flecha');
+        const nueva = (desc, quien, grupo) => pedir(port, 'POST', '/api/compras', { tarjeta_id: T, fecha: F34_DIA, descripcion: desc, valor_cop: 10000, persona_id: quien, estado: 'pendiente', grupo_id: grupo || null, es_internacional: 0 });
+        const r4 = await nueva('F34-CUATRO', P);
+        chk('b-sanidad', r4.s === 200, 'registrar CUATRO respondio ' + r4.s);
+        const B = ['F34-CUATRO', 'F34-DOS', 'F34-TRES', 'F34-UNO', 'F34-OTRODIA'];
+        cifras.con_flechas = (await comparar('b', P, B, 'compra registrada despues de la flecha')).join(' > ');
+        // c) otra persona entra DESPUES a una dividida: su parte nace sin numero y con registro nuevo, pero
+        //    Compras pinta la dividida ENTERA en su lugar, y aqui su parte tiene que ir en ese mismo lugar.
+        //    El dia 20 (numerado) lo decide el orden manual del grupo: VIAJERA no tiene numero y es mas vieja,
+        //    asi que solo queda sobre DOS si DOS usa el numero de su grupo. El dia 12 (sin flechas) lo decide
+        //    el registro del grupo: HACHE nacio antes que SOLA aunque la parte de esta persona sea posterior.
+        sem('F34-VIAJERA', Q, null, '07:00:00');
+        const r6 = await nueva('F34-DOS', Q, 'F34-G');
+        chk('c-sanidad', r6.s === 200 && db.prepare('SELECT orden_dia o FROM compras WHERE id=?').get(r6.j.id).o === null, 'la parte nueva de DOS no se registro o nacio con numero (' + r6.s + ')');
+        sem('F34-HACHE', null, 'F34-H', '09:00:00', '2026-07-12'); sem('F34-SOLA', Q, null, '10:00:00', '2026-07-12'); sem('F34-HACHE', Q, 'F34-H', '11:00:00', '2026-07-12');
+        // (Sin comparar con el GET de Compras fila a fila: alli las partes sueltas se agrupan en la tabla.)
+        await comparar('c', Q, ['F34-VIAJERA', 'F34-DOS', 'F34-SOLA', 'F34-HACHE'], 'parte agregada despues a una dividida', false);
+        // d) "Recibido": la marcada baja al final de SU dia, sin pasar al otro dia; y la que solo tiene el
+        //    bolsillo completo (el clic de todos los dias, que tambien dice "Recibido") conserva su lugar.
+        const idCuatro = r4.j && r4.j.id;
+        const rb = await pedir(port, 'PUT', '/api/compras/' + TRES + '/bolsillo', { monto_bolsillo: 10000, desde_terceros: true });
+        chk('d-sanidad', rb.s === 200 && (db.prepare('SELECT monto_bolsillo m FROM compras WHERE id=?').get(TRES) || {}).m === 10000, 'apartar el bolsillo de TRES respondio ' + rb.s + ' ' + (rb.b || '').slice(0, 100));
+        await comparar('d', P, B, 'con el bolsillo de TRES completo');
+        const rt = await pedir(port, 'PUT', '/api/terceros/' + idCuatro + '/toggle');
+        chk('d-sanidad', rt.s === 200 && (db.prepare('SELECT tercero_pagado t FROM compras WHERE id=?').get(idCuatro) || {}).t === 1, 'marcar CUATRO como Recibido respondio ' + rt.s);
+        cifras.con_recibido = (await comparar('d', P, ['F34-DOS', 'F34-TRES', 'F34-UNO', 'F34-CUATRO', 'F34-OTRODIA'], 'con CUATRO marcada Recibido', false)).join(' > ');
+      });
+    } catch (e) {
+      notas.push('FALLO montando el escenario: ' + e.message);
+    }
+    cifras.comprobaciones = ok + '/' + total;
+    return resultado(notas.length === 0 && total > 0, cifras, notas);
+  },
+  defecto: 'Terceros vuelve a ordenar solo por fecha, en el backend y en la pantalla: dentro del dia sale la mas vieja arriba',
+  mutar(raiz) {
+    const cambiar = (archivo, a, b) => {
+      const p = path.join(raiz, archivo), src = leer(p);
+      if (src.indexOf(a) === -1) throw new Error('no se encontro en ' + archivo + ': ' + a.slice(0, 60));
+      fs.writeFileSync(p, src.replace(a, b), 'utf8');
+    };
+    cambiar('backend/routes/terceros.js', 'c.fecha DESC, COALESCE(lugar_orden, 0) ASC, lugar_registro DESC, lugar_id DESC, c.id DESC', 'c.fecha DESC');
+    cambiar('public/js/terceros.js', '.slice().sort(ordenFilas)', '.slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))');
+  },
+};
+
+const F35 = {
+  id: 'F35',
+  nombre: 'Terceros: el mes en curso arriba, los anteriores debajo y las cuotas futuras al final',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    let total = 0, ok = 0;
+    const chk = (nombre, cond, detalle) => { total++; if (cond) ok++; else notas.push('FALLO [' + nombre + ']: ' + detalle); };
+    const igual = (a, b) => a.join(',') === b.join(',');
+    try {
+      await conApp(raiz, 'F35', async (port, db) => {
+        const T = db.prepare("INSERT INTO tarjetas (nombre, banco, dia_corte, dia_pago, estado, cupo_total) VALUES ('F35 TARJETA', 'Banco F35', 30, 15, 'activa', 5000000)").run().lastInsertRowid;
+        const P = db.prepare("INSERT INTO personas (nombre, color) VALUES ('PERSONA F35', '#664488')").run().lastInsertRowid;
+        const plan = (desc, fecha, registrada, corte, cuotas) => {
+          const D = db.prepare("INSERT INTO diferidas (tarjeta_id, etiqueta, monto, tasa_mv, num_cuotas, fecha_compra, fecha_primer_corte, estado) VALUES (?,?,60000,0,?,?,?, 'activo')").run(T, desc, cuotas, fecha, corte).lastInsertRowid;
+          db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, persona_id, estado, ciclo, diferida_id, created_at) VALUES (?,?,?,60000,?, 'diferida', ?, ?, ?)").run(T, fecha, desc, P, corte.slice(0, 7), D, registrada);
+        };
+        // 6 cuotas de mayo a octubre, con julio como mes en curso: dos meses atras y tres por venir.
+        plan('F35-LARGA', '2026-05-10', '2026-05-10 08:00:00', '2026-05-30', 6);
+        // Tres planes que comparten el corte de julio: dos comprados el mismo dia y uno mas reciente, que se
+        // registro ANTES que ellos: si se ignorara la fecha de la compra, el registro lo mandaria al fondo.
+        plan('F35-RECIENTE', '2026-07-09', '2026-07-09 07:00:00', '2026-07-30', 1);
+        plan('F35-VIEJA', '2026-07-05', '2026-07-15 08:00:00', '2026-07-30', 1);
+        plan('F35-NUEVA', '2026-07-05', '2026-07-15 09:00:00', '2026-07-30', 1);
+        const ter = (await pedir(port, 'GET', '/api/terceros?tarjeta_id=' + T)).j;
+        if (!Array.isArray(ter) || ter.length !== 4) throw new Error('GET /api/terceros deberia devolver 4 compras');
+        const TJ = { id: T, nombre: 'F35 TARJETA', dia_corte: 30, banco: 'Banco F35', franquicia: 'Mastercard' };
+        const meses = (tarjeta, hoy, filas) => libroTerceros(raiz, filas || ter, P, tarjeta, hoy);
+        const ver = (letra, libro, espera, que) => chk(letra, igual(libro.map(m => m.mes), espera), que + ': los meses salen ' + libro.map(m => m.mes).join(', ') + ' y deberian ser ' + espera.join(', '));
+
+        const libro = meses(Object.assign({ ciclo_vigente: '2026-07' }, TJ));
+        cifras.meses = libro.map(m => m.mes).join(' > ');
+        ver('a', libro, ['Julio 2026', 'Junio 2026', 'Mayo 2026', 'Agosto 2026', 'Septiembre 2026', 'Octubre 2026'], 'con julio en curso');
+        // b) al avanzar el mes en curso, el nuevo pasa arriba y el resto se acomoda solo
+        ver('b', meses(Object.assign({ ciclo_vigente: '2026-09' }, TJ)), ['Septiembre 2026', 'Agosto 2026', 'Julio 2026', 'Junio 2026', 'Mayo 2026', 'Octubre 2026'], 'con septiembre en curso');
+        // c) sin ciclo_vigente (backend viejo) se deduce del dia de corte: el 10 de julio corre julio
+        ver('c', meses(TJ, '2026-07-10'), ['Julio 2026', 'Junio 2026', 'Mayo 2026', 'Agosto 2026', 'Septiembre 2026', 'Octubre 2026'], 'sin ciclo_vigente, el 10 de julio');
+        // d) una fila sin ciclo no se cuela entre los meses: va al final
+        const suelta = Object.assign({}, ter[0], { id: 99999991, descripcion: 'F35-SUELTA', es_diferida: false, cuotas: null, estado: 'pendiente', ciclo: null });
+        const conSuelta = meses(Object.assign({ ciclo_vigente: '2026-07' }, TJ), null, ter.concat([suelta])).map(m => m.mes);
+        chk('d', conSuelta.length === 7 && conSuelta[0] === 'Julio 2026' && conSuelta[6] === 'Sin ciclo', 'la compra sin ciclo deberia ir al final y los meses salen ' + conSuelta.join(', '));
+        // e) las cuotas de un mismo corte: la compra mas reciente primero y, del mismo dia, la ultima registrada
+        const julio = (libro.find(m => m.mes === 'Julio 2026') || { filas: [] }).filas;
+        chk('e', igual(julio, ['F35-RECIENTE', 'F35-NUEVA', 'F35-VIEJA', 'F35-LARGA']), 'las cuotas del corte de julio salen ' + julio.join(', ') + ' y deberian ser RECIENTE, NUEVA, VIEJA, LARGA');
+        // f) ordenar no pierde ni repite filas: 6 cuotas de LARGA y una de cada una de las otras
+        const n = libro.reduce((s, m) => s + m.filas.length, 0);
+        chk('f', n === 9, 'el libro deberia tener 9 cuotas y tiene ' + n);
+      });
+    } catch (e) {
+      notas.push('FALLO montando el escenario: ' + e.message);
+    }
+    cifras.comprobaciones = ok + '/' + total;
+    return resultado(notas.length === 0 && total > 0, cifras, notas);
+  },
+  defecto: 'los meses vuelven a ir todos en descendente: las cuotas futuras quedan encima y el mes en curso se hunde',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'terceros.js');
+    const src = leer(p);
+    const aguja = 'Object.keys(meses).sort(ordenMeses)';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro el orden de los meses en terceros.js');
+    fs.writeFileSync(p, src.replace(aguja, 'Object.keys(meses).sort((a, b) => b.localeCompare(a))'), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;

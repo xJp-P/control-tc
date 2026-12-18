@@ -15,6 +15,8 @@ const CHANGELOG = {
   '7.1.3': [
     'LO ÚLTIMO QUE REGISTRAS QUEDA ARRIBA, TAMBIÉN EN LOS DÍAS QUE ORDENASTE CON LAS FLECHAS. Si usabas una flecha para acomodar las compras de un día y después registrabas otra de ese mismo día, la nueva caía al final de la lista y tocaba subirla a mano. Ahora entra arriba, sea una compra normal o dividida, y lo que ya habías ordenado se queda como lo dejaste.',
     'Si le cambias la fecha a una compra y la llevas a un día que ya habías ordenado con las flechas, también queda arriba.',
+    'EN TERCEROS, EL MISMO ORDEN QUE EN COMPRAS. Las compras de un mismo día salían con la más vieja arriba, al revés que en Compras. Ahora van igual en las dos: la última que registraste arriba y, si ordenaste ese día con las flechas, ese orden.',
+    'EN TERCEROS, EL MES ACTUAL ARRIBA. Al abrir a una persona con compras a cuotas, los meses que aún no llegan quedaban encima y el actual terminaba al final. Ahora va primero el mes actual, debajo los anteriores y al final las cuotas que vienen, de la más próxima a la más lejana.',
   ],
   '7.1.2': [
     'FECHAS RÁPIDAS AL REGISTRAR UN MOVIMIENTO. Debajo de la fecha, en Compra y en Avance de dinero, tres botones: Hoy, Ayer y Anteayer. El que coincide con la fecha del campo queda marcado; si escribes otra fecha, ninguno.',
