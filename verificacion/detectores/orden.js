@@ -20,6 +20,15 @@
 //   f  convertir una compra en dividida (las partes nacen con `hereda_orden_de` y luego se borra la
 //      original) deja las partes EN EL LUGAR de la original
 //   g  `hereda_orden_de` solo hereda de una compra de la MISMA tarjeta
+//
+// v7.1.3, el hueco que este detector tenia: "una nueva va arriba" (d) solo se media ANTES de usar las
+// flechas. La primera flecha numera el dia entero y las compras nuevas nacen sin numero; como "sin
+// numero" valia 999999, desde v6.0.0 toda compra registrada despues de una flecha caia al FONDO de su
+// dia. Con el dia YA numerado se comprueba ademas que:
+//   h  una compra nueva queda arriba
+//   i  una DIVIDIDA nueva tambien, y por encima de la anterior
+//   j  /mover ve a las nuevas donde se ven (arriba): bajar la primera la cruza con la segunda
+//   k  una compra traida de OTRA fecha queda arriba, y la siguiente registrada queda encima de ella
 
 const { resultado, pedir, conApp } = require('../lib');
 const path = require('path');
@@ -42,6 +51,8 @@ function sembrar(db) {
     DOS: compra(T, 'R21-DOS', '09:00:00', 20000),
     TRES: compra(T, 'R21-TRES', '10:00:00', 30000),
     AJENA: compra(T2, 'R21-AJENA', '07:00:00', 5000),
+    // De otro dia y mas vieja que todas: solo se usa en (k), al traerla a DIA.
+    VIAJERA: db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, estado, ciclo, created_at, updated_at) VALUES (?, '2026-07-10', 'R21-VIAJERA', 6000, 'pendiente', ?, '2026-07-10 08:00:00', '2026-07-10 08:00:00')").run(T, CICLO).lastInsertRowid,
   };
 }
 
@@ -66,7 +77,7 @@ const cuerpoForm = (S, desc, valor) => ({
 
 const R21 = {
   id: 'R21',
-  nombre: 'Editar una compra no la mueve dentro de su dia (orden de registro en GET, flechas y conversion a dividida)',
+  nombre: 'Orden dentro del dia: editar no mueve y lo nuevo va arriba, tambien despues de usar las flechas (backend)',
   async medir(raiz) {
     const notas = [];
     const cifras = {};
@@ -132,6 +143,39 @@ const R21 = {
         const cinco = db.prepare('SELECT created_at FROM compras WHERE id=?').get(rg.j && rg.j.id) || {};
         const ajena = db.prepare('SELECT created_at FROM compras WHERE id=?').get(S.AJENA);
         chk('g', rg.s === 200 && cinco.created_at && cinco.created_at !== ajena.created_at, 'una compra hereda el lugar de una compra de OTRA tarjeta (' + cinco.created_at + ')');
+
+        // ── Con el dia YA numerado por las flechas (v7.1.3) ──
+        // De sanidad: si el dia no estuviera numerado, h-k no medirian nada distinto de (d).
+        const conNumero = db.prepare('SELECT COUNT(*) n FROM compras WHERE tarjeta_id=? AND fecha=? AND orden_dia IS NOT NULL').get(S.T, DIA).n;
+        const numCinco = db.prepare('SELECT orden_dia FROM compras WHERE id=?').get(rg.j && rg.j.id) || {};
+        chk('h-sanidad', conNumero === 5 && numCinco.orden_dia === null, 'el dia deberia tener 5 filas numeradas por la flecha y la nueva sin numero (numeradas: ' + conNumero + ', nueva: ' + numCinco.orden_dia + ')');
+
+        // h) la compra registrada despues de la flecha (CINCO) queda arriba
+        const dia = async (letra, espera, que) => {
+          o = await ordenDelDia(port, S.T);
+          chk(letra, igual(o.tokens, espera), que + ': el dia deberia leerse ' + espera.join(', ') + ' y se lee ' + o.tokens.join(', '));
+        };
+        const VIEJAS = ['R21-CUATRO', 'R21-DOS', 'R21-TRES', 'R21-UNO'];
+        await dia('h', ['R21-CINCO'].concat(VIEJAS), 'compra NUEVA en un dia ya ordenado con flechas');
+        cifras.nueva_tras_flecha = o.tokens.join(' > ');
+
+        // i) una dividida nueva tambien
+        const parteNueva = (persona, valor) => pedir(port, 'POST', '/api/compras', Object.assign(cuerpoForm(S, 'R21-SEIS', valor), { persona_id: persona, grupo_id: 'R21-G6' }));
+        const s1 = await parteNueva(S.P, 8000), s2 = await parteNueva(null, 4000);
+        chk('i-sanidad', s1.s === 200 && s2.s === 200, 'crear la dividida nueva respondio ' + s1.s + '/' + s2.s);
+        await dia('i', ['R21-SEIS', 'R21-CINCO'].concat(VIEJAS), 'DIVIDIDA nueva en un dia ya ordenado con flechas');
+
+        // j) /mover con nuevas sin numero: bajar la primera visible la cruza con la segunda visible
+        const rj = await pedir(port, 'POST', '/api/compras/' + (s1.j && s1.j.id) + '/mover', { direccion: 'abajo' });
+        chk('j', rj.s === 200, 'bajar SEIS (la primera de seis) respondio ' + rj.s + ' ' + (rj.b || '').slice(0, 140));
+        await dia('j', ['R21-CINCO', 'R21-SEIS'].concat(VIEJAS), 'tras bajar la dividida nueva');
+
+        // k) traer una compra de otra fecha a este dia (numerado entero por la flecha de j)
+        const rk = await pedir(port, 'PUT', '/api/compras/' + S.VIAJERA, cuerpoForm(S, 'R21-VIAJERA', 6000));
+        chk('k-sanidad', rk.s === 200, 'cambiar la fecha respondio ' + rk.s);
+        await dia('k', ['R21-VIAJERA', 'R21-CINCO', 'R21-SEIS'].concat(VIEJAS), 'compra traida de otra fecha');
+        await pedir(port, 'POST', '/api/compras', cuerpoForm(S, 'R21-SIETE', 7000));
+        await dia('k', ['R21-SIETE', 'R21-VIAJERA', 'R21-CINCO', 'R21-SEIS'].concat(VIEJAS), 'compra registrada despues de traer otra');
       });
     } catch (e) {
       notas.push('FALLO montando el escenario: ' + e.message);
@@ -139,11 +183,13 @@ const R21 = {
     cifras.comprobaciones = ok + '/' + total;
     return resultado(notas.length === 0 && total > 0, cifras, notas);
   },
-  defecto: 'el GET vuelve a desempatar el dia por la ultima edicion (updated_at): la compra editada salta al primer lugar de su dia',
+  // Los DOS defectos que ha tenido esta linea, juntos: cada uno hace caer comprobaciones distintas (b y c
+  // el primero, h-k el segundo).
+  defecto: 'el GET vuelve a su linea anterior a v7.1.2: desempata por la ultima edicion (la editada salta arriba) y manda al fondo lo registrado despues de usar las flechas',
   mutar(raiz) {
     const p = path.join(raiz, 'backend', 'routes', 'compras', 'lectura.js');
     const src = fs.readFileSync(p, 'utf8');
-    const aguja = "COALESCE(c.orden_dia, 999999) ASC, c.created_at DESC, c.id DESC";
+    const aguja = "COALESCE(c.orden_dia, 0) ASC, c.created_at DESC, c.id DESC";
     if (src.indexOf(aguja) === -1) throw new Error('no se encontro el ORDER BY del GET de compras');
     fs.writeFileSync(p, src.replace(aguja, "COALESCE(c.orden_dia, 999999) ASC, COALESCE(c.updated_at, c.created_at) DESC, c.id DESC"), 'utf8');
   },

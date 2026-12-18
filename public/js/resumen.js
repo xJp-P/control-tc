@@ -725,10 +725,11 @@ function CardResumen({ tarjeta, onDataChange }) {
       const byFecha = fb.localeCompare(fa);
       if (byFecha !== 0) return byFecha;
       // ORDEN MANUAL (v6.0.0): si el usuario fijó el orden de ese día con las flechas, MANDA sobre
-      // el orden de registro. Espejo exacto del ORDER BY del backend.
+      // el orden de registro. Sin número = 0 = ARRIBA: llegó después de ordenar el día (v7.1.3).
+      // Espejo exacto del ORDER BY del backend.
       const oa = (a.tipo === 'grupo' ? a._ordenDia : a.data.orden_dia);
       const ob = (b.tipo === 'grupo' ? b._ordenDia : b.data.orden_dia);
-      const byOrden = (oa == null ? 999999 : oa) - (ob == null ? 999999 : ob);
+      const byOrden = (oa == null ? 0 : oa) - (ob == null ? 0 : ob);
       if (byOrden !== 0) return byOrden;
       const ta = a.tipo === 'grupo' ? a._ordenTs : (a.data.created_at || '');
       const tb = b.tipo === 'grupo' ? b._ordenTs : (b.data.created_at || '');

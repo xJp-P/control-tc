@@ -12,6 +12,10 @@
 
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
+  '7.1.3': [
+    'LO ÚLTIMO QUE REGISTRAS QUEDA ARRIBA, TAMBIÉN EN LOS DÍAS QUE ORDENASTE CON LAS FLECHAS. Si usabas una flecha para acomodar las compras de un día y después registrabas otra de ese mismo día, la nueva caía al final de la lista y tocaba subirla a mano. Ahora entra arriba, sea una compra normal o dividida, y lo que ya habías ordenado se queda como lo dejaste.',
+    'Si le cambias la fecha a una compra y la llevas a un día que ya habías ordenado con las flechas, también queda arriba.',
+  ],
   '7.1.2': [
     'FECHAS RÁPIDAS AL REGISTRAR UN MOVIMIENTO. Debajo de la fecha, en Compra y en Avance de dinero, tres botones: Hoy, Ayer y Anteayer. El que coincide con la fecha del campo queda marcado; si escribes otra fecha, ninguno.',
     'EDITAR UNA COMPRA YA NO LA CAMBIA DE LUGAR. Si un día tenía varias compras y corregías una de las de abajo, al guardar saltaba al primer lugar del día, como si fuera la última que registraste. Ahora conserva su sitio: dentro de cada día las compras van en el orden en que las registraste (la más nueva arriba), y si las ordenaste con las flechas, manda ese orden. Lo mismo al convertir una compra en dividida: sus partes quedan donde estaba.',

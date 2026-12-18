@@ -5274,12 +5274,17 @@ const F32 = {
 //   3  convertir UNO en dividida       -> las partes quedan en el lugar de UNO (nacen heredandolo y la
 //                                         original se borra DESPUES; antes se borraba primero y las
 //                                         partes nuevas saltaban arriba)
+// Y con el dia YA ordenado por una flecha (v7.1.3: lo nuevo nace sin numero, "sin numero" valia 999999 y
+// toda compra registrada despues de una flecha caia al fondo de su dia):
+//   4  registrar una compra por "Registrar movimiento"    -> arriba
+//   5  registrar una dividida nueva                        -> arriba, sobre la anterior
+//   6  editar la fecha de una compra de otro dia a este    -> arriba
 // La tabla se dibuja ademas con las filas en orden INVERSO al del backend: asi el sort del frontend se
 // mide solo, sin apoyarse en que el GET ya venga bien ordenado.
 const F33_DIA = '2026-07-20';
 const F33 = {
   id: 'F33',
-  nombre: 'Editar una compra no la mueve dentro de su dia (saveCompra real -> backend real -> tabla del Resumen)',
+  nombre: 'Orden dentro del dia: editar no mueve y lo nuevo va arriba, tambien tras usar flechas (saveCompra real -> tabla)',
   async medir(raiz) {
     const notas = [];
     const cifras = {};
@@ -5287,7 +5292,7 @@ const F33 = {
     const chk = (nombre, cond, detalle) => { total++; if (cond) ok++; else notas.push('FALLO [' + nombre + ']: ' + detalle); };
     const igual = (a, b) => a.join(',') === b.join(',');
     const crudo = n => (n == null || typeof n === 'boolean' ? '' : (typeof n === 'string' || typeof n === 'number') ? String(n) : Array.isArray(n) ? n.map(crudo).join('') : (n.hijos || []).map(crudo).join(''));
-    const TOK = ['F33-UNO', 'F33-DOS', 'F33-TRES'];
+    const TOK = ['F33-UNO', 'F33-DOS', 'F33-TRES', 'F33-CUATRO', 'F33-CINCO', 'F33-VIAJERA'];
     try {
       await conApp(raiz, 'F33', async (port, db) => {
         const T = db.prepare("INSERT INTO tarjetas (nombre, banco, dia_corte, dia_pago, estado, cupo_total) VALUES ('F33 TARJETA', 'Banco F33', 30, 15, 'activa', 5000000)").run().lastInsertRowid;
@@ -5413,6 +5418,55 @@ const F33 = {
         chk('3-sanidad', !filas.some(c => c.id === UNO) && filas.filter(c => c.grupo_id === 'F33-G2').length === 2, 'la conversion no dejo dos partes y la original borrada');
         backend(filas, '3', ESPERA);
         tabla(filas, '3', ESPERA);
+
+        // ── Con el dia ya ordenado por una flecha (v7.1.3) ──
+        const TRES = (filas.find(c => c.descripcion === 'F33-TRES') || {}).id;
+        const flecha = async (id, direccion) => {
+          const r = await pedir(port, 'POST', '/api/compras/' + id + '/mover', { direccion });
+          chk('flecha-sanidad', r.s === 200, 'la flecha ' + direccion + ' respondio ' + r.s + ' ' + (r.b || '').slice(0, 120));
+          return leerDia();
+        };
+        filas = await flecha(TRES, 'abajo');
+        const TRAS_FLECHA = ['F33-DOS', 'F33-TRES', 'F33-UNO'];
+        tabla(filas, 'flecha', TRAS_FLECHA);
+        chk('flecha-sanidad', filas.filter(c => c.fecha === F33_DIA).every(c => c.orden_dia != null), 'la flecha no numero el dia entero: los casos 4-6 no medirian nada');
+
+        // El formulario de "Registrar movimiento": el unico CompraForm sin `item`.
+        const registrar = async (datos) => {
+          const n = montar(filas, null);
+          const f = buscarNodo(n.arbol, x => x.type === n.c.CompraForm && !('item' in x.props));
+          chk('registrar-sanidad', !!f, 'no se encontro el formulario de "Registrar movimiento"');
+          if (f) { f.props.onSave(datos); await calma(); }
+          filas = await leerDia();
+        };
+        const nueva = { fecha: F33_DIA, valor_usd: null, tasa_usd: null, estado: 'pendiente', ciclo: '2026-07', ciclo_manual: 0, notas: null, nota_personal: null, es_internacional: 0, persona_id: null, diferida_id: null };
+
+        // 4) compra suelta
+        await registrar(Object.assign({}, nueva, { descripcion: 'F33-CUATRO', valor_cop: 8000 }));
+        chk('4-sanidad', filas.some(c => c.descripcion === 'F33-CUATRO' && c.orden_dia == null), 'la compra nueva no se registro o nacio con numero');
+        backend(filas, '4', ['F33-CUATRO'].concat(TRAS_FLECHA));
+        cifras.nueva_tras_flecha = tabla(filas, '4', ['F33-CUATRO'].concat(TRAS_FLECHA)).join(' > ');
+
+        // 5) compra dividida (un arreglo de partes, sin _replaceItemId)
+        await registrar([Object.assign({}, nueva, { descripcion: 'F33-CINCO', valor_cop: 5000, persona_id: P, grupo_id: 'F33-G5' }), Object.assign({}, nueva, { descripcion: 'F33-CINCO', valor_cop: 4000, grupo_id: 'F33-G5' })]);
+        chk('5-sanidad', filas.filter(c => c.grupo_id === 'F33-G5').length === 2, 'la dividida nueva no se registro en dos partes');
+        backend(filas, '5', ['F33-CINCO', 'F33-CUATRO'].concat(TRAS_FLECHA));
+        tabla(filas, '5', ['F33-CINCO', 'F33-CUATRO'].concat(TRAS_FLECHA));
+
+        // 6) una compra vieja de otro dia cuya fecha se edita a este; otra flecha numera antes el dia entero
+        filas = await flecha((filas.find(c => c.grupo_id === 'F33-G5') || {}).id, 'abajo');
+        const VIAJERA = db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, estado, ciclo, created_at, updated_at) VALUES (?, '2026-07-10', 'F33-VIAJERA', 7000, 'pendiente', '2026-07', '2026-07-10 08:00:00', '2026-07-10 08:00:00')").run(T).lastInsertRowid;
+        filas = await leerDia();
+        const filaV = filas.find(c => c.id === VIAJERA);
+        m = montar(filas, filaV);
+        form = buscarNodo(m.arbol, n => n.type === m.c.CompraForm && n.props.item === filaV);
+        if (form) { form.props.onSave(Object.assign({}, nueva, { descripcion: 'F33-VIAJERA', valor_cop: 7000 })); await calma(); }
+        filas = await leerDia();
+        chk('6-sanidad', (filas.find(c => c.id === VIAJERA) || {}).fecha === F33_DIA, 'el cambio de fecha no se aplico');
+        const CON_VIAJERA = ['F33-VIAJERA', 'F33-CUATRO', 'F33-CINCO'].concat(TRAS_FLECHA);
+        backend(filas, '6', CON_VIAJERA);
+        tabla(filas, '6', CON_VIAJERA);
+
         const errores = avisos.filter(a => a.tipo === 'error');
         chk('avisos', errores.length === 0, 'el frontend aviso errores: ' + errores.map(a => a.msg).join(' | ').slice(0, 200));
       });
@@ -5422,7 +5476,7 @@ const F33 = {
     cifras.comprobaciones = ok + '/' + total;
     return resultado(notas.length === 0 && total > 0, cifras, notas);
   },
-  defecto: 'la tabla del Resumen vuelve a ordenar el dia por la ultima edicion: la compra recien editada salta al primer lugar de su dia en vivo',
+  defecto: 'la tabla del Resumen vuelve a ordenar como antes de v7.1.2: la editada salta al primer lugar y lo registrado tras usar las flechas cae al fondo',
   mutar(raiz) {
     const p = path.join(raiz, 'public', 'js', 'resumen.js');
     let src = leer(p);
@@ -5430,6 +5484,7 @@ const F33 = {
       ["const ta = a.tipo === 'grupo' ? a._ordenTs : (a.data.created_at || '');", "const ta = a.tipo === 'grupo' ? a._ordenTs : (a.data.updated_at || a.data.created_at || '');"],
       ["const tb = b.tipo === 'grupo' ? b._ordenTs : (b.data.created_at || '');", "const tb = b.tipo === 'grupo' ? b._ordenTs : (b.data.updated_at || b.data.created_at || '');"],
       ["_ordenTs: items.reduce((m, c) => { const t = c.created_at || ''; return m == null || t < m ? t : m; }, null) || '',", "_ordenTs: items.reduce((m, c) => { const t = c.updated_at || c.created_at || ''; return t > m ? t : m; }, ''),"],
+      ["const byOrden = (oa == null ? 0 : oa) - (ob == null ? 0 : ob);", "const byOrden = (oa == null ? 999999 : oa) - (ob == null ? 999999 : ob);"],
     ];
     cambios.forEach(([a, b]) => {
       if (src.indexOf(a) === -1) throw new Error('no se encontro en resumen.js: ' + a.slice(0, 60));

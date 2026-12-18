@@ -279,9 +279,9 @@ function aplicarMigraciones(db) {
   db.prepare("UPDATE compras SET estado = 'pagado' WHERE estado = 'por_cobrar'").run();
 
   // Orden MANUAL dentro de un mismo día (v6.0.0). NULL = sin orden fijado: la fila cae al criterio
-  // automático de siempre (última edición, luego id). Solo se materializa cuando el usuario toca las
-  // flechas, así que una BD que nunca las use se ordena exactamente igual que antes.
-  // Mismo patrón que `tarjetas.orden`, que ya se resuelve con COALESCE(orden, 999999).
+  // automático (orden de registro, luego id). Solo se materializa cuando el usuario toca las flechas,
+  // así que una BD que nunca las use se ordena solo por registro. En un día ya numerado, NULL = llegó
+  // después = va ARRIBA: COALESCE(orden_dia, 0) (v7.1.3), al revés que `tarjetas.orden` (999999).
   try { db.prepare('SELECT orden_dia FROM compras LIMIT 1').get(); }
   catch (e) { db.exec('ALTER TABLE compras ADD COLUMN orden_dia INTEGER'); }
 

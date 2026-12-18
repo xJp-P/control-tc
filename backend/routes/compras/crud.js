@@ -138,8 +138,9 @@ module.exports = function(router, ctx) {
     // ESTE PUT con ese flag y no son una edición manual.
     const bumpUpdated = !(req.body && req.body.desde_conciliacion);
     // Si la compra CAMBIA DE DÍA, su orden manual deja de tener sentido: el número pertenecía al
-    // orden de otro día y ahí chocaría con las filas que ya lo tienen. Se limpia y la compra aterriza
-    // en la posición natural de su nuevo día, desde donde el usuario puede reordenarla si quiere.
+    // orden de otro día y ahí chocaría con las filas que ya lo tienen. Se limpia: en un día ordenado
+    // con flechas la compra queda arriba (es la última en llegar, v7.1.3) y en uno sin ordenar, en su
+    // lugar de registro. Desde ahí el usuario puede moverla si quiere.
     const cambioDeDia = String(fecha) !== String(current && current.fecha);
     const resetOrden = cambioDeDia ? ', orden_dia=NULL' : '';
     db.prepare(`UPDATE compras SET tarjeta_id=?, fecha=?, descripcion=?, valor_cop=?, valor_usd=?, tasa_usd=?, persona_id=?, estado=?, ciclo=?, notas=?, nota_personal=?, tasa_intl=?, monto_bolsillo=?, es_internacional=?, ciclo_manual=?${resetOrden}${bumpUpdated ? ", updated_at=datetime('now','localtime')" : ''} WHERE id=?`)
@@ -172,7 +173,8 @@ module.exports = function(router, ctx) {
 
   // POST /api/compras/:id/mover  { direccion: 'arriba' | 'abajo' }  (v6.0.0)
   // Sube o baja una compra UNA posición dentro de su MISMO DÍA. El orden manual se guarda en
-  // `compras.orden_dia` y manda sobre el salto automático por última edición.
+  // `compras.orden_dia` y manda sobre el orden de registro; lo que llega después al día (sin número)
+  // queda por encima de lo ya ordenado.
   //
   // Solo dentro del día a propósito: la fecha es el criterio principal de la tabla, así que mover
   // una fila más allá del límite de su día no puede hacerse reordenando — hay que cambiarle la
@@ -200,7 +202,7 @@ module.exports = function(router, ctx) {
     if (!filas.length) return res.status(404).json({ error: 'No hay compras en ese dia.' });
 
     // Se agrupa en UNIDADES (un grupo = una unidad) y se ordenan por el criterio VISIBLE (el mismo del
-    // GET y de la tabla): orden manual, luego REGISTRO (created_at DESC; un grupo usa el de su parte
+    // GET y de la tabla): orden manual (sin número = 0 = arriba, ver el GET), luego REGISTRO (created_at DESC; un grupo usa el de su parte
     // más vieja, su nacimiento), luego id. Desde v7.1.2 la última edición ya no cuenta.
     const porClave = new Map();
     filas.forEach(f => {
@@ -214,7 +216,7 @@ module.exports = function(router, ctx) {
       if (f.id < u.minId) u.minId = f.id;
     });
     const unidades = [...porClave.values()].sort((a, b) => {
-      const oa = a.orden == null ? 999999 : a.orden, ob = b.orden == null ? 999999 : b.orden;
+      const oa = a.orden == null ? 0 : a.orden, ob = b.orden == null ? 0 : b.orden;
       if (oa !== ob) return oa - ob;
       const t = String(b.ts).localeCompare(String(a.ts));
       if (t !== 0) return t;

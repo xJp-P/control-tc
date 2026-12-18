@@ -29,7 +29,10 @@ module.exports = function(router, ctx) {
     // (partes de una dividida y registros del mismo segundo). Desde v7.1.2 editar una compra NO la mueve:
     // antes (v5.4.0) el desempate era la última edición (updated_at) y la editada saltaba al primer
     // lugar de su día. El frontend (purchaseRows) y POST /:id/mover replican exactamente este criterio.
-    sql += ' ORDER BY c.fecha DESC, COALESCE(c.orden_dia, 999999) ASC, c.created_at DESC, c.id DESC';
+    // SIN número va ARRIBA (0; las flechas numeran desde 1), no al fondo (v7.1.3): /mover numera el día
+    // ENTERO, así que una compra sin número en un día numerado llegó DESPUÉS (registrada o traída de
+    // otra fecha). Con 999999 (v6.0.0) toda compra nueva caía al fondo en cuanto se usaba una flecha.
+    sql += ' ORDER BY c.fecha DESC, COALESCE(c.orden_dia, 0) ASC, c.created_at DESC, c.id DESC';
     const compras = db.prepare(sql).all(...params);
     const hoy = hoyLocal();
 
