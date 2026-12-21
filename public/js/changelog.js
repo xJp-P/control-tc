@@ -12,6 +12,13 @@
 
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
+  '7.2.0': [
+    'EL ASISTENTE DE IA VUELVE A LEER LOS EXTRACTOS DE RAPPICARD. En diciembre RappiCard cambió el diseño de su extracto y la app dejó de sacar de él hasta el pago mínimo. Ahora entiende el diseño nuevo y el anterior: el pago mínimo, las fechas, los pagos, las devoluciones y cada compra, que se busca una por una entre las tuyas.',
+    'CADA COMPRA A CUOTAS DE LA RAPPICARD, CONTRA LO QUE COBRÓ EL BANCO. La app compara la tasa y lo que falta por pagar de cada compra con lo impreso en el extracto; con el diseño nuevo, también el interés del mes. Si algo no coincide te dice en cuál compra y cuánto es.',
+    'RappiCard a veces vuelve a contar las cuotas desde uno (una compra a 3 cuotas aparece como "1 de 2"). La app ya sabe que es la misma compra y no te propone cambiarle las cuotas.',
+    'TU PAGO YA NO SE CONFUNDE CON UNA COMPRA. En el diseño nuevo, los pagos que haces a la RappiCard salen impresos sin el signo menos. El asistente los reconoce como pagos y no te propone registrarlos como una compra que faltaba.',
+    'La fecha límite de pago de la RappiCard se toma de la que trae impresa el extracto. RappiCard da entre 10 y 15 días según el mes, así que conviene conciliar el extracto apenas llegue.',
+  ],
   '7.1.4': [
     'ANTES DE CAMBIAR LAS CUOTAS, MIRA CUÁNTO PAGARÍAS CADA MES. Al reprogramar una compra puedes comparar varios números de cuotas y ver, una por una, la fecha límite, el capital, el interés, el total y en cuánto quedaría el pago mínimo de tu tarjeta ese mes. Al final, cuánto te falta por pagar y cuánto interés te ahorras. Mirar no cambia nada: solo se aplica cuando confirmas.',
     'La primera cuota nueva incluye el interés de la cuota 1 que el banco aplaza, y lo dice. También verás por qué el banco te enseña una cifra más baja (divide el valor entre las cuotas, sin intereses) y un aviso cuando el reparto no está confirmado con tus extractos.',
