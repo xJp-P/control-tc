@@ -10,6 +10,7 @@ const { nuOpts, nuOptsDif, bloqueoCuotasCicloCerrado } = require('../../helpers/
 const { compraTerceroConReembolso } = require('../../helpers/bolsillo');
 const { tasaDelMesDeCompra } = require('../../helpers/tasas');
 const { getCortesCustomMap, cicloConCorte, corteDeCiclo } = require('../../helpers/cortes');
+const { simularReprogramacion } = require('../../helpers/simulacionCuotas');
 
 // Reparte un saldo en `cuotas` conservando la CUOTA BASE del plan original y comprimiendo las
 // unidades sobrantes en las PRIMERAS cuotas (las siguientes a facturar). Es el modelo real del
@@ -288,23 +289,28 @@ module.exports = function(router, ctx) {
   // Alcance v1 (mismos guards que convertir/revertir): sin grupos, USD pura, abono parcial, tercero con
   // reembolso ni abonos_diferida. La calibración FINA del interés del saldo queda pendiente de un
   // extracto real reprogramado → tasa por defecto conservadora (hereda la del plan; editable en la UI).
-  router.post('/:id/reprogramar-saldo', (req, res) => {
-    const { num_cuotas_nuevas, tasa_mv, cobrar_intereses, num_cuotas_original, ciclo_efectivo, capital_cuota_extracto } = req.body || {};
+  // Toda la lógica vive en esta función, que recibe la BD: la ruta la llama con la BD real y la SIMULACIÓN
+  // (POST /:id/reprogramar-saldo/simular) con una copia en memoria. Es el mismo código, no una réplica, así
+  // que lo que se enseña antes de confirmar es lo que se aplica. Devuelve { status, body } y no toca nada
+  // fuera de la `db` que recibe; `registrar` escribe el historial (en la simulación no hace nada).
+  function aplicarReprogramacion(db, compraId, body, registrar) {
+    const salir = (status, respuesta) => ({ status, body: respuesta });
+    const { num_cuotas_nuevas, tasa_mv, cobrar_intereses, num_cuotas_original, ciclo_efectivo, capital_cuota_extracto } = body || {};
     const M = parseInt(num_cuotas_nuevas, 10);
-    if (!M || M < 1 || M > 120) return res.status(400).json({ error: 'El número total de cuotas debe ser un entero entre 1 y 120.' });
-    const c = db.prepare('SELECT * FROM compras WHERE id=?').get(req.params.id);
-    if (!c) return res.status(404).json({ error: 'Compra no encontrada' });
+    if (!M || M < 1 || M > 120) return salir(400, { error: 'El número total de cuotas debe ser un entero entre 1 y 120.' });
+    const c = db.prepare('SELECT * FROM compras WHERE id=?').get(compraId);
+    if (!c) return salir(404, { error: 'Compra no encontrada' });
     // Candado POR BANCO: RappiCard solo deja tocar cuotas mientras su extracto sigue abierto.
     // Ni la conciliacion IA lo exime: no es una politica de la app, es que el banco lo rechaza.
     const _bloqBancoRepro = bloqueoCuotasCicloCerrado(db, c.tarjeta_id, c.ciclo);
-    if (_bloqBancoRepro) return res.status(403).json({ error: _bloqBancoRepro });
-    if (!(c.estado === 'diferida' || c.diferida_id)) return res.status(400).json({ error: 'La compra no es una diferida; no hay plan de cuotas que reprogramar.' });
-    if (!c.diferida_id) return res.status(400).json({ error: 'La compra no tiene un plan de cuotas vinculado.' });
-    if (c.grupo_id) return res.status(403).json({ error: 'Esta compra es parte de una compra dividida; reprograma cada parte por separado.' });
-    if ((c.monto_abonado || 0) > 0) return res.status(400).json({ error: 'La compra tiene un abono parcial registrado; no se puede reprogramar el saldo.' });
+    if (_bloqBancoRepro) return salir(403, { error: _bloqBancoRepro });
+    if (!(c.estado === 'diferida' || c.diferida_id)) return salir(400, { error: 'La compra no es una diferida; no hay plan de cuotas que reprogramar.' });
+    if (!c.diferida_id) return salir(400, { error: 'La compra no tiene un plan de cuotas vinculado.' });
+    if (c.grupo_id) return salir(403, { error: 'Esta compra es parte de una compra dividida; reprograma cada parte por separado.' });
+    if ((c.monto_abonado || 0) > 0) return salir(400, { error: 'La compra tiene un abono parcial registrado; no se puede reprogramar el saldo.' });
     // Solo se rechaza la compra USD PURA (sin valor en pesos): la amortización de la hija corre sobre el
     // COP. Una internacional de Visa (valor_cop>0 + USD informativo) SÍ se reprograma.
-    if (c.valor_usd && c.valor_usd > 0 && (!c.valor_cop || c.valor_cop <= 0)) return res.status(400).json({ error: 'Reprogramar compras solo en dólares (sin valor en pesos) no está soportado.' });
+    if (c.valor_usd && c.valor_usd > 0 && (!c.valor_cop || c.valor_cop <= 0)) return salir(400, { error: 'Reprogramar compras solo en dólares (sin valor en pesos) no está soportado.' });
     // Guard de tercero ACOTADO al canal que el sellado SÍ sabe repartir (v1). El guard genérico
     // (compraTerceroConReembolso, que conservan convertir/revertir/merge — endpoints que NO saben sellar)
     // bloqueaba los CUATRO canales de reembolso; aquí solo soportamos el del bolsillo COP per-cuota
@@ -317,17 +323,17 @@ module.exports = function(router, ctx) {
     //     perdería sin traza ni saldo a favor (medido: USD $50 evaporados).
     if (c.persona_id) {
       if (c.tercero_pagado || (c.tercero_monto_abonado || 0) > 0) {
-        return res.status(403).json({ error: 'Esta compra es de un tercero marcado como "Recibido" (o con abonos directos): ese reembolso es de la compra completa y aún no se sabe repartir entre las cuotas al reprogramar. Gestiónalo desde la pestaña Terceros antes de reprogramar. El reembolso por bolsillo (cuota a cuota) SÍ está soportado.' });
+        return salir(403, { error: 'Esta compra es de un tercero marcado como "Recibido" (o con abonos directos): ese reembolso es de la compra completa y aún no se sabe repartir entre las cuotas al reprogramar. Gestiónalo desde la pestaña Terceros antes de reprogramar. El reembolso por bolsillo (cuota a cuota) SÍ está soportado.' });
       }
       const bolUsd = db.prepare("SELECT COALESCE(SUM(monto),0) t FROM bolsillo_cuotas WHERE compra_id=? AND COALESCE(moneda,'COP')='USD'").get(c.id);
       if ((c.monto_bolsillo_usd || 0) > 0 || (bolUsd && bolUsd.t > 0)) {
-        return res.status(403).json({ error: 'Esta compra de tercero tiene reembolso en dólares. Reprogramar solo traslada el reembolso en pesos, así que el de dólares se perdería. Retíralo desde Terceros antes de reprogramar.' });
+        return salir(403, { error: 'Esta compra de tercero tiene reembolso en dólares. Reprogramar solo traslada el reembolso en pesos, así que el de dólares se perdería. Retíralo desde Terceros antes de reprogramar.' });
       }
     }
     const d = db.prepare('SELECT * FROM diferidas WHERE id=?').get(c.diferida_id);
-    if (!d) return res.status(404).json({ error: 'No se encontró el plan de cuotas vinculado.' });
+    if (!d) return salir(404, { error: 'No se encontró el plan de cuotas vinculado.' });
     const abonosDif = db.prepare('SELECT COUNT(*) n FROM abonos_diferida WHERE diferida_id=?').get(d.id);
-    if (abonosDif && abonosDif.n > 0) return res.status(400).json({ error: 'El plan de cuotas tiene abonos a capital registrados; no se puede reprogramar el saldo.' });
+    if (abonosDif && abonosDif.n > 0) return salir(400, { error: 'El plan de cuotas tiene abonos a capital registrados; no se puede reprogramar el saldo.' });
 
     const tj = db.prepare('SELECT dia_corte, tasa_mv_diferidas FROM tarjetas WHERE id=?').get(c.tarjeta_id);
     const diaCorte = (tj && tj.dia_corte) || 30;
@@ -340,19 +346,19 @@ module.exports = function(router, ctx) {
     // 11.225 y mandaba los 22.450 a septiembre, justo al reves que el banco-.
     const Vauto = cicloConCorte(hoyLocal(), diaCorte, cortesMap);
     const V = (typeof ciclo_efectivo === 'string' && /^\d{4}-\d{2}$/.test(ciclo_efectivo)) ? ciclo_efectivo : Vauto;
-    if (V > Vauto) return res.status(400).json({ error: 'El ciclo efectivo (' + V + ') no puede ser posterior al ciclo vigente (' + Vauto + ').' });
+    if (V > Vauto) return salir(400, { error: 'El ciclo efectivo (' + V + ') no puede ser posterior al ciclo vigente (' + Vauto + ').' });
     // GUARD DE DESTINO (SIEMPRE, ni la IA lo exime): no se inyecta el saldo vivo en un ciclo cuyo
     // extracto ya se cerró como total pagado.
     const extV = db.prepare("SELECT estado FROM extractos WHERE tarjeta_id=? AND ciclo=?").get(c.tarjeta_id, V);
     if (extV && extV.estado === 'pagado') {
-      return res.status(403).json({ error: 'No se puede reprogramar: el extracto del ciclo vigente ' + V + ' ya está pagado.' });
+      return salir(403, { error: 'No se puede reprogramar: el extracto del ciclo vigente ' + V + ' ya está pagado.' });
     }
     // Idempotencia: si la diferida vinculada YA es un saldo reprogramado anclado al vigente (nació con
     // sin_gracia_cuota1=1 y su primer corte en V), un 2º POST (doble clic/reintento) crearía un "nieto" y
     // reemplazaría en silencio el plan recién creado. Se rechaza. Una reprogramación legítima futura tendrá
     // el vigente avanzado → su primer corte ya no será corte(V) actual → no se bloquea.
     if (d.sin_gracia_cuota1 && d.fecha_primer_corte === corteDeCiclo(V, diaCorte)) {
-      return res.status(409).json({ error: 'Esta diferida ya es un saldo reprogramado al ciclo vigente ' + V + '. Para cambiarla de nuevo, revierte primero o espera al próximo ciclo.' });
+      return salir(409, { error: 'Esta diferida ya es un saldo reprogramado al ciclo vigente ' + V + '. Para cambiarla de nuevo, revierte primero o espera al próximo ciclo.' });
     }
 
     let capitalPorCuotaAplicado = null;
@@ -369,14 +375,14 @@ module.exports = function(router, ctx) {
     const nOrigDeducido = (!nOrigDeclarado && Number(capital_cuota_extracto) > 0)
       ? deducirPlanOriginal(tablaDe, d.monto, M, V, Number(capital_cuota_extracto)) : 0;
     const nOrig = nOrigDeclarado || nOrigDeducido || d.num_cuotas;
-    const comprime = !!(nOrigDeclarado || nOrigDeducido);
+    const declaraPlan = !!(nOrigDeclarado || nOrigDeducido);
     const amortOrig = calcularAmortizacionDiferida(d.monto, d.tasa_mv, nOrig, d.fecha_compra, d.fecha_primer_corte, null, nuOptsDif(db, d));
     const cuotaBase = Math.round((d.monto / nOrig) * 100) / 100;
     const tabla = amortOrig.tabla;
     // k = cuotas ya FACTURADAS (fechaCorte en un ciclo estrictamente anterior al vigente). El corte del
     // vigente aún no llegó → su cuota NO se sella (es parte del saldo/hija).
     const k = tabla.filter(q => q.fechaCorte.slice(0, 7) < V).length;
-    if (M <= k) return res.status(400).json({ error: 'El nuevo total (' + M + ') debe ser mayor que las ' + k + ' cuota(s) ya facturadas antes del ciclo vigente ' + V + '.' });
+    if (M <= k) return salir(400, { error: 'El nuevo total (' + M + ') debe ser mayor que las ' + k + ' cuota(s) ya facturadas antes del ciclo vigente ' + V + '.' });
     const remanente = M - k;
     // Capital de cada cuota sellada (entero) + saldo restante EXACTO = monto − Σsellado. Así la
     // invariante Σ(sellado) + saldoRestante == monto se cumple AL PESO (sin drift de redondeo).
@@ -384,7 +390,11 @@ module.exports = function(router, ctx) {
     const sumSellado = sealCapitals.reduce((s, x) => s + x, 0);
     const montoR = Math.round(d.monto * 100) / 100;
     const saldoRestante = Math.round((montoR - sumSellado) * 100) / 100;
-    if (!(saldoRestante > 0.01)) return res.status(400).json({ error: 'No queda saldo por reprogramar en esta diferida.' });
+    if (!(saldoRestante > 0.01)) return salir(400, { error: 'No queda saldo por reprogramar en esta diferida.' });
+    // Comprimir es meter las cuotas que sobran en las primeras. Si el plan nuevo tiene MÁS cuotas que las que
+    // faltan por facturar no sobra ninguna: conservar la cuota base dejaba la última en NEGATIVO (12 -> 18:
+    // 17 cuotas de base suman más que el saldo) y el plan no se alargaba. Ahí el saldo va en partes iguales.
+    const comprime = declaraPlan && Math.round(saldoRestante / cuotaBase) >= remanente;
 
     // ARRASTRE del interes diferido de la cuota 1. En una diferida con gracia (Bancolombia) la cuota 1
     // NO cobra su interes: lo cobra la cuota 2. Si solo se facturo la cuota 1 y se reprograma, esa cuota
@@ -406,7 +416,7 @@ module.exports = function(router, ctx) {
     if (cobrar_intereses === false) tasaHija = 0;
     else if (tasa_mv != null && tasa_mv !== '') tasaHija = Number(tasa_mv);
     else tasaHija = d.tasa_mv;
-    if (!(tasaHija >= 0) || tasaHija >= 1) return res.status(400).json({ error: 'La tasa mensual debe ser un decimal entre 0 y 1 (ej. 0.021285).' });
+    if (!(tasaHija >= 0) || tasaHija >= 1) return salir(400, { error: 'La tasa mensual debe ser un decimal entre 0 y 1 (ej. 0.021285).' });
 
     // Fechas de la HIJA: fecha_primer_corte = corte del vigente (la cuota 1 cae en V). fecha_compra =
     // ~30 días antes (corte del ciclo ANTERIOR a V) para que la cuota 1 cobre UN mes de interés, NO
@@ -524,8 +534,9 @@ module.exports = function(router, ctx) {
         }
         const amortHija = calcularAmortizacionDiferida(saldoRestante, tasaHija, remanente, fechaCompraHija, fechaPrimerCorteHija, null, optsHijaFinal);
         // Prepago FUTURO del plan viejo (cuotas k+1..N) + el excedente rodado del pasado (personal).
+        // De un tercero también cuenta el renglón N+1: el interés final que ya hubiera reembolsado (v7.1.4).
         let prepagoFuturo = rollForward;
-        for (let j = k + 1; j <= d.num_cuotas; j++) prepagoFuturo += (bolMap[j] || 0);
+        for (let j = k + 1; j <= d.num_cuotas + (esTercero ? 1 : 0); j++) prepagoFuturo += (bolMap[j] || 0);
 
         let restante;
         if (esTercero) {
@@ -580,7 +591,19 @@ module.exports = function(router, ctx) {
     });
     reprogramar();
 
-    logAction('editar', tjNombre(c.tarjeta_id) + 'Reprogramacion de saldo: ' + c.descripcion + ' (' + d.num_cuotas + ' -> ' + M + '; ' + k + ' selladas, saldo ' + Math.round(saldoRestante) + ' a ' + remanente + ')');
-    res.json({ ok: true, k, remanente, saldo_restante: Math.round(saldoRestante), hija_id: hijaId, sellados, ciclo_vigente: V, tasa_hija: tasaHija, bolsillo_liberado: Math.round(bolsilloLiberado), saldo_favor_creado: Math.round(saldoFavorCreado), num_cuotas_original: nOrig, plan_original_deducido: !!nOrigDeducido, capital_por_cuota: capitalPorCuotaAplicado, interes_arrastrado: interesArrastrado });
+    registrar('Reprogramacion de saldo: ' + c.descripcion + ' (' + d.num_cuotas + ' -> ' + M + '; ' + k + ' selladas, saldo ' + Math.round(saldoRestante) + ' a ' + remanente + ')', c.tarjeta_id);
+    return salir(200, { ok: true, k, remanente, saldo_restante: Math.round(saldoRestante), hija_id: hijaId, sellados, ciclo_vigente: V, tasa_hija: tasaHija, bolsillo_liberado: Math.round(bolsilloLiberado), saldo_favor_creado: Math.round(saldoFavorCreado), num_cuotas_original: nOrig, plan_original_deducido: !!nOrigDeducido, capital_por_cuota: capitalPorCuotaAplicado, interes_arrastrado: interesArrastrado });
+  }
+
+  router.post('/:id/reprogramar-saldo', (req, res) => {
+    const r = aplicarReprogramacion(db, req.params.id, req.body, (texto, tarjetaId) => logAction('editar', tjNombre(tarjetaId) + texto));
+    res.status(r.status).json(r.body);
+  });
+
+  // POST /:id/reprogramar-saldo/simular  Body: el mismo de arriba + { opciones: [2, 3, 4] }  (v7.1.4)
+  // Qué pagarías con cada número de cuotas, sin escribir en la BD. Ver helpers/simulacionCuotas.js.
+  router.post('/:id/reprogramar-saldo/simular', (req, res) => {
+    const r = simularReprogramacion(db, req.params.id, req.body, aplicarReprogramacion);
+    res.status(r.status).json(r.body);
   });
 };

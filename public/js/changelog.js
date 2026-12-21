@@ -12,6 +12,12 @@
 
 // Changelog por version (se muestra al abrir la app despues de actualizar)
 const CHANGELOG = {
+  '7.1.4': [
+    'ANTES DE CAMBIAR LAS CUOTAS, MIRA CUÁNTO PAGARÍAS CADA MES. Al reprogramar una compra puedes comparar varios números de cuotas y ver, una por una, la fecha límite, el capital, el interés, el total y en cuánto quedaría el pago mínimo de tu tarjeta ese mes. Al final, cuánto te falta por pagar y cuánto interés te ahorras. Mirar no cambia nada: solo se aplica cuando confirmas.',
+    'La primera cuota nueva incluye el interés de la cuota 1 que el banco aplaza, y lo dice. También verás por qué el banco te enseña una cifra más baja (divide el valor entre las cuotas, sin intereses) y un aviso cuando el reparto no está confirmado con tus extractos.',
+    'EL INTERÉS FINAL DE UNA COMPRA DE OTRA PERSONA, A SU CUENTA. La última cuota sigue generando interés hasta que la pagas, y el banco lo cobra un mes después, cuando ya no quedan cuotas. En las compras de terceros ese interés no se le sumaba a nadie. Ahora sale como un renglón propio en Terceros, en el mes en que el banco lo cobra. Solo en los planes que terminan desde diciembre de 2026: los que ya habían terminado no cambian.',
+    'Si alargabas un plan (por ejemplo, de 12 a 18 cuotas), la app lo dejaba en 12. Ya no.',
+  ],
   '7.1.3': [
     'LO ÚLTIMO QUE REGISTRAS QUEDA ARRIBA, TAMBIÉN EN LOS DÍAS QUE ORDENASTE CON LAS FLECHAS. Si usabas una flecha para acomodar las compras de un día y después registrabas otra de ese mismo día, la nueva caía al final de la lista y tocaba subirla a mano. Ahora entra arriba, sea una compra normal o dividida, y lo que ya habías ordenado se queda como lo dejaste.',
     'Si le cambias la fecha a una compra y la llevas a un día que ya habías ordenado con las flechas, también queda arriba.',

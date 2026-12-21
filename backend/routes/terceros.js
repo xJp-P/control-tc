@@ -89,7 +89,7 @@ module.exports = function(db, { logAction, tjNombre }) {
       // nada que cobrar, se oculta. Con deuda (p. ej. el interés que el reembolso no cubrió) se queda.
       if (c.diferida_id && deuda.dif.estado === 'liquidado' && !c.tercero_pagado && deuda.pendiente <= 0 && deuda.pendienteUsd <= 0) return;
       const valor_usd_pendiente = deuda.pendienteUsd > 0 ? Math.round(deuda.pendienteUsd * 100) / 100 : 0;
-      result.push({ ...c, es_diferida: true, cuotas: deuda.cuotas, valor_pendiente: Math.round(deuda.pendiente), valor_usd_pendiente, reprog_total: deuda.dif.reprog_total || null });
+      result.push({ ...c, es_diferida: true, cuotas: deuda.cuotas, ...(deuda.interesFinal ? { interes_final: deuda.interesFinal } : {}), valor_pendiente: Math.round(deuda.pendiente), valor_usd_pendiente, reprog_total: deuda.dif.reprog_total || null });
     });
 
     res.json(result);

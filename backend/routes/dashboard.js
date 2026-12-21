@@ -9,7 +9,7 @@ const { creditosDeTarjeta, cicloAnterior } = require('../helpers/creditoReverso'
 const { nuOptsDif, avanceOpts, isDualExtracto, aplicaIntInternacional } = require('../helpers/banco');
 const { fechaPagoProyectada, esBancolombiaVisa } = require('../helpers/fechaPago');
 const { interesColaCuotasFinales } = require('../engine/colaCuotaFacturada');
-const { deudaDiferidaTercero } = require('../helpers/deudaTercero');
+const { deudaDiferidaTercero, interesFinalTercero } = require('../helpers/deudaTercero');
 
 module.exports = function(db) {
   const router = Router();
@@ -76,12 +76,19 @@ module.exports = function(db) {
     // el bolsillo de esa cuota. La tabla la da el motor (unico punto de verdad del calendario), no
     // una aritmetica de fechas repetida aqui, que se desincronizaria del corte adelantado.
     let bolsilloComprasDif = 0;
-    for (const row of db.prepare("SELECT c.id AS compra_id, c.tarjeta_id, c.valor_cop, d.id AS dif_id, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, d.sin_gracia_cuota1 FROM compras c JOIN diferidas d ON d.id = c.diferida_id WHERE c.estado='diferida'" + tjFilter.replace(/tarjeta_id/g, 'c.tarjeta_id')).all(...tjParams)) {
+    for (const row of db.prepare("SELECT c.id AS compra_id, c.tarjeta_id, c.valor_cop, c.persona_id, d.id AS dif_id, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, d.sin_gracia_cuota1 FROM compras c JOIN diferidas d ON d.id = c.diferida_id WHERE c.estado='diferida'" + tjFilter.replace(/tarjeta_id/g, 'c.tarjeta_id')).all(...tjParams)) {
       if (tjCicloPagado.has(row.tarjeta_id)) continue;
       const amortB = calcularAmortizacionDiferida(row.valor_cop, row.tasa_mv, row.num_cuotas, row.fecha_compra, row.fecha_primer_corte, null, nuOptsDif(db, row));
       const cuotaCiclo = amortB.tabla.find(q => q.fechaCorte.slice(0, 7) === cicloActual);
-      if (!cuotaCiclo) continue;
-      const bolCuota = db.prepare("SELECT monto FROM bolsillo_cuotas WHERE compra_id=? AND cuota_num=? AND COALESCE(moneda,'COP')='COP'").get(row.compra_id, cuotaCiclo.numCuota);
+      let numCiclo = cuotaCiclo ? cuotaCiclo.numCuota : null;
+      // El interés final que reembolsa un tercero (v7.1.4) pertenece al mes que lo factura, uno después de la
+      // última cuota: sin esto, ese dinero no aparecería en el bolsillo de ningún mes.
+      if (numCiclo == null && row.persona_id) {
+        const fin = interesFinalTercero(db, row, amortB.tabla);
+        if (fin && fin.fecha_corte.slice(0, 7) === cicloActual) numCiclo = fin.num;
+      }
+      if (numCiclo == null) continue;
+      const bolCuota = db.prepare("SELECT monto FROM bolsillo_cuotas WHERE compra_id=? AND cuota_num=? AND COALESCE(moneda,'COP')='COP'").get(row.compra_id, numCiclo);
       if (bolCuota) bolsilloComprasDif += Math.round(bolCuota.monto);
     }
     const saldoBolsilloCompras = { total: bolsilloCompras1c + bolsilloComprasDif };
@@ -611,17 +618,25 @@ module.exports = function(db) {
       WHERE c.tercero_pagado = 0 AND c.estado = 'diferida' AND c.diferida_id IS NOT NULL${tjFilter}
     `).all(...tjParams);
     comprasDifTercero.forEach(c => {
-      const dif = db.prepare("SELECT * FROM diferidas WHERE id=? AND estado='activo'").get(c.diferida_id);
+      const dif = db.prepare("SELECT * FROM diferidas WHERE id=? AND estado IN ('activo','liquidado')").get(c.diferida_id);
       if (!dif) return;
       const amort = calcularAmortizacionDiferida(c.valor_cop, dif.tasa_mv, dif.num_cuotas, dif.fecha_compra, dif.fecha_primer_corte, [], nuOptsDif(db, dif));
-      const cuota = amort.tabla.find(r => r.fechaCorte.slice(0, 7) === cicloActual);
-      if (!cuota) return;
+      let cuota = dif.estado === 'activo' ? amort.tabla.find(r => r.fechaCorte.slice(0, 7) === cicloActual) : null;
+      let esInteresFinal = false;
+      if (!cuota) {
+        // Interés final (v7.1.4): lo factura el mes siguiente a la última cuota, y para entonces el plan ya
+        // suele estar liquidado; por eso es lo único que se mira de un plan liquidado.
+        const fin = interesFinalTercero(db, dif, amort.tabla);
+        if (!fin || fin.fecha_corte.slice(0, 7) !== cicloActual) return;
+        cuota = { numCuota: fin.num, totalPagar: fin.total };
+        esInteresFinal = true;
+      }
       // Per-cuota bolsillo
       const bolCuotaRow = db.prepare('SELECT monto FROM bolsillo_cuotas WHERE compra_id=? AND cuota_num=?').get(c.id, cuota.numCuota);
       const bolCuota = bolCuotaRow ? Math.round(bolCuotaRow.monto) : 0;
       const pendiente = Math.max(0, Math.round(cuota.totalPagar) - bolCuota);
       // USD: cuota_usd = valor_usd / num_cuotas
-      const pendienteUsd = (c.valor_usd && c.valor_usd > 0) ? (c.valor_usd / dif.num_cuotas) : 0;
+      const pendienteUsd = (!esInteresFinal && c.valor_usd && c.valor_usd > 0) ? (c.valor_usd / dif.num_cuotas) : 0;
       if (pendiente <= 0 && pendienteUsd <= 0) return;
       if (!meDebenCorteMap[c.persona_id]) meDebenCorteMap[c.persona_id] = { nombre: c.nombre, color: c.color, total: 0, totalUsd: 0 };
       if (pendiente > 0) meDebenCorteMap[c.persona_id].total += pendiente;

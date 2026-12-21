@@ -1566,7 +1566,7 @@ function CardResumen({ tarjeta, onDataChange }) {
       e(DiferidaForm, { item: editDiferida, tarjeta, onSave: saveDiferida, onCancel: () => setShowDiferidaModal(false) })
     ),
     // Reprogramar saldo modal (Sellar y Renacer)
-    e(Modal, { show: showReprogramarModal, onClose: () => { setShowReprogramarModal(false); setReproDiferida(null); }, title: 'Reprogramar el saldo restante' },
+    e(Modal, { show: showReprogramarModal, large: true, onClose: () => { setShowReprogramarModal(false); setReproDiferida(null); }, title: 'Reprogramar el saldo restante' },
       reproDiferida && e(ReprogramarForm, { item: reproDiferida, tarjeta, onSave: saveReprograma, onCancel: () => { setShowReprogramarModal(false); setReproDiferida(null); } })
     ),
     // Plan completo de una diferida SIN compra vinculada (regenera desde el origen)

@@ -210,7 +210,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 939,
+      "lineas": 945,
       "pieza": "js/changelog.js"
     },
     {
@@ -288,7 +288,7 @@
     {
       "nombre": "ReprogramarForm",
       "tipo": "function",
-      "lineas": 137,
+      "lineas": 203,
       "pieza": "js/formularios.js"
     },
     {
@@ -330,7 +330,7 @@
     {
       "nombre": "Terceros",
       "tipo": "function",
-      "lineas": 508,
+      "lineas": 511,
       "pieza": "js/terceros.js"
     },
     {

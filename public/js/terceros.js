@@ -158,7 +158,9 @@ function Terceros({ tarjeta }) {
   const grupos = {};
   compras.forEach(c => {
     const g = grupos[c.persona_id] || (grupos[c.persona_id] = { persona_id: c.persona_id, nombre: c.persona_nombre, color: c.persona_color, compras: [], filas: [], pendiente: 0, pendienteUsd: 0, recibido: 0, nPendientes: 0 });
-    const filas = (c.es_diferida && c.cuotas && c.cuotas.length > 0) ? c.cuotas.map(q => filaDeCuota(c, q)) : [filaDeCompra(c)];
+    // El interés final (v7.1.4) es una fila más del plan, en el mes que lo factura el banco: el siguiente a la
+    // última cuota. Llega aparte de `cuotas` porque no es una de las N del plan ("cuota 3 de 3").
+    const filas = (c.es_diferida && c.cuotas && c.cuotas.length > 0) ? c.cuotas.concat(c.interes_final || []).map(q => filaDeCuota(c, q)) : [filaDeCompra(c)];
     const usd = c.tercero_pagado ? 0 : c.es_diferida ? (c.valor_usd_pendiente || 0) : (c.valor_usd > 0 ? c.valor_usd : 0);
     const pend = suma(filas, 'pendiente');
     g.compras.push(c);
@@ -219,7 +221,7 @@ function Terceros({ tarjeta }) {
       // el extracto, así que no hay bolsillo que apartar ni retirar.
       if (q.ciclo_pagado && hecha) return e('span', { className: 'tb-est' }, icoRecibido('var(--text-3)'), 'Saldada');
       if (c.tercero_pagado) return e('span', { className: 'tb-est' }, icoRecibido(), 'Recibido');
-      const abrir = () => openBolsilloTercero(Object.assign({}, c, { _bolsilloCuota: bol }), q.total, q.num);
+      const abrir = () => openBolsilloTercero(Object.assign({}, c, { _bolsilloCuota: bol, _interes_final: !!q.interes_final }), q.total, q.num);
       if (hecha) return botonEstado(icoRecibido(), 'Recibido', 'Gestionar bolsillo', abrir);
       if (bol > 0) return [botonEstado(DS.parcial('i'), 'Parcial', 'Gestionar bolsillo', abrir)].concat(lineasParcial(bol, q.total - bol));
       return botonEstado(icoPendiente(), 'Pendiente', 'Apartar en bolsillo', abrir);
@@ -249,10 +251,11 @@ function Terceros({ tarjeta }) {
   const filaLibro = (f, p) => {
     const { c, q } = f;
     const hecha = f.pendiente <= 0 && f.total > 0;
-    const usdFila = c.valor_usd > 0 ? (q ? c.valor_usd / c.cuotas.length : c.valor_usd) : 0;
+    const esFinal = !!(q && q.interes_final);
+    const usdFila = c.valor_usd > 0 && !esFinal ? (q ? c.valor_usd / c.cuotas.length : c.valor_usd) : 0;
     const soloUsd = usdFila > 0 && !f.total;
     const interes = q ? 0 : calcInteresIntlTercero(c);
-    const subtitulo = q ? 'Cuota ' + badgeCuotaLabel(q.num, c.cuotas.length, c.reprog_total).replace('/', ' de ') : c.nota_personal;
+    const subtitulo = esFinal ? 'Interés final de la última cuota' : q ? 'Cuota ' + badgeCuotaLabel(q.num, c.cuotas.length, c.reprog_total).replace('/', ' de ') : c.nota_personal;
     const saldada = q && q.ciclo_pagado && (c.tercero_pagado || q.cubierta_bolsillo);
     const verDesmarcar = c.tercero_pagado && !saldada && !conCruceTotal(f);
     return e('tr', { key: c.id + (q ? '-q' + q.num : ''), className: 'fl' },
@@ -386,11 +389,11 @@ function Terceros({ tarjeta }) {
         ? ('Quedaría apartado ' + fmtCOP(actualMb + val) + ((actualMb + val) >= target ? ': cubre el total' : ' · faltarían ' + fmtCOP(target - actualMb - val)))
         : (val < target ? 'Faltarían ' + fmtCOP(target - val) : 'Cubre el total: se marcará como pagada');
       return e(Modal, { show: true, onClose: cerrar, title: modalTitle,
-        subtitulo: compra.persona_nombre ? 'Lo que ' + compra.persona_nombre + ' te ha devuelto de ' + (compra.es_diferida ? 'esta cuota' : 'esta compra') : null },
+        subtitulo: compra.persona_nombre ? 'Lo que ' + compra.persona_nombre + ' te ha devuelto de ' + (compra._interes_final ? 'este interés' : compra.es_diferida ? 'esta cuota' : 'esta compra') : null },
         e('div', { className: 'av-deuda' },
           e('div', { className: 'av-deuda-cab' },
             e('span', null, e('span', { className: 'n' }, compra.descripcion),
-              e('span', { className: 's' }, compra.es_diferida ? 'Cuota' + (compra._cuota_num ? ' ' + compra._cuota_num : '') : 'Compra de contado')),
+              e('span', { className: 's' }, compra._interes_final ? 'Interés final de la última cuota' : compra.es_diferida ? 'Cuota' + (compra._cuota_num ? ' ' + compra._cuota_num : '') : 'Compra de contado')),
             e('span', { className: 'v' }, fmtCOP(target))),
           e('div', { className: 'dash-meter-track av-meter', role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(pct) },
             e('div', { className: 'dash-meter-fill', style: { width: pct + '%' } })),
@@ -436,11 +439,11 @@ function Terceros({ tarjeta }) {
       const deudas = [];
       misCompras.forEach(c => {
         if (c.es_diferida) {
-          (c.cuotas || []).forEach(q => {
+          (c.cuotas || []).concat(c.interes_final || []).forEach(q => {
             const falta = Math.round(q.total - (q.monto_bolsillo_cuota || 0));
             if (falta > 0) deudas.push({
               key: c.id + ':' + q.num, id: c.id, cuota_num: q.num, max: falta,
-              etiqueta: c.descripcion + ' — cuota ' + badgeCuotaLabel(q.num, c.cuotas.length, c.reprog_total),
+              etiqueta: c.descripcion + (q.interes_final ? ' — interés final' : ' — cuota ' + badgeCuotaLabel(q.num, c.cuotas.length, c.reprog_total)),
             });
           });
         } else {

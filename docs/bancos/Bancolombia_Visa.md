@@ -243,7 +243,9 @@ saldo_restante                      = monto − cuota_1
 
 Es decir, **las cuotas resultantes NO son iguales** (no es `monto / 2` cada una). 
 
-> **Implicación en el motor:** desde v6.4.0 el motor representa el calendario irregular sin partir la compra: la reprogramación ("Sellar y Renacer") guarda el capital de cada cuota del plan nuevo en `capital_cuotas`, y `nuOptsDif` lo inyecta a la amortización en todos los sitios que la consumen. Conserva la cuota base del plan original y comprime el saldo en la **siguiente** cuota a facturar, que es lo que se midió en el banco.
+> **Implicación en el motor:** desde v6.4.0 el motor representa el calendario irregular sin partir la compra: la reprogramación ("Sellar y Renacer") guarda el capital de cada cuota del plan nuevo en `capital_cuotas`, y `nuOptsDif` lo inyecta a la amortización en todos los sitios que la consumen. Reparte el saldo en **unidades de la cuota del plan original** y pone las que sobran en las **primeras** cuotas. Está medido en dos planes con dos cuotas vivas: de 4 a 3 cuotas quedaron 2 unidades y 1; de 36 a 3, quedaron 18 y 17 (casi mitades, NO todo en la siguiente). La misma cifra sale de `valor de la compra / cuotas que faltan` para la primera; las dos reglas discrepan en otros casos (p. ej. de 12 a 6 con 1 facturada) y ahí el reparto no está confirmado.
+>
+> **Lo que muestra la banca virtual al cambiar las cuotas** ("Valor mensual sin interés") es `valor de la compra / total de cuotas nuevo`: no incluye intereses ni descuenta las cuotas ya facturadas. En los dos planes medidos, el primer cobro fue un 50 % mayor que esa cifra.
 
 **Arrastre del interés aplazado.** Con la gracia de la cuota 1, su interés se cobra en la cuota 2. Si se reprograma cuando solo la cuota 1 está facturada, esa cuota 2 deja de existir, pero el banco **no condona** el interés: lo cobra la primera cuota del plan nuevo, junto con lo que devengó la cuota 1 desde su corte hasta el pago. En la app, "Sellar y Renacer" guarda los dos datos en la diferida hija (`interes_arrastrado` y `capital_facturado_previo`) y su cuota 1 los cobra.
 

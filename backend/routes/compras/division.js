@@ -86,7 +86,9 @@ module.exports = function(router, ctx) {
           const ph = partes.map(() => '?').join(',');
           const allBol = db.prepare(`SELECT cuota_num, monto, COALESCE(moneda,'COP') as moneda FROM bolsillo_cuotas WHERE compra_id IN (${ph})`).all(...partes.map(p => p.id));
           const agg = {};
-          allBol.forEach(b => { const k = b.cuota_num + '|' + b.moneda; agg[k] = (agg[k] || 0) + b.monto; });
+          // El interés final de un tercero se guarda en la cuota N+1 (v7.1.4). La compra pasa a ser personal y
+          // ese renglón deja de existir: su dinero va a la última cuota, no a una cuota que nadie muestra.
+          allBol.forEach(b => { const k = Math.min(b.cuota_num, baseDif.num_cuotas) + '|' + b.moneda; agg[k] = (agg[k] || 0) + b.monto; });
           db.prepare('DELETE FROM bolsillo_cuotas WHERE compra_id=?').run(survivor.id);
           const insBol = db.prepare('INSERT INTO bolsillo_cuotas (compra_id, cuota_num, monto, moneda) VALUES (?,?,?,?)');
           Object.keys(agg).forEach(k => {

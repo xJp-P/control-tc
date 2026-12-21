@@ -11,6 +11,7 @@ const { hoyLocal } = require('../../helpers/dates');
 const { calcularAmortizacionDiferida } = require('../../engine/amortizacion');
 const { nuOptsDif } = require('../../helpers/banco');
 const { objetivoBolsilloCop } = require('../../helpers/bolsillo');
+const { interesFinalTercero } = require('../../helpers/deudaTercero');
 const { getCortesCustomMap, cicloConCorte } = require('../../helpers/cortes');
 const { pagoMinimoOficial } = require('../../helpers/extractoOficial');
 
@@ -77,7 +78,11 @@ module.exports = function(db, logAction, tjNombre) {
       if (monedaPago === 'USD') return Math.round(((c.valor_usd || 0) / dif.num_cuotas) * 100) / 100;
       const amort = calcularAmortizacionDiferida(c.valor_cop, dif.tasa_mv, dif.num_cuotas, dif.fecha_compra, dif.fecha_primer_corte, null, nuOptsDif(db, dif));
       const cuotaObj = amort.tabla.find(r => r.numCuota === cuotaNum);
-      return cuotaObj ? Math.round(cuotaObj.totalPagar) : null;
+      if (cuotaObj) return Math.round(cuotaObj.totalPagar);
+      // Interés final de un tercero (v7.1.4): el renglón N+1 de su plan. Mismo tope para el botón Bolsillo
+      // y para el cruce de un saldo a favor.
+      const fin = c.persona_id ? interesFinalTercero(db, dif, amort.tabla) : null;
+      return fin && fin.num === Number(cuotaNum) ? fin.total : null;
     }
     if (monedaPago === 'USD') return Math.round((c.valor_usd || 0) * 100) / 100;
     // COP: valor + interés intl. Fuente única en helpers/bolsillo → el cruce de saldo a favor y este

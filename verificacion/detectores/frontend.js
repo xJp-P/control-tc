@@ -2721,9 +2721,10 @@ const F14 = {
     const h = sonda.__hooks;
     const forma = h.map(v => typeof v).join(',');
     cifras.hooks = h.length;
-    if (h.length !== 6 || forma !== 'number,boolean,string,boolean,string,string') {
+    // La septima (v7.1.4) es la ultima simulacion que respondio el backend: null hasta que llega.
+    if (h.length !== 7 || forma !== 'number,boolean,string,boolean,string,string,object') {
       return resultado(false, cifras, ['FALLO: la huella de ranuras es [' + forma + '] (' + h.length + ') y se esperaba ' +
-        '[number,boolean,string,boolean,string,string] (6) -> alguien reordeno, anadio o quito un useState y el detector estaria sembrando en la ranura equivocada']);
+        '[number,boolean,string,boolean,string,string,object] (7) -> alguien reordeno, anadio o quito un useState y el detector estaria sembrando en la ranura equivocada']);
     }
     if (h[4] !== '3') notas.push('FALLO: el campo del plan original no arranca con el plan que la app tiene hoy (llego "' + h[4] + '", se esperaba "3")');
     if (h[5] !== tarjeta.ciclo_vigente) notas.push('FALLO: el ciclo efectivo no arranca en el vigente (llego "' + h[5] + '")');
@@ -5709,7 +5710,186 @@ const F35 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35];
+// ─── F36 y F37: lo que se VE de la simulacion y del interes final (v7.1.4) ───
+//
+// POR QUE EXISTEN: R22-R25 prueban el backend. Pero el defecto que dio origen a esto era de pantalla: el
+// modal calculaba por su cuenta el reparto y el interes, y ensenaba una cosa y aplicaba otra. F36 dibuja el
+// formulario real con la respuesta de un backend real y comprueba que cada cifra de la tabla es la que queda
+// al confirmar. F37 hace lo mismo con el renglon "Interes final" de Terceros: que se vea, que cuadre con la
+// deuda y que su reembolso apunte a ese renglon.
+const f36Texto = n => f34Crudo(n).replace(/\s+/g, ' ').trim();
+// El reloj del arbol danado (control negativo) no lo congela la suite: ver detectores/simulacion.js.
+function f36Congelar(raiz) {
+  const dates = require(path.join(raiz, 'backend', 'helpers', 'dates.js'));
+  dates.hoyLocal = () => '2026-08-01';
+  dates.cicloActualStr = () => '2026-08';
+}
+function f36Sembrar(db, id, o) {
+  const T = db.prepare("INSERT INTO tarjetas (nombre, banco, franquicia, dia_corte, dia_pago, cupo_total, tasa_mv_avances, tasa_mv_diferidas, estado, difiere_intereses_cuota1) VALUES (?, 'Bancolombia', 'Visa', 30, 16, 90000000, 0.02, 0.02, 'activa', 1)").run(id + ' TARJETA').lastInsertRowid;
+  const P = db.prepare("INSERT INTO personas (nombre, color) VALUES (?, '#775577')").run('PERSONA ' + id).lastInsertRowid;
+  const D = db.prepare("INSERT INTO diferidas (tarjeta_id, etiqueta, monto, tasa_mv, num_cuotas, fecha_compra, fecha_primer_corte, estado) VALUES (?,?,?,0.02,?, '2026-07-06', '2026-07-30', 'activo')").run(T, id + ' COMPRA', o.monto, o.n).lastInsertRowid;
+  const C = db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, persona_id, estado, ciclo, diferida_id) VALUES (?, '2026-07-06', ?, ?, ?, 'diferida', '2026-07', ?)").run(T, id + ' COMPRA', o.monto, P, D).lastInsertRowid;
+  return { T, P, C, D };
+}
+const F36 = {
+  id: 'F36',
+  nombre: 'Modal de reprogramacion: la tabla es lo que queda al confirmar, y lo que se simula es lo que se envia',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    let total = 0, ok = 0;
+    const chk = (nombre, cond, detalle) => { total++; if (cond) ok++; else notas.push('FALLO [' + nombre + ']: ' + detalle); };
+    try {
+      f36Congelar(raiz);
+      await conApp(raiz, 'F36', async (port, db) => {
+        const S = f36Sembrar(db, 'F36', { monto: 1200000, n: 12 });
+        const item = (await pedir(port, 'GET', '/api/diferidas/' + S.D)).j;
+        const tarjeta = (await pedir(port, 'GET', '/api/tarjetas/' + S.T)).j;
+        chk('sanidad', item && item.compra_id === S.C && tarjeta && tarjeta.ciclo_vigente === '2026-08', 'el escenario no es el esperado: ' + JSON.stringify({ c: item && item.compra_id, v: tarjeta && tarjeta.ciclo_vigente }));
+        const pedidos = [], enviados = [];
+        const fetchReal = (url, opts) => {
+          const ruta = String(url).replace(/^https?:\/\/[^/]+/, ''), cuerpo = opts && opts.body ? JSON.parse(opts.body) : null;
+          pedidos.push({ ruta, metodo: (opts && opts.method) || 'GET', cuerpo });
+          return pedir(port, (opts && opts.method) || 'GET', ruta, cuerpo).then(r => ({ ok: r.s < 400, status: r.s, json: () => Promise.resolve(r.j) }));
+        };
+        const montar = (M, sim, extra) => {
+          const semilla = Object.assign([], extra || {});
+          semilla[0] = M;
+          if (sim) semilla[6] = sim;
+          const c = montarConEstado(raiz, semilla, { fetch: fetchReal });
+          return { c, arbol: c.ReprogramarForm({ item, tarjeta, onSave: d => enviados.push(d), onCancel: () => {} }) };
+        };
+        // Monta, deja correr el efecto que pide la simulacion y vuelve a montar con la respuesta en su ranura.
+        const conSimulacion = async (M, extra) => {
+          const m = montar(M, null, extra);
+          chk(M + ' cargando', /Calculando cu[aá]nto pagar[ií]as/.test(f36Texto(m.arbol)), 'antes de tener la respuesta deberia decir que esta calculando');
+          m.c.setTimeout = fn => { fn(); return 1; };   // la espera de 220 ms al escribir: aqui, inmediata
+          m.c.__efectos.forEach(ef => ef.fn());
+          let respuesta = null;
+          for (let i = 0; i < 200 && !respuesta; i++) { await new Promise(r => setTimeout(r, 20)); respuesta = m.c.__setState.filter(x => x.ranura === 6).map(x => x.valor).pop() || null; }
+          if (!respuesta) throw new Error('el formulario no pidio la simulacion a ' + M + ' cuotas');
+          return { sim: respuesta, arbol: montar(M, respuesta, extra).arbol, conf: montar(M, respuesta, Object.assign({}, extra, { 3: true })).arbol };
+        };
+
+        // [A] A 3 cuotas: la tabla, cuota por cuota, contra lo que queda DESPUES de aplicar.
+        const a = await conSimulacion(3);
+        const tabla = arbol => { const t = nodosConClase(arbol, 'rp-tabla')[0]; const filas = []; recorrerArbol(t, n => { if (n.type === 'tbody') recorrerArbol(n, x => { if (x.type === 'tr') filas.push(x.hijos.reduce((s, h) => s.concat(h), []).map(f36Texto)); }); }); return filas; };
+        const cop = n => '$' + Math.round(n).toLocaleString('es-CO');
+        const filas = tabla(a.arbol), texto = f36Texto(a.arbol);
+        cifras.tabla = filas.map(x => x[3]).join(' + ');
+        // Lo que se envia al confirmar tiene que ser lo mismo que se simulo.
+        const boton = buscarNodo(a.conf, n => n.type === 'button' && /Confirmar reprogramaci/.test(textoDe(n)));
+        boton.props.onClick();
+        const simulado = Object.assign({}, pedidos.find(p => /\/reprogramar-saldo\/simular$/.test(p.ruta)).cuerpo), enviado = Object.assign({}, enviados[0]);
+        const opciones = simulado.opciones; delete simulado.opciones;
+        const M = enviado.num_cuotas_nuevas; delete enviado.num_cuotas_nuevas;
+        chk('A envio', M === 3 && opciones.indexOf(3) !== -1 && JSON.stringify(simulado) === JSON.stringify(enviado), 'se simulo con ' + JSON.stringify(simulado) + ' y se envia ' + JSON.stringify(enviado));
+        chk('A comparador', [2, 3, 4, 6].every(n => opciones.indexOf(n) !== -1) && nodosConClase(a.arbol, 'rp-op').length === opciones.length, 'el comparador deberia ofrecer 2, 3, 4 y 6 y ofrece ' + opciones.join(', '));
+
+        const r = await pedir(port, 'POST', '/api/compras/' + S.C + '/reprogramar-saldo', enviados[0]);
+        const hija = (await pedir(port, 'GET', '/api/diferidas/' + r.j.hija_id)).j;
+        const ext = (await pedir(port, 'GET', '/api/extractos?tarjeta_id=' + S.T)).j;
+        hija.amortizacion.forEach((q, i) => {
+          const v = filas[i] || [], minimo = (ext.find(x => x.ciclo === q.fechaCorte.slice(0, 7)) || {}).pago_minimo;
+          const interes = Math.round(q.totalPagar) - Math.round(q.cuotaCapital);
+          chk('A cuota ' + (i + 2), String(v[0]).indexOf((i + 2) + ' de 3') === 0 && v[1] === cop(q.cuotaCapital) && String(v[2]).indexOf(cop(interes)) === 0 && v[3] === cop(q.totalPagar) && String(v[4]).indexOf(cop(minimo)) === 0,
+            'la fila dice ' + JSON.stringify(v) + ' y al aplicar queda capital ' + cop(q.cuotaCapital) + ', interes ' + cop(interes) + ', total ' + cop(q.totalPagar) + ', minimo ' + cop(minimo));
+        });
+        const fin = a.sim.datos.opciones.find(o => o.cuotas === 3).filas[2];
+        chk('A interes final', filas.length === 3 && String(filas[2][0]).indexOf('Interés final') === 0 && fin.interes_final && filas[2][3] === cop(fin.total), 'la ultima fila deberia ser el interes final: ' + JSON.stringify(filas[2]));
+        chk('A aplazado', /incluye \$19\.200 aplazados de la cuota 1/.test(filas[0][2]) && !/aplazado/.test(filas[1][2]), 'la cuota 2 deberia decir que incluye los $19.200 aplazados de la cuota 1 (1.200.000 x 2% x 24 dias) y dice "' + filas[0][2] + '"');
+        chk('A avisos', texto.indexOf('El banco te mostrará $400.000 al mes') !== -1 && texto.indexOf('antes del corte del 30 ago') !== -1 && texto.indexOf('Reparto sin confirmar') === -1 && texto.indexOf('PERSONA F36') !== -1, 'faltan avisos (cifra del banco, corte, dueno de la compra) o sobra el de reparto: ' + texto.slice(-520));
+        chk('A viejo', texto.indexOf('comprimido') === -1, 'volvio la frase del modal viejo');
+        chk('A confirmacion', f36Texto(a.conf).indexOf(cop(hija.amortizacion[0].totalPagar)) !== -1, 'la confirmacion no dice cuanto se pagaria');
+
+        // [B] Un reparto que ningun extracto confirma se avisa; ampliar sale como interes de mas, no como ahorro.
+        const otra = f36Sembrar(db, 'F36B', { monto: 1200000, n: 12 });
+        Object.assign(item, (await pedir(port, 'GET', '/api/diferidas/' + otra.D)).j); tarjeta.id = otra.T;
+        chk('B seis', f36Texto((await conSimulacion(6)).arbol).indexOf('Reparto sin confirmar') !== -1, 'a 6 cuotas falta el aviso de reparto sin confirmar');
+        const b18 = f36Texto((await conSimulacion(18)).arbol);
+        chk('B ampliar', b18.indexOf('Interés de más frente a 12 cuotas') !== -1 && b18.indexOf('Ahorro frente') === -1, 'ampliar a 18 deberia mostrar interes de mas');
+        // [C] Lo que el backend rechazaria se ve antes de confirmar, y el boton no deja seguir.
+        db.prepare('UPDATE compras SET tercero_pagado=1 WHERE id=?').run(otra.C);
+        const cc = await conSimulacion(3), envia = buscarNodo(cc.arbol, n => n.type === 'button' && n.props.type === 'submit');
+        chk('C rechazo', nodosConClase(cc.arbol, 'mf-error').length === 1 && envia.props.disabled === true, 'una reprogramacion que el backend rechaza deberia decirlo y bloquear el boton');
+      });
+    } catch (e) {
+      notas.push('FALLO montando el escenario: ' + e.message);
+    }
+    cifras.comprobaciones = ok + '/' + total;
+    return resultado(notas.length === 0 && total > 0, cifras, notas);
+  },
+  defecto: 'el modal simula sin el plan original del banco pero al confirmar si lo envia: ensena un reparto y aplica otro',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'formularios.js'), src = leer(p);
+    const aguja = 'Object.assign({ opciones }, cuerpoDelCambio())';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontro el cuerpo de la simulacion en ReprogramarForm');
+    fs.writeFileSync(p, src.replace(aguja, '{ opciones, tasa_mv: tasaNum, cobrar_intereses: cobrarInt }'), 'utf8');
+  },
+};
+
+const F37 = {
+  id: 'F37',
+  nombre: 'Terceros muestra el interes final como un renglon propio que cuadra con la deuda y se puede reembolsar',
+  async medir(raiz) {
+    const notas = [];
+    const cifras = {};
+    let total = 0, ok = 0;
+    const chk = (nombre, cond, detalle) => { total++; if (cond) ok++; else notas.push('FALLO [' + nombre + ']: ' + detalle); };
+    try {
+      f36Congelar(raiz);
+      await conApp(raiz, 'F37', async (port, db) => {
+        const S = f36Sembrar(db, 'F37', { monto: 600000, n: 6 });   // julio a diciembre: el interes final cae en enero
+        db.prepare("INSERT INTO fechas_pago_custom (tarjeta_id, ciclo, fecha_pago) VALUES (?, '2026-12', '2027-01-14')").run(S.T);
+        const cr = (await pedir(port, 'POST', '/api/saldos-favor', { persona_id: S.P, monto: 5000 })).j;
+        const compras = (await pedir(port, 'GET', '/api/terceros?tarjeta_id=' + S.T)).j;
+        const saldos = (await pedir(port, 'GET', '/api/saldos-favor')).j;
+        const tarjeta = (await pedir(port, 'GET', '/api/tarjetas/' + S.T)).j;
+        const montar = extra => {
+          const semilla = Object.assign([], { 0: compras, 2: saldos, 5: { [S.P]: true }, 6: true }, extra || {});
+          const c = montarConEstado(raiz, semilla);
+          return { c, arbol: c.Terceros({ tarjeta }) };
+        };
+        const m = montar();
+        const num = n => parseInt(f36Texto(n).replace(/[^\d]/g, ''), 10);
+        const deuda = compras[0].valor_pendiente;
+        const hero = num(nodosConClase(m.arbol, 'dash-hero-figure')[0]);
+        cifras.deuda = hero;
+        chk('total', hero === deuda && deuda === compras[0].cuotas.reduce((s, q) => s + q.total, 0) + 1000, 'el panel dice ' + hero + ' y el backend ' + deuda);
+        const det = nodosConClase(m.arbol, 'tb-det')[0], filas = nodosConClase(det, 'fl'), meses = nodosConClase(det, 'nom').map(f36Texto);
+        chk('filas', filas.length === 7 && meses.indexOf('Enero 2027') !== -1, 'deberia haber 6 cuotas y el interes final, en enero: ' + filas.length + ' filas, meses ' + meses.join(', '));
+        const sub = filas.map(x => f36Texto(nodosConClase(x, 'd-s')[0]));
+        chk('nombres', sub.filter(s => s === 'Interés final de la última cuota').length === 1 && sub.indexOf('Cuota 6 de 6') !== -1 && !sub.some(s => /de 7|Cuota 7/.test(s)), 'los renglones se llaman ' + sub.join(' | '));
+        // El boton del estado abre el bolsillo de ESE renglon.
+        const fila = filas[sub.indexOf('Interés final de la última cuota')];
+        const boton = fila && buscarNodo(fila, n => n.type === 'button');
+        if (boton) boton.props.onClick();
+        const modal = m.c.__setState.filter(x => x.ranura === 1).map(x => x.valor).pop();
+        chk('bolsillo', !!modal && modal.target === 1000 && modal.compra._cuota_num === 7, 'el bolsillo deberia abrirse por $1.000 en el renglon 7: ' + JSON.stringify(modal && { t: modal.target, n: modal.compra && modal.compra._cuota_num }));
+        const abierto = montar({ 1: modal }).arbol, caja = buscarNodo(abierto, n => n.props && /te ha devuelto de/.test(String(n.props.subtitulo || '')));
+        const dice = caja ? caja.props.subtitulo + ' / ' + f36Texto(nodosConClase(caja, 'av-deuda-cab')[0]) : '(no se abrio)';
+        chk('bolsillo nombre', /de este interés \/ .*Interés final de la última cuota/.test(dice) && dice.indexOf('Cuota 7') === -1, 'el modal del bolsillo deberia hablar del interes final, no de una cuota 7: ' + dice);
+        // Y un saldo a su favor se puede cruzar contra el.
+        const favor = montar({ 3: { persona_id: S.P, nombre: 'PERSONA F37', color: '#775577' }, 4: { creditoId: cr.id, compra_destino_id: null, monto: '' } });
+        const destinos = []; recorrerArbol(favor.arbol, n => { if (n.type === 'option') destinos.push({ v: String(n.props.value), t: f36Texto(n) }); });
+        chk('cruce', destinos.some(d => d.v === S.C + ':7' && /interés final/.test(d.t)), 'el interes final deberia ofrecerse como destino del saldo a favor: ' + destinos.map(d => d.v).join(', '));
+      });
+    } catch (e) {
+      notas.push('FALLO montando el escenario: ' + e.message);
+    }
+    cifras.comprobaciones = ok + '/' + total;
+    return resultado(notas.length === 0 && total > 0, cifras, notas);
+  },
+  defecto: 'la pantalla ignora el interes final que manda el backend: el tercero ve una deuda menor que la real',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'terceros.js'), src = leer(p);
+    const aguja = 'c.cuotas.concat(c.interes_final || []).map(q => filaDeCuota(c, q))';
+    if (src.indexOf(aguja) === -1) throw new Error('no se encontraron las filas de cuotas en terceros.js');
+    fs.writeFileSync(p, src.replace(aguja, 'c.cuotas.map(q => filaDeCuota(c, q))'), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35, F36, F37];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;

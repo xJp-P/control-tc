@@ -271,4 +271,4 @@ function bloqueoCuotasCicloCerrado(db, tarjetaId, ciclo) {
   return (tj && tj.banco ? tj.banco : 'Esta tarjeta') + ' no permite cambiar las cuotas de un extracto ya cerrado (' + ciclo + '). Solo se pueden modificar las compras del extracto abierto (' + vigente + ').';
 }
 
-module.exports = { esNuBank, esBancolombiaBank, nuOpts, nuOptsDif, avanceOpts, clearBancoCache, isDualExtracto, aplicaIntInternacional, soloCuotasCicloAbierto, bloqueoCuotasCicloCerrado };
+module.exports = { esNuBank, esBancolombiaBank, nuOpts, nuOptsDif, avanceOpts, fechaPagoDeTarjeta, clearBancoCache, isDualExtracto, aplicaIntInternacional, soloCuotasCicloAbierto, bloqueoCuotasCicloCerrado };

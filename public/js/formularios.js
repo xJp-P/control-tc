@@ -982,6 +982,7 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
   // ya fue efectiva en el ciclo que factura, no en el que corre. Sin declararlo se sella un mes de
   // mas y la compresion se corre (medido con NETFLIX en agosto-2026).
   const [cicloEfectivo, setCicloEfectivo] = useState(vigente);
+  const [sim, setSim] = useState(null);   // { clave, datos } o { clave, error }: la última simulación
 
   // k = cuotas ya facturadas antes del ciclo EFECTIVO. Saldo = monto - Σ capital(k).
   const nOrig = parseInt(numOriginal, 10) > 0 ? parseInt(numOriginal, 10) : 0;
@@ -989,7 +990,7 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
   const k = nOrig > 0 ? Math.min(nOrig, kBruto) : kBruto;
   const cuotaBase = nOrig > 0 ? Math.round((montoR / nOrig) * 100) / 100 : 0;
   // Con el plan original declarado, la cuota sellada es la del BANCO (monto/original) y no la que la
-  // app proyecta hoy. Es una VISTA PREVIA: el reparto exacto lo calcula el backend al aplicar.
+  // app proyecta hoy. Solo sirve para el encabezado; las cuotas nuevas las da la simulación.
   let sumSellado = 0;
   if (nOrig > 0 && nOrig !== (item.num_cuotas || 0)) sumSellado = Math.round(cuotaBase) * k;
   else for (let i = 0; i < k; i++) sumSellado += Math.round(tabla[i].cuotaCapital);
@@ -998,8 +999,6 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
   const M = parseInt(numCuotas, 10);
   const remanente = (M && M > k) ? (M - k) : 0;
   const tasaNum = cobrarInt ? (parseFloat(tasaMv) / 100) : 0;
-  const cuotaCapitalAprox = remanente > 0 ? Math.round(saldoRestante / remanente) : 0;
-  const interesPrimerMes = Math.round(saldoRestante * (tasaNum || 0)); // ~1 mes sobre el saldo (aprox)
 
   let err = null;
   if (!M || M < 1 || M > 120) err = 'Indica un total de cuotas entre 1 y 120.';
@@ -1008,14 +1007,44 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
   else if (cobrarInt && !(tasaNum >= 0 && tasaNum < 1)) err = 'Tasa invalida (entre 0 y 100% MV).';
   const valido = !err;
 
-  function aplicar() {
-    const data = { num_cuotas_nuevas: M, tasa_mv: tasaNum, cobrar_intereses: cobrarInt };
+  // El cuerpo del cambio: el MISMO para simular y para aplicar.
+  function cuerpoDelCambio() {
+    const data = { tasa_mv: tasaNum, cobrar_intereses: cobrarInt };
     // Los dos parametros nuevos solo viajan cuando dicen algo: sin ellos el endpoint se comporta
     // EXACTAMENTE como antes (reparto uniforme, ciclo vigente).
     if (nOrig > 0) data.num_cuotas_original = nOrig;
     if (cicloEfectivo && cicloEfectivo !== vigente) data.ciclo_efectivo = cicloEfectivo;
-    onSave(data);
+    return data;
   }
+  function aplicar() { onSave(Object.assign({ num_cuotas_nuevas: M }, cuerpoDelCambio())); }
+
+  // ── SIMULACIÓN (v7.1.4): cuánto pagarías con cada número de cuotas ──
+  // Aquí no se calcula nada: el backend ejecuta la reprogramación de verdad sobre una copia en memoria y
+  // devuelve cuota por cuota lo que quedaría (helpers/simulacionCuotas.js). Antes este formulario estimaba
+  // el reparto y el interés por su cuenta, y no coincidían con lo que después se aplicaba.
+  const actualN = item.num_cuotas || 0;   // el mismo total que espera el campo: el del plan que se reprograma
+  const sugeridas = [k + 1, k + 2, k + 3, k + 5].filter(n => n < actualN);
+  const opciones = (valido && sugeridas.indexOf(M) === -1 ? sugeridas.concat(M) : sugeridas).sort((a, b) => a - b);
+  const pedido = item.compra_id && opciones.length && tasaNum >= 0 && tasaNum < 1 && saldoRestante > 0
+    ? Object.assign({ opciones }, cuerpoDelCambio()) : null;
+  const claveSim = pedido ? JSON.stringify(pedido) : null;
+  // Recalculo en vivo: espera a que se deje de escribir y descarta respuestas de datos que ya cambiaron.
+  useEffect(() => {
+    if (!pedido) return undefined;
+    let vivo = true;
+    const espera = setTimeout(() => {
+      api('/compras/' + item.compra_id + '/reprogramar-saldo/simular', { method: 'POST', body: pedido })
+        .then(r => { if (vivo) setSim(r && Array.isArray(r.opciones) ? { clave: claveSim, datos: r } : { clave: claveSim, error: (r && r.error) || 'No se pudo simular.' }); })
+        .catch(() => { if (vivo) setSim({ clave: claveSim, error: 'No hay conexión con el motor de cálculo.' }); });
+    }, 220);
+    return () => { vivo = false; clearTimeout(espera); };
+  }, [claveSim]);
+  const simAlDia = sim && sim.clave === claveSim ? sim : null;
+  const datosSim = simAlDia && simAlDia.datos;
+  const elegida = datosSim ? datosSim.opciones.find(o => o.cuotas === M) : null;
+  // Lo que el backend rechazaría al aplicar se dice aquí, antes de confirmar.
+  const rechazo = elegida && elegida.error ? elegida.error : null;
+  const plan = elegida && !elegida.error ? elegida : null;
 
   if (confirmando && valido) {
     return e('div', null,
@@ -1025,9 +1054,10 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
         e('ul', { className: 'mf-lista' },
           e('li', null, 'Se sellarán ', e('strong', null, String(k)), ' cuota(s) ya facturada(s) como registro histórico (intocables).'),
           e('li', null, 'El saldo de ', e('strong', null, fmtCOP(saldoRestante)), ' se reprograma a ', e('strong', null, String(remanente)), ' cuota(s)', cobrarInt ? (' al ' + parseFloat(tasaMv).toFixed(4) + '% MV.') : ' sin intereses.'),
+          plan && e('li', null, 'Pagarías ', plan.filas.map((f, i) => e('span', { key: i }, i > 0 && (i === plan.filas.length - 1 ? ' y ' : ', '), e('strong', null, fmtCOP(f.total)), f.limite ? ' el ' + DS.fechaCorta(f.limite) : '')), '.'),
           e('li', null, 'Reprogramación efectiva en el ciclo ', e('strong', null, cicloEfectivo), cicloEfectivo !== vigente ? ' (el del extracto que estás conciliando).' : ' (el vigente).'),
           nOrig > 0
-            ? e('li', null, 'Plan original del banco: ', e('strong', null, String(nOrig)), ' cuota(s) de ', e('strong', null, fmtCOP(cuotaBase)), '. El saldo se reparte como lo hace el banco: conserva esa cuota base y comprime lo que sobra en la primera cuota a facturar.')
+            ? e('li', null, 'Plan original del banco: ', e('strong', null, String(nOrig)), ' cuota(s) de ', e('strong', null, fmtCOP(cuotaBase)), '. El saldo se reparte como lo hace el banco: en unidades de esa cuota, y las que sobran van en las primeras.')
             : e('li', null, 'Sin plan original declarado: el saldo se reparte en partes ', e('strong', null, 'iguales'), '.'),
           e('li', { className: 'tenue' }, 'Crea un plan nuevo y elimina el actual. No es fácilmente reversible.')
         )
@@ -1039,60 +1069,96 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
     );
   }
 
-  return e('form', { onSubmit: (ev) => { ev.preventDefault(); if (valido) setConfirmando(true); } },
+  const cabeceraMes = 'Tu ' + (tarjeta.franquicia || 'tarjeta') + ' ese mes';
+  const opcion = n => {
+    const o = datosSim && datosSim.opciones.find(x => x.cuotas === n);
+    const bien = o && !o.error;
+    return e('button', { key: n, type: 'button', className: 'rp-op' + (n === M ? ' activa' : ''), 'aria-pressed': n === M, onClick: () => setNumCuotas(n) },
+      e('span', { className: 'n' }, n + (n === 1 ? ' cuota' : ' cuotas') + (n === actualN ? ' (hoy)' : '')),
+      e('span', { className: 's ds-num' }, bien ? 'Primer pago ' + fmtCOP(o.filas[0].total) : o ? 'No disponible' : 'Calculando…'),
+      e('span', { className: 's ds-num' }, bien ? 'Interés ' + fmtCOP(o.interes) : '\u00a0'));
+  };
+  const filaPlan = (f, i) => e('tr', { key: i },
+    e('td', null, e('span', { className: 'rp-c' }, f.interes_final ? 'Interés final' : f.num + ' de ' + f.de),
+      e('span', { className: 'rp-s' }, 'corte ' + DS.fechaCorta(f.corte) + (f.limite ? ' · pagas hasta el ' + DS.fechaCorta(f.limite) : ''))),
+    e('td', { className: 'r ds-num' }, f.capital > 0 ? fmtCOP(f.capital) : '–'),
+    e('td', { className: 'r ds-num' }, fmtCOP(f.interes),
+      f.detalle && f.detalle.aplazado_cuota1 > 0 && e('span', { className: 'rp-s' }, 'incluye ' + fmtCOP(f.detalle.aplazado_cuota1) + ' aplazados de la cuota 1')),
+    e('td', { className: 'r ds-num fuerte' }, fmtCOP(f.total)),
+    e('td', { className: 'r ds-num' }, fmtCOP(f.minimo_despues), e('span', { className: 'rp-s' }, 'hoy ' + fmtCOP(f.minimo_antes))));
+  const ficha = (nombre, valor, clase) => e('div', { className: 'rp-ficha' }, e('span', { className: 'k' }, nombre), e('span', { className: 'v ds-num' + (clase ? ' ' + clase : '') }, valor));
+  const nota = (clave, texto, aviso) => e('div', { key: clave, className: 'mf-nota' + (aviso ? ' aviso' : '') }, e(Ico, { name: aviso ? 'alert' : 'info', size: 14, color: aviso ? 'var(--warn)' : undefined }), e('span', null, texto));
+  const corteVigente = plan && cicloEfectivo === vigente && plan.filas[0] ? plan.filas[0].corte : null;
+
+  return e('form', { onSubmit: (ev) => { ev.preventDefault(); if (valido && !rechazo) setConfirmando(true); } },
     e('p', { className: 'mf-contexto' },
-      'Plan actual: ' + (item.num_cuotas || '?') + ' cuotas. Ya facturadas antes de ' + cicloEfectivo + ' (se sellarán): ' + k + '. Saldo a reprogramar: ' + fmtCOP(saldoRestante) + '.'),
-    e('div', { className: 'form-row' },
-      e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Nuevo total de cuotas'),
-        e('input', { type: 'number', className: 'form-input', min: k + 1, max: 120, value: numCuotas, onChange: ev => setNumCuotas(ev.target.value), required: true }),
-        e('div', { className: 'form-hint' }, 'Incluye las ' + k + ' ya facturada(s). Ej.: el banco pasó de 12 a 2 con 1 facturada: escribe 2.')
-      ),
-      e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Tasa mensual (MV %)'),
-        e('input', { type: 'number', step: '0.0001', className: 'form-input', value: tasaMv, onChange: ev => setTasaMv(ev.target.value), disabled: !cobrarInt })
-      )
-    ),
-    e('div', { className: 'mf-opciones' },
-      e('label', { className: 'mf-opcion' },
-        e('span', { className: 'mf-opcion-txt' }, e('span', { className: 't' }, 'Cobrar intereses sobre el saldo reprogramado')),
-        e('input', { type: 'checkbox', checked: cobrarInt, onChange: ev => setCobrarInt(ev.target.checked) }))
-    ),
-    e('div', { className: 'form-row' },
-      e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Cuotas del plan original del banco'),
-        e('input', { type: 'number', className: 'form-input', min: 1, max: 120, value: numOriginal, onChange: ev => setNumOriginal(ev.target.value), placeholder: 'Vacío: partes iguales' }),
-        e('div', { className: 'form-hint' }, nOrig > 0
-          ? ('Cuota base ' + fmtCOP(cuotaBase) + '. El banco conserva esa cuota y comprime lo que sobra en la siguiente.')
-          : 'Vacío: el saldo se reparte en partes iguales.')
-      ),
-      e('div', { className: 'form-group' },
-        e('label', { className: 'form-label' }, 'Ciclo en que fue efectiva'),
-        e('select', { className: 'form-input', value: cicloEfectivo, onChange: ev => setCicloEfectivo(ev.target.value) },
-          e('option', { value: vigente }, vigente + ' (ciclo vigente)'),
-          e('option', { value: anterior }, anterior + ' (el extracto que estoy conciliando)')),
-        e('div', { className: 'form-hint' }, 'El extracto llega después del corte: si lo estás conciliando, la reprogramación ya fue efectiva en ese mes.')
-      )
+      item.etiqueta + ' · ' + actualN + ' cuotas, ' + k + ' ya facturada' + (k === 1 ? '' : 's') + ' · saldo a reprogramar ' + fmtCOP(saldoRestante) + '.'),
+    e('div', { className: 'form-group' },
+      e('label', { className: 'form-label' }, 'Nuevo total de cuotas'),
+      e('div', { className: 'rp-elegir' },
+        opciones.length > 0 && e('div', { className: 'rp-ops', role: 'group', 'aria-label': 'Comparar número de cuotas' }, opciones.map(opcion)),
+        e('input', { type: 'number', className: 'form-input rp-otro', 'aria-label': 'Otro número de cuotas', min: k + 1, max: 120, value: numCuotas, onChange: ev => setNumCuotas(ev.target.value), required: true })),
+      e('div', { className: 'form-hint' }, k > 0 ? 'Cuenta también la' + (k === 1 ? '' : 's') + ' ya facturada' + (k === 1 ? '' : 's') + '. Si el banco pasa de ' + actualN + ' a ' + (k + 1) + ', escribe ' + (k + 1) + '.' : 'Es el total que verás en el banco.')
     ),
     (() => {
       if (err) return e('div', { className: 'mf-error' }, err);
-      return e('div', { className: 'mf-vista' },
-        e('div', { className: 't' }, 'Vista previa'),
-        e('div', null, 'Cuotas selladas (facturadas): ', e('strong', null, String(k))),
-        e('div', null, 'Saldo a reprogramar: ', e('strong', null, fmtCOP(saldoRestante))),
-        (nOrig > 0 && remanente > 1)
-          ? e('div', null, 'Nuevas cuotas del saldo: ', e('strong', null, String(remanente)), ', repartidas como el banco (cuota base ', e('strong', null, fmtCOP(cuotaBase)), ', el resto comprimido en la primera)')
-          : e('div', null, 'Nuevas cuotas del saldo: ', e('strong', null, String(remanente)), ' de ~', e('strong', null, fmtCOP(cuotaCapitalAprox)), ' de capital c/u'),
-        cobrarInt
-          ? e('div', { className: 'tenue' }, 'Interés de la 1.ª cuota (~1 mes, aprox.): ~' + fmtCOP(interesPrimerMes) + '. El detalle exacto se calcula al aplicar.')
-          : e('div', { className: 'tenue' }, 'Sin intereses (0%).')
-      );
+      if (rechazo) return e('div', { className: 'mf-error' }, rechazo);
+      if (simAlDia && simAlDia.error) return e('div', { className: 'mf-error' }, 'No se pudo calcular la proyección: ' + simAlDia.error);
+      if (!plan) return e('div', { className: 'mf-vista', 'aria-live': 'polite' }, e('div', { className: 'tenue' }, 'Calculando cuánto pagarías en cada cuota…'));
+      const igual = M === actualN;
+      return e('div', { className: 'rp-plan', 'aria-live': 'polite' },
+        e('div', { className: 'rp-tabla' }, e('table', { className: 'mf-tabla', 'aria-label': 'Lo que pagarías en cada cuota' },
+          e('thead', null, e('tr', null, e('th', null, 'Cuota'), e('th', { className: 'r' }, 'Capital'), e('th', { className: 'r' }, 'Interés'), e('th', { className: 'r' }, 'Pagas'), e('th', { className: 'r' }, cabeceraMes))),
+          e('tbody', null, plan.filas.map(filaPlan)))),
+        e('div', { className: 'rp-fichas' },
+          ficha('Total que falta pagar', fmtCOP(plan.total)),
+          ficha('Interés que falta', fmtCOP(plan.interes)),
+          !igual && plan.ahorro != null && ficha((plan.ahorro >= 0 ? 'Ahorro' : 'Interés de más') + ' frente a ' + actualN + ' cuotas', fmtCOP(Math.abs(plan.ahorro)), plan.ahorro > 0 ? 'ok' : '')),
+        e('div', { className: 'rp-notas' },
+          plan.reparto !== 'confirmado' && nota('reparto', plan.reparto === 'iguales'
+            ? 'Reparto sin confirmar: aquí el saldo va en partes iguales, y ningún extracto muestra todavía cómo lo reparte el banco en este caso. El primer pago puede cambiar.'
+            : 'Reparto sin confirmar: con ' + M + ' cuotas, los extractos que tenemos no alcanzan a decir cómo reparte el banco el capital entre las cuotas. El primer pago puede cambiar.', true),
+          plan.cifra_del_banco && !igual && nota('banco', 'El banco te mostrará ' + fmtCOP(plan.cifra_del_banco) + ' al mes: solo divide el valor de la compra entre ' + M + '. No incluye intereses' + (k > 0 ? ' ni descuenta lo ya facturado' : '') + '. El primer pago sería de ' + fmtCOP(plan.filas[0].total) + '.'),
+          corteVigente && nota('corte', 'Vale si haces el cambio en el banco antes del corte del ' + DS.fechaCorta(corteVigente) + '. El interés es aproximado: cambia con el día en que pagues y con el día real del corte.'),
+          plan.filas.some(f => f.interes_final) && nota('final', 'El interés final es el de la última cuota entre su corte y tu pago; el banco lo cobra un mes después.'),
+          datosSim.tercero && nota('tercero', 'La compra es de ' + datosSim.tercero + ': estas cuotas, con su interés final, son lo que te debería.'),
+          plan.saldo_favor_creado > 0 && nota('favor', 'Ya te adelantó ' + fmtCOP(plan.saldo_favor_creado) + ' de cuotas que desaparecen: quedarían como saldo a su favor.'),
+          plan.bolsillo_liberado > 0 && nota('bolsillo', 'Se liberarían ' + fmtCOP(plan.bolsillo_liberado) + ' de tu bolsillo.')));
     })(),
-    e('div', { className: 'mf-nota' },
-      'El interés que reliquida el banco puede variar; ajusta la tasa con tu extracto reprogramado real cuando llegue.'),
+    e('details', { className: 'mf-mas rp-mas' },
+      e('summary', null, e(Ico, { name: 'chevron-right', size: 14 }), 'Más opciones'),
+      e('div', { className: 'form-row' },
+        e('div', { className: 'form-group' },
+          e('label', { className: 'form-label' }, 'Cuotas del plan original del banco'),
+          e('input', { type: 'number', className: 'form-input', min: 1, max: 120, value: numOriginal, onChange: ev => setNumOriginal(ev.target.value), placeholder: 'Vacío: partes iguales' }),
+          e('div', { className: 'form-hint' }, nOrig > 0
+            ? ('Cuota base ' + fmtCOP(cuotaBase) + '. El banco reparte el saldo en unidades de esa cuota y pone las que sobran en las primeras.')
+            : 'Vacío: el saldo se reparte en partes iguales.')
+        ),
+        e('div', { className: 'form-group' },
+          e('label', { className: 'form-label' }, 'Ciclo en que fue efectiva'),
+          e('select', { className: 'form-input', value: cicloEfectivo, onChange: ev => setCicloEfectivo(ev.target.value) },
+            e('option', { value: vigente }, vigente + ' (ciclo vigente)'),
+            e('option', { value: anterior }, anterior + ' (el extracto que estoy conciliando)')),
+          e('div', { className: 'form-hint' }, 'El extracto llega después del corte: si lo estás conciliando, la reprogramación ya fue efectiva en ese mes.')
+        )
+      ),
+      e('div', { className: 'form-row' },
+        e('div', { className: 'form-group' },
+          e('label', { className: 'form-label' }, 'Tasa mensual (MV %)'),
+          e('input', { type: 'number', step: '0.0001', className: 'form-input', value: tasaMv, onChange: ev => setTasaMv(ev.target.value), disabled: !cobrarInt })
+        ),
+        e('div', { className: 'form-group' },
+          e('div', { className: 'mf-opciones rp-interes' },
+            e('label', { className: 'mf-opcion' },
+              e('span', { className: 'mf-opcion-txt' }, e('span', { className: 't' }, 'Cobrar intereses')),
+              e('input', { type: 'checkbox', checked: cobrarInt, onChange: ev => setCobrarInt(ev.target.checked) })))
+        )
+      )
+    ),
     e('div', { className: 'modal-actions' },
       e('button', { type: 'button', className: 'btn', onClick: onCancel }, 'Cancelar'),
-      e('button', { type: 'submit', className: 'btn btn-primary', disabled: !valido }, 'Reprogramar')
+      e('button', { type: 'submit', className: 'btn btn-primary', disabled: !valido || !!rechazo }, 'Reprogramar')
     )
   );
 }
