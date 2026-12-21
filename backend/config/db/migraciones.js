@@ -149,7 +149,7 @@ function aplicarMigraciones(db) {
   // menos una era de un tercero. Se escribio para migrar divisiones ANTERIORES a la existencia de la
   // columna grupo_id, pero quedo como IIFE sin candado de "ya migrado" -> corria en CADA arranque
   // (initDb) y fusionaba compras INDEPENDIENTES del mismo comercio/dia/tarjeta en una compra dividida
-  // fantasma. Caso real: AMAZON COM #700/#701/#702 del 15-jul-2026, tres registros manuales separados
+  // fantasma. Caso real: tres registros manuales del mismo comercio y dia, separados
   // por 26 y 29 segundos que aparecieron unidos como "DIVIDIDA 3 partes" tras un reinicio. Como se
   // probo: el grupo_id ('gmrpjmphtbtoopma4') codifica en base36 el instante en que se acuño, y ese
   // instante era 7 minutos POSTERIOR a la ultima compra. OJO al reusar esa tecnica: el FORMATO por si

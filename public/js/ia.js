@@ -540,7 +540,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
             // ciclo_efectivo = el ciclo del EXTRACTO que se concilia, NUNCA el vigente: el papel llega
             // despues de su corte, asi que la reprogramacion ya fue efectiva ahi. Sin declararlo el
             // backend sella un mes de mas y corre la compresion (medido con NETFLIX en agosto-2026:
-            // sellaba agosto a 11.225 y mandaba los 22.450 a septiembre, al reves que el banco).
+            // sellaba agosto a 11.525 y mandaba los 23.050 a septiembre, al reves que el banco).
             // capital_cuota_extracto = lo que el extracto factura ESTE ciclo; con eso el backend
             // deduce el plan ORIGINAL del banco, que puede no ser el que la fila tiene hoy.
             const body = { num_cuotas_nuevas: Number(p.num_cuotas), ciclo_efectivo: ciclo };

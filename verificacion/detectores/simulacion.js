@@ -165,11 +165,12 @@ const R24 = crear('R24', 'El reparto reproduce lo impreso por el banco (NETFLIX 
   (raiz) => cambiar(raiz, 'backend/routes/compras/cuotas.js', [['    caps.push((porCuota + (extra > 0 ? 1 : 0)) * base);', '    caps.push((i === 0 ? unidades - cuotas + 1 : 1) * base);']]),
   async ({ port, db, chk, cifras }) => {
     const T = sembrarTarjeta(db, 'R24');
-    // Lo que imprimieron los extractos: "2/3" y "3/3" de cada plan. (El 3/3 de NETFLIX salio por 11.224,31:
-    // centavos del banco, que la app no modela; por eso se compara al peso con el reparto y no con ese residuo.)
+    // Lo que imprimieron los extractos: "2/3" y "3/3" de cada plan. (Los montos estan
+    // cambiados y conservan la proporcion. La ultima cuota del banco trae centavos que la app no modela: por eso
+    // se compara al peso con el reparto y no con ese residuo.)
     const reales = [
-      { nombre: 'NETFLIX', monto: 44900, n: 4, M: 3, capitales: [22450, 11225] },
-      { nombre: 'APPLE', monto: 2 * 4950, n: 36, M: 3, capitales: [4950, 4675] },
+      { nombre: 'NETFLIX', monto: 46100, n: 4, M: 3, capitales: [23050, 11525] },
+      { nombre: 'APPLE', monto: 2 * 5400, n: 36, M: 3, capitales: [5400, 5100] },
     ];
     for (const r of reales) {
       const p = sembrarPlan(db, T, 'R24 ' + r.nombre, { monto: r.monto, tasa: 0.02, n: r.n, fecha: '2026-07-06', corte: '2026-07-30' });

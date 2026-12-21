@@ -14,9 +14,9 @@ const { simularReprogramacion } = require('../../helpers/simulacionCuotas');
 
 // Reparte un saldo en `cuotas` conservando la CUOTA BASE del plan original y comprimiendo las
 // unidades sobrantes en las PRIMERAS cuotas (las siguientes a facturar). Es el modelo real del
-// banco, calibrado con el extracto de agosto-2026: NETFLIX 44.900 a 4 cuotas (base 11.225), tras
-// facturar la 1 y reprogramar a 3 en total, quedo 22.450 y luego 11.225 -- o sea 2 unidades y 1,
-// no dos mitades de 16.837,50. El residuo del redondeo lo absorbe la ULTIMA cuota, para que la
+// banco, calibrado con un extracto real (montos cambiados, misma proporcion): 46.100 a 4 cuotas (base 11.525), tras
+// facturar la 1 y reprogramar a 3 en total, quedo 23.050 y luego 11.525 -- o sea 2 unidades y 1,
+// no dos mitades de 17.287,50. El residuo del redondeo lo absorbe la ULTIMA cuota, para que la
 // suma sea EXACTAMENTE el saldo y no se pierda ni se invente un peso.
 function repartirComprimido(saldo, base, cuotas) {
   const unidades = Math.max(cuotas, Math.round(saldo / base));
@@ -36,7 +36,7 @@ function repartirComprimido(saldo, base, cuotas) {
 // factura el extracto en el ciclo efectivo (la conciliacion IA siempre lo sabe: es el valor de la
 // linea). Prueba planes de M..120 cuotas y se queda con el PRIMERO -el mas corto- cuyo reparto
 // reproduce EXACTAMENTE esa cifra. Reproducir el papel es el unico criterio verificable con un
-// extracto en la mano; si dos planes lo reproducen (44.900 con 22.450 facturados: 2 y 6 cuotas), el
+// extracto en la mano; si dos planes lo reproducen (46.100 con 23.050 facturados: 2 y 6 cuotas), el
 // siguiente extracto desempata, y por eso el resultado se le ENSENA al usuario antes de aplicar.
 // Devuelve 0 si ningun plan lo reproduce -> el llamador cae al reparto uniforme de siempre.
 function deducirPlanOriginal(tablaDe, monto, M, V, capitalExtracto) {
@@ -156,9 +156,9 @@ module.exports = function(router, ctx) {
   // NO es un reverso. Un REVERSO (devolucion) tiene otra autorizacion o fecha y SI entra a la
   // facturacion: el banco lo cobra y acredita aparte. Una ANULACION nunca entro al extracto — el
   // banco la excluye de la cuota de transacciones—, asi que en la app no debe pesar en ningun lado.
-  // Observado en el extracto de agosto-2026: MERCADOPAGO 882.000 cargado y anulado el 05/08 con la
-  // MISMA autorizacion (040844) quedo fuera de la cuota de transacciones, mientras AMAZON 80.554
-  // (auth 094377 vs 094904) si se facturo.
+  // Observado en un extracto: una compra de 790.000 cargada y anulada el mismo dia con la
+  // MISMA autorizacion quedo fuera de la cuota de transacciones, mientras otra de 75.400
+  // (cargo y credito con autorizaciones distintas) si se facturo.
   //
   // Reglas de negocio (dictadas por direccion):
   //   1. RASTRO INACTIVO: nada de borrado fisico. La fila se conserva para auditoria con anulada=1
@@ -318,7 +318,7 @@ module.exports = function(router, ctx) {
     // se bloquean porque NO se sabe repartirlos entre las k selladas y la renacida:
     //   · tercero_pagado / tercero_monto_abonado: el toggle "Recibido" y los abonos directos son de la
     //     compra COMPLETA, no por cuota. Sellar sin propagarlos RESUCITA deuda fantasma (medido: un
-    //     tercero en cero pasaba a deber +$212.913).
+    //     tercero en cero volvia a deber la compra entera).
     //   · monto_bolsillo_usd / bolsillo_cuotas USD: el traslado solo mueve COP → el reembolso USD se
     //     perdería sin traza ni saldo a favor (medido: USD $50 evaporados).
     if (c.persona_id) {
@@ -343,7 +343,7 @@ module.exports = function(router, ctx) {
     // plan), pero un extracto SIEMPRE llega despues de su corte: cuando se concilia, la reprogramacion
     // que trae el papel ya fue efectiva en el ciclo FACTURADO, no en el que corre. Sin poder decirlo,
     // el endpoint sella de mas y corre la compresion un mes -medido con NETFLIX: sellaba agosto a
-    // 11.225 y mandaba los 22.450 a septiembre, justo al reves que el banco-.
+    // 11.525 y mandaba los 23.050 a septiembre, justo al reves que el banco-.
     const Vauto = cicloConCorte(hoyLocal(), diaCorte, cortesMap);
     const V = (typeof ciclo_efectivo === 'string' && /^\d{4}-\d{2}$/.test(ciclo_efectivo)) ? ciclo_efectivo : Vauto;
     if (V > Vauto) return salir(400, { error: 'El ciclo efectivo (' + V + ') no puede ser posterior al ciclo vigente (' + Vauto + ').' });
@@ -519,7 +519,7 @@ module.exports = function(router, ctx) {
         // MODELO DEL BANCO (calibrado con el extracto de agosto-2026, NETFLIX 4->3): al reducir el
         // numero de cuotas NO re-amortiza el saldo en partes iguales. Conserva la CUOTA BASE del plan
         // original y mete las unidades sobrantes en la SIGUIENTE cuota a facturar. Observado:
-        // 11.225 / 22.450 / 11.225 -- la doble es la 2 de 3, no la ultima.
+        // 11.525 / 23.050 / 11.525 -- la doble es la 2 de 3, no la ultima.
         // Solo se activa si el llamador declaro el plan original; sin el, reparto uniforme de siempre.
         let optsHijaFinal = optsHija;
         if (interesArrastrado > 0) optsHijaFinal = Object.assign({}, optsHijaFinal || {}, { interesArrastrado });

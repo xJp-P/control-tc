@@ -6,16 +6,16 @@
 // línea SOLO con las compras de su misma moneda — USD contra valor_usd nativo, sin convertir por TRM.
 //
 // Detalle del formato (ver docs/bancos/Bancolombia_{Mastercard,Amex}.md):
-//   - Línea COP:  "13/10 NETFLIX DL $44.900 1/1 0,0000%"            (idéntica a Visa)
-//   - Línea USD:  "10/09 APPLE.COM/BILL $11,50 1/1 ... VR MONEDA ORIG 44900.0 USA"
-//     El monto facturado es el USD ($11,50); el "VR MONEDA ORIG 44900.0" es el COP original
+//   - Línea COP:  "13/10 NETFLIX DL $46.100 1/1 0,0000%"            (idéntica a Visa)
+//   - Línea USD:  "10/09 APPLE.COM/BILL $12,30 1/1 ... VR MONEDA ORIG 46100.0 USA"
+//     El monto facturado es el USD ($12,30); el "VR MONEDA ORIG 46100.0" es el COP original
 //     (informativo) — se limpia antes de extraer el monto, para no confundirlo con el cargo USD.
 
 const { parsearTabular } = require('../motorCruce');
 const { isDualExtracto } = require('../../../helpers/banco');
 
 // Limpieza específica del dual: el sub-renglón "VR MONEDA ORIG ..." y el valor en moneda origen
-// ("44900.0 USA" / "79.0 US"). Se quita ANTES de extraer el monto.
+// ("46100.0 USA" / "79.0 US"). Se quita ANTES de extraer el monto.
 const LIMPIEZA_DUAL = [
   /VR\s+MONEDA\s+ORIG.*$/i,
   /\b\d+[.,]\d+\s+[A-Z]{2,3}\b/g
@@ -62,7 +62,7 @@ module.exports = {
     return [
       'D1. EXTRACTO DUAL: Bancolombia Mastercard/Amex emite DOS estados de cuenta independientes por ciclo (uno en PESOS y otro en DOLARES), cada uno con su propio Pago Minimo y Pago Total. NO sumes ni mezcles las dos monedas: concilia cada universo por separado.',
       'D2. Las compras INTERNACIONALES (Apple, Habbo, PayPal, Hoyoverse, etc.) viven en el extracto en DOLARES, NO en el de pesos. En la app son compras con valor_usd > 0. No las reportes como faltantes en el extracto en pesos ni viceversa.',
-      'D3. "VR MONEDA ORIG <valor> USA" dentro de una linea en dolares es el valor ORIGINAL en COP (solo informativo); el monto facturado real es el USD de la linea (ej. "$11,50"). Usa el monto USD para conciliar, nunca el VR MONEDA ORIG.',
+      'D3. "VR MONEDA ORIG <valor> USA" dentro de una linea en dolares es el valor ORIGINAL en COP (solo informativo); el monto facturado real es el USD de la linea (ej. "$12,30"). Usa el monto USD para conciliar, nunca el VR MONEDA ORIG.',
       'D4. Las compras a 1 cuota muestran 0,0000% y no generan interes si se pagan al vencimiento (igual en COP y en USD). Los intereses corrientes se facturan como UN movimiento agregado el dia del corte (capitalizacion diaria); la app los aproxima por cuota, asi que una diferencia pequena va en "residual_no_explicado", no como discrepancia.',
       'D5. tasas_intl_extracto debe ser {} (vacio): Bancolombia Mastercard/Amex NO cobran el cargo "INT INTL" estilo Visa. El interes sobre compras en USD solo se cobra (en el extracto en dolares) si el saldo no se paga al vencimiento, no como un cargo automatico por ser internacional.'
     ];

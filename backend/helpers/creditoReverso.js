@@ -7,10 +7,10 @@
 // el reverso como dinero que ENTRA, imputándolo a la deuda más vieja exigible (el mismo waterfall
 // oldest-first que rige los abonos, confirmado con el banco el 7-jul-2026).
 //
-// Caso real que lo destapó (AMAZON COM #735, $80.554 del 02-ago, reversada días después): el banco
-// bajó el pago mínimo exigible de JULIO en esos $80.554, mientras la app los había descontado de
+// Caso que lo destapó (una compra de $75.400 de principios de agosto, reversada días después): el banco
+// bajó el pago mínimo exigible de JULIO en esos $75.400, mientras la app los había descontado de
 // AGOSTO. El total cuadraba; la distribución por ciclo no. Pagando lo que decía la app se giraban
-// $80.554 de más.
+// $75.400 de más.
 //
 // EL MODELO. Se separa lo VISUAL de lo CONTABLE:
 //   · la compra conserva `reversada=1` y su badge "Reversada" — nunca vuelve a parecer normal —

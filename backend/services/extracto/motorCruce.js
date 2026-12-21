@@ -4,13 +4,13 @@
 // el emparejamiento por Monto (±tol) AND Fecha (±1 día) AND Descripción (Dice ≥ umbral), con pool.
 //
 // Piezas reutilizables (comunes a los extractos colombianos), antes en services/matcher.js:
-//   - parseMontoCol: formato numérico colombiano ("43.440,78" -> 43440.78).
+//   - parseMontoCol: formato numérico colombiano ("41.250,78" -> 41250.78).
 //   - normalizarDesc + dice: similitud de descripción robusta a orden/typos.
 //   - fechaCercana: comparación de fecha con tolerancia (desfase de corte ±1 día).
 //   - parsearTabular: parser de layout TABULAR parametrizable (lo usan las estrategias tabulares).
 //   - cruzar: el algoritmo de pool greedy (asignación 1:1).
 
-// Parsea un monto en formato colombiano a número. "43.440,78" -> 43440.78 ; "44.900" -> 44900.
+// Parsea un monto en formato colombiano a número. "41.250,78" -> 41250.78 ; "46.100" -> 46100.
 function parseMontoCol(s) {
   let t = String(s).replace(/[$\s]/g, '');
   if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); // coma = decimal, puntos = miles
@@ -76,9 +76,9 @@ function parsearTabular(texto, opts) {
   const montoMin = opts.montoMin != null ? opts.montoMin : 1;
   const parsearFecha = (typeof opts.parsearFecha === 'function') ? opts.parsearFecha : parsearFechaDDMM;
   const out = [];
-  // Montos: (a) CON $ de cualquier tamaño ("$44.900", "$11,75", "$236"); (b) sin $ pero con
-  // separador de miles ("287.890,49"); (c) decimal pequeño sin $ ("11,75", USD). NO se toma un
-  // entero largo suelto sin $ ni separador (ej. "37627409", una referencia de PayPal en la
+  // Montos: (a) CON $ de cualquier tamaño ("$46.100", "$12,30", "$236"); (b) sin $ pero con
+  // separador de miles ("215.300,49"); (c) decimal pequeño sin $ ("12,30", USD). NO se toma un
+  // entero largo suelto sin $ ni separador (ej. "12345678", una referencia de PayPal en la
   // descripcion), que antes se confundia con el monto.
   const reMontoG = /(\$\s?\d+(?:\.\d{3})*(?:,\d{1,2})?|\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,3},\d{1,2})/g;
   String(texto || '').split(/\r?\n/).forEach(raw => {
@@ -115,7 +115,7 @@ function parsearTabular(texto, opts) {
     if (!montos.length) return;
     const monto = Math.max.apply(null, montos);
     const desc = limpia
-      .replace(/\$\s?\d[\d.,]*/g, ' ')                         // cualquier monto con $ (incl. USD "$11,50")
+      .replace(/\$\s?\d[\d.,]*/g, ' ')                         // cualquier monto con $ (incl. USD "$12,30")
       .replace(/\$?\s?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?/g, ' ') // montos con miles
       .replace(/\b\d{4,}(?:,\d{1,2})?\b/g, ' ')               // enteros largos
       .replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ0-9\s*&./-]/g, ' ')

@@ -607,19 +607,19 @@ const F7 = {
     const GRUPO = 'g-test';
     const compras = [
       { id: 501, descripcion: 'COMERCIO A', ciclo: '2026-07', valor_cop: 400000, grupo_id: GRUPO, persona_id: 1, tarjeta_id: 4, fecha: '2026-07-30' },
-      { id: 502, descripcion: 'COMERCIO A', ciclo: '2026-07', valor_cop: 277853, grupo_id: GRUPO, persona_id: 2, tarjeta_id: 4, fecha: '2026-07-30' },
-      { id: 503, descripcion: 'COMERCIO B', ciclo: '2026-07', valor_cop: 39800, grupo_id: null, persona_id: null, tarjeta_id: 4, fecha: '2026-07-26' },
+      { id: 502, descripcion: 'COMERCIO A', ciclo: '2026-07', valor_cop: 265400, grupo_id: GRUPO, persona_id: 2, tarjeta_id: 4, fecha: '2026-07-30' },
+      { id: 503, descripcion: 'COMERCIO B', ciclo: '2026-07', valor_cop: 37600, grupo_id: null, persona_id: null, tarjeta_id: 4, fecha: '2026-07-26' },
     ];
     const resultadoIa = {
-      conciliacion_pago_minimo: { pago_minimo_extracto: 3539098, pago_minimo_app: 4207929, diferencia: 668831, explicacion: ['linea de prueba'] },
+      conciliacion_pago_minimo: { pago_minimo_extracto: 3412650, pago_minimo_app: 4096900, diferencia: 684250, explicacion: ['linea de prueba'] },
       pagos_detectados: [],
       discrepancias: [
         { tipo: 'otro', severidad: 'media', descripcion: 'parte de compra dividida', valor_extracto: 0, valor_app: 400000, impacto_pago_minimo: -400000,
           accion_sugerida: { operacion: 'mover_ciclo', parametros: { compra_id: 501, ciclo: '2026-08' } } },
-        { tipo: 'monto_erroneo', severidad: 'alta', descripcion: 'valor distinto', valor_extracto: 39900, valor_app: 39800, impacto_pago_minimo: 500000,
-          accion_sugerida: { operacion: 'editar_valor', parametros: { compra_id: 503, valor_cop: 39900 } } },
-        { tipo: 'pago_minimo_oficial', severidad: 'media', descripcion: 'cifra del extracto', valor_extracto: 3539098, valor_app: 4207929,
-          accion_sugerida: { operacion: 'fijar_pago_minimo_oficial', parametros: { pago_minimo: 3539098, ciclo: '2026-07' } } },
+        { tipo: 'monto_erroneo', severidad: 'alta', descripcion: 'valor distinto', valor_extracto: 37650, valor_app: 37600, impacto_pago_minimo: 500000,
+          accion_sugerida: { operacion: 'editar_valor', parametros: { compra_id: 503, valor_cop: 37650 } } },
+        { tipo: 'pago_minimo_oficial', severidad: 'media', descripcion: 'cifra del extracto', valor_extracto: 3412650, valor_app: 4096900,
+          accion_sugerida: { operacion: 'fijar_pago_minimo_oficial', parametros: { pago_minimo: 3412650, ciclo: '2026-07' } } },
       ],
     };
     const props = { resultado: resultadoIa, isMock: false, tarjetaId: 4, ciclo: '2026-07',
@@ -741,13 +741,13 @@ const F7 = {
         if (metodo === 'GET' && u.indexOf('/compras?') !== -1) {
           datos = [{ id: 601, descripcion: 'NETFLIX', diferida_id: 71, ciclo: '2026-07', tarjeta_id: 4 }];
         } else if (metodo === 'GET' && u.indexOf('/diferidas/71') !== -1) {
-          datos = { id: 71, num_cuotas: caso.cortes.length, monto: 44900, compra_id: 601,
-            amortizacion: caso.cortes.map((fc, i) => ({ numCuota: i + 1, fechaCorte: fc, cuotaCapital: 44900 / caso.cortes.length })) };
+          datos = { id: 71, num_cuotas: caso.cortes.length, monto: 46100, compra_id: 601,
+            amortizacion: caso.cortes.map((fc, i) => ({ numCuota: i + 1, fechaCorte: fc, cuotaCapital: 46100 / caso.cortes.length })) };
         }
         return Promise.resolve({ ok: true, json: () => Promise.resolve(datos) });
       };
       const dRepro = { tipo: 'cuota_reprogramada', severidad: 'media', descripcion: 'el banco comprimio la cuota',
-        valor_extracto: 22450, valor_app: 14967, compra_id: 601,
+        valor_extracto: 23050, valor_app: 15367, compra_id: 601,
         accion_sugerida: { operacion: 'reprogramar_cuotas', parametros: { compra_id: 601, num_cuotas: 3 } } };
       const sC = semilla.slice();
       sC[0] = { d: dRepro, idx: 0 };
@@ -787,9 +787,9 @@ const F7 = {
         notas.push('FALLO [REPRO/ciclo efectivo]: viaja ciclo_efectivo=' + JSON.stringify(cu.ciclo_efectivo) + ' en vez de ' + props.ciclo +
           ' -> el backend sella un mes de mas y corre la compresion al mes siguiente');
       }
-      if (Number(cu.capital_cuota_extracto) !== 22450) {
+      if (Number(cu.capital_cuota_extracto) !== 23050) {
         notas.push('FALLO [REPRO/capital del extracto]: viaja capital_cuota_extracto=' + JSON.stringify(cu.capital_cuota_extracto) +
-          ' en vez de 22450 -> sin esa cifra el backend no puede deducir el plan original del banco y reparte uniforme');
+          ' en vez de 23050 -> sin esa cifra el backend no puede deducir el plan original del banco y reparte uniforme');
       }
       if (Number(cu.num_cuotas_nuevas) !== 3) {
         notas.push('FALLO [REPRO/total]: viaja num_cuotas_nuevas=' + JSON.stringify(cu.num_cuotas_nuevas) + ' en vez de 3');
@@ -845,7 +845,7 @@ function fixtureDataF8(over) {
   // Caso REAL que motivo el rediseno de la card (julio de la Visa): se aparto dinero y ya se abono
   // mas que eso al extracto, asi que el NETO esta saturado en 0. Con el neto como valor principal,
   // la card se quedaba clavada en $0 mientras el usuario seguia apartando.
-  d.saldoBolsilloBruto = 534078; d.saldoBolsilloAbonado = 1400000; d.saldoBolsillo = 0;
+  d.saldoBolsilloBruto = 412300; d.saldoBolsilloAbonado = 1250000; d.saldoBolsillo = 0;
   return Object.assign(d, over || {});
 }
 const TARJETA_F8 = { id: 4, nombre: 'Tarjeta F8', dia_corte: 30, banco: 'Bancolombia', franquicia: 'Visa',
@@ -855,13 +855,13 @@ const TARJETA_F8 = { id: 4, nombre: 'Tarjeta F8', dia_corte: 30, banco: 'Bancolo
 // mismo texto un aserto no podria decir en cual de las dos esta mirando.
 const COMPRAS_F8 = [
   { id: 901, fecha: '2026-08-05', descripcion: 'COMPRA NORMAL F8', valor_cop: 120000, estado: 'pendiente', ciclo: '2026-08', notas: null, monto_abonado: 0, monto_bolsillo: 0, persona_id: null },
-  { id: 902, fecha: '2026-08-04', descripcion: 'CUOTA SELLADA COMPRA F8', valor_cop: 11225, estado: 'pendiente', ciclo: '2026-08', notas: 'Cuota 1/3 sellada por reprogramacion de saldo (4->3)', monto_abonado: 0, monto_bolsillo: 0, persona_id: null },
-  { id: 903, fecha: '2026-08-03', descripcion: 'SALDO RENACIDO F8', valor_cop: 33675, estado: 'diferida', ciclo: '2026-08', notas: 'Saldo reprogramado', sin_gracia_cuota1: 1, diferida_id: 801, cuota_num: 1, cuotas_total: 2, monto_abonado: 0, monto_bolsillo: 0, persona_id: null },
+  { id: 902, fecha: '2026-08-04', descripcion: 'CUOTA SELLADA COMPRA F8', valor_cop: 11525, estado: 'pendiente', ciclo: '2026-08', notas: 'Cuota 1/3 sellada por reprogramacion de saldo (4->3)', monto_abonado: 0, monto_bolsillo: 0, persona_id: null },
+  { id: 903, fecha: '2026-08-03', descripcion: 'SALDO RENACIDO F8', valor_cop: 34575, estado: 'diferida', ciclo: '2026-08', notas: 'Saldo reprogramado', sin_gracia_cuota1: 1, diferida_id: 801, cuota_num: 1, cuotas_total: 2, monto_abonado: 0, monto_bolsillo: 0, persona_id: null },
   { id: 904, fecha: '2026-08-02', descripcion: 'COMPRA TERCERO F8', valor_cop: 50000, estado: 'pendiente', ciclo: '2026-08', notas: null, monto_abonado: 0, monto_bolsillo: 0, persona_id: 7, persona_nombre: 'Tercero F8', persona_color: '#ff0000' },
   // ANULADA por el banco: la neutralizacion la deja en 'pagado' con monto_abonado = valor (asi su
   // deuda es CERO en toda consulta sin tocar ninguna), que es exactamente la forma que la tabla
   // interpretaba como "Pagado". El cargo NUNCA entro a la facturacion: no es algo que se pagara.
-  { id: 905, fecha: '2026-08-01', descripcion: 'COMPRA ANULADA F8', valor_cop: 882000, estado: 'pagado', ciclo: '2026-08', notas: 'Anulada por el banco (no entro al extracto)', monto_abonado: 882000, monto_bolsillo: 0, persona_id: null, anulada: 1 },
+  { id: 905, fecha: '2026-08-01', descripcion: 'COMPRA ANULADA F8', valor_cop: 790000, estado: 'pagado', ciclo: '2026-08', notas: 'Anulada por el banco (no entro al extracto)', monto_abonado: 790000, monto_bolsillo: 0, persona_id: null, anulada: 1 },
 ];
 const DIFERIDAS_F8 = [
   { id: 801, etiqueta: 'PLAN LIBRE F8', monto: 300000, tasa_mv: 0.02, num_cuotas: 3, fecha_compra: '2026-08-01',
@@ -873,9 +873,9 @@ const DIFERIDAS_F8 = [
     es_de_tercero: false, persona_id: null, monto_bolsillo: 0, bolsillo_por_cuota: {},
     bloqueo_banco: 'RappiCard no permite cambiar las cuotas de un extracto ya cerrado (2025-11).',
     es_usd_pura: false, tiene_abono_parcial: false, tercero_con_reembolso: false, reprog_total: null },
-  { id: 'sellada-902', _sellada: true, etiqueta: 'CUOTA SELLADA DIF F8', fecha_compra: '2026-08-04', cuotaCorte: 11225,
-    saldoActual: 11225, cuotasRestantes: 0, ciclos: ['2026-08'], cuota_num_sellada: 1, reprog_total_sellada: 3,
-    estado_sellada: 'pendiente', es_de_tercero: false, persona_id: null, compra_id: 902, valor_cop: 11225,
+  { id: 'sellada-902', _sellada: true, etiqueta: 'CUOTA SELLADA DIF F8', fecha_compra: '2026-08-04', cuotaCorte: 11525,
+    saldoActual: 11525, cuotasRestantes: 0, ciclos: ['2026-08'], cuota_num_sellada: 1, reprog_total_sellada: 3,
+    estado_sellada: 'pendiente', es_de_tercero: false, persona_id: null, compra_id: 902, valor_cop: 11525,
     interes_sellado: 0, monto_bolsillo: 0, bolsillo_por_cuota: {} },
 ];
 
@@ -946,7 +946,7 @@ const F8 = {
     // La card muestra el BRUTO apartado en grande; el neto saturado baja al detalle, junto a los
     // abonos que lo explican. Si se vuelve a poner el neto arriba, con este escenario la card
     // marcaria $0 -que es el defecto que el usuario reporto- y estos tres asertos lo dicen.
-    if (t1.indexOf('$534.078') === -1) notas.push('FALLO: la card "Saldo en Bolsillo" no muestra el BRUTO apartado ($534.078) como valor principal');
+    if (t1.indexOf('$412.300') === -1) notas.push('FALLO: la card "Saldo en Bolsillo" no muestra el BRUTO apartado ($412.300) como valor principal');
     if (t1.indexOf('Queda apartado') === -1) notas.push('FALLO: el panel no desglosa "Queda apartado" (el neto saturado) -> se pierde la lectura de cuanto queda tras los abonos');
     if (t1.indexOf('Abonado al extracto') === -1) notas.push('FALLO: el panel no muestra los abonos, que son los que explican por que el neto es menor que lo apartado');
 
@@ -966,7 +966,7 @@ const F8 = {
     // ── Una compra ANULADA no se lee "Pagado" ────────────────────────────────
     // El endpoint de anular neutraliza la fila (estado 'pagado' + monto_abonado = valor) para que su
     // deuda sea cero sin tocar ninguna consulta, y por esa puerta la tabla la anunciaba como pagada:
-    // el usuario leia que habia pagado 882.000 que el banco nunca le cobro. Anulacion y reverso son
+    // el usuario leia que habia pagado 790.000 que el banco nunca le cobro. Anulacion y reverso son
     // caminos distintos (misma autorizacion y fecha vs otra), asi que el badge tambien es propio.
     let filaAnulada = null;
     recorrerArbol(r1.arbol, n => { if (!filaAnulada && n.type === 'tr' && textoDe(n).indexOf('COMPRA ANULADA F8') !== -1) filaAnulada = n; });
@@ -1001,7 +1001,7 @@ const F8 = {
     if (!bloqueados.length) notas.push('FALLO: la diferida con bloqueo_banco no muestra el motivo del banco en su boton');
     if (bloqueados.some(d => !d)) notas.push('FALLO: el boton con el motivo del banco quedo HABILITADO -> ofrece algo que el backend rechaza con 403');
     // La fila SELLADA inyectada tiene que mostrar su saldo real, no un 0 fijo.
-    if (t1.indexOf('$11.225') === -1) notas.push('FALLO: la cuota sellada impaga no muestra su saldo real ($11.225) en Diferidas');
+    if (t1.indexOf('$11.525') === -1) notas.push('FALLO: la cuota sellada impaga no muestra su saldo real ($11.525) en Diferidas');
 
     // ── b) ciclo PAGADO: la sellada pasa a ser historial y se retira de Compras ──
     try {
@@ -1018,7 +1018,7 @@ const F8 = {
     // bajo un principal de $0 no explica nada. El calculo de ese cero lo vigila R8, contra la BD;
     // aqui solo se comprueba que la card no pinte un desglose incongruente cuando llega asi.
     try {
-      const r2b = dibujarCardResumen(raiz, { data: { saldoBolsilloBruto: 0, saldoBolsillo: 0, saldoBolsilloAbonado: 1400000 } });
+      const r2b = dibujarCardResumen(raiz, { data: { saldoBolsilloBruto: 0, saldoBolsillo: 0, saldoBolsilloAbonado: 1250000 } });
       const t2b = textoDe(r2b.arbol);
       if (t2b.indexOf('Queda apartado') !== -1 || t2b.indexOf('Abonado al extracto') !== -1) {
         notas.push('FALLO: con el bolsillo en 0 la card sigue desglosando abonos/neto -> desglose vacio sobre un principal de $0');
@@ -2696,8 +2696,8 @@ const F14 = {
     const notas = [];
     const cifras = {};
     // Escenario SEMBRADO (criterio de R6/R8/F8), y es el caso real que destapo el sprint: NETFLIX de
-    // 44.900 que la app tiene a 3 cuotas y el banco venia de un plan de 4 (cuota base 11.225).
-    const item = { id: 71, compra_id: 678, etiqueta: 'NETFLIX', monto: 44900, tasa_mv: 0.021285, num_cuotas: 3,
+    // 46.100 que la app tiene a 3 cuotas y el banco venia de un plan de 4 (cuota base 11.525).
+    const item = { id: 71, compra_id: 678, etiqueta: 'NETFLIX', monto: 46100, tasa_mv: 0.021285, num_cuotas: 3,
       amortizacion: [
         { numCuota: 1, fechaCorte: '2026-07-30', cuotaCapital: 14966.67 },
         { numCuota: 2, fechaCorte: '2026-08-30', cuotaCapital: 14966.67 },
@@ -2772,12 +2772,12 @@ const F14 = {
       }
       if (Number(Bp.payload.num_cuotas_original) !== 4) {
         notas.push('FALLO [B/plan original]: viaja num_cuotas_original=' + JSON.stringify(Bp.payload.num_cuotas_original) + ' en vez de 4 ' +
-          '-> la cuota base saldria del plan de la app (14.967) y no del banco (11.225)');
+          '-> la cuota base saldria del plan de la app (15.367) y no del banco (11.525)');
       }
-      // Y lo que ENSEÑA antes de aplicar: con el original en 4 la cuota base es 11.225. Si la
+      // Y lo que ENSEÑA antes de aplicar: con el original en 4 la cuota base es 11.525. Si la
       // pantalla no lo dice, el usuario confirma a ciegas un reparto que no puede prever.
-      if (String(Bp.texto || '').indexOf('11.225') === -1) {
-        notas.push('FALLO [B/vista previa]: la confirmacion no muestra la cuota base 11.225 que implica el plan original declarado: ' + String(Bp.texto || '').slice(0, 200));
+      if (String(Bp.texto || '').indexOf('11.525') === -1) {
+        notas.push('FALLO [B/vista previa]: la confirmacion no muestra la cuota base 11.525 que implica el plan original declarado: ' + String(Bp.texto || '').slice(0, 200));
       }
     }
 

@@ -6,8 +6,8 @@
 // forma y su ORDEN exactos, y el contrato que se ve desde fuera no cambia ni un apice.
 // Margen que el pago de un extracto puede desviarse del mínimo estimado y aun así darse por completo.
 // Existe porque el estimado NO puede ser exacto por diseño (el banco cobra interés sobre la cuota ya
-// facturada hasta el día del pago). Calibrado con 10 extractos reales: los desfases medidos van de
-// −$1.628 a +$1.060. Un abono parcial de verdad es de otro orden de magnitud y queda fuera.
+// facturada hasta el día del pago). Calibrado con 10 extractos reales: los desfases medidos quedan
+// por debajo de los $2.000. Un abono parcial de verdad es de otro orden de magnitud y queda fuera.
 const TOLERANCIA_PAGO_COP = 2000;
 const { calcExtracto } = require('../../engine/extracto');
 

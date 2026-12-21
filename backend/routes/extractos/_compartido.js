@@ -12,8 +12,8 @@ const { limpiarBolsilloDiferidasSueltas } = require('../../helpers/bolsillo');
 const { getCorteCustom } = require('../../helpers/cortes');
 // Margen que el pago de un extracto puede desviarse del mínimo estimado y aun así darse por completo.
 // Existe porque el estimado NO puede ser exacto por diseño (el banco cobra interés sobre la cuota ya
-// facturada hasta el día del pago). Calibrado con 10 extractos reales: los desfases medidos van de
-// −$1.628 a +$1.060. Un abono parcial de verdad es de otro orden de magnitud y queda fuera.
+// facturada hasta el día del pago). Calibrado con 10 extractos reales: los desfases medidos quedan
+// por debajo de los $2.000. Un abono parcial de verdad es de otro orden de magnitud y queda fuera.
 const TOLERANCIA_PAGO_COP = 2000;
 const { hoyLocal } = require('../../helpers/dates');
 const { calcExtracto } = require('../../engine/extracto');
@@ -96,7 +96,7 @@ module.exports = function(db, logAction, tjNombre) {
       // sin conciliar dejaba al usuario ante un estimado que se sabe imperfecto por diseño (el banco
       // cobra interés sobre la cuota facturada hasta el día del pago, dato del futuro — ver
       // docs/bancos/RappiCard_Visa.md §4.3.2) y el extracto NO sellaba al pagar el valor REAL del banco.
-      // El backtesting de 10 extractos midió esos desfases entre −$1.628 y +$1.060, así que $2.000
+      // El backtesting de 10 extractos midió esos desfases, todos por debajo, así que $2.000
       // los cubre con holgura sin tragarse un abono parcial de verdad (que es de otro orden).
       const yaHabiaOficial = pagoMinimoOficial(db, ext.tarjeta_id, ext.ciclo) != null;
       const faltante = minimoRef - nuevoMontoPagado;
@@ -105,7 +105,7 @@ module.exports = function(db, logAction, tjNombre) {
       // el mínimo pone en mora la obligación COMPLETA. Ahí queda solo un epsilon para el redondeo
       // (la cifra oficial trae centavos: $90.000,40 vs los $90.000 que el usuario teclea).
       // Piso RELATIVO además del absoluto: sin él, un ciclo cuyo mínimo es de por sí menor a $2.000
-      // (ej. la cuota 1/5 de $1.180 del experimento) se sellaba entero con un pago simbólico.
+      // (ej. una sola cuota de $1.500) se sellaba entero con un pago simbólico.
       const banda = yaHabiaOficial ? 1 : Math.min(TOLERANCIA_PAGO_COP, Math.round(minimoRef * 0.02));
       const dentroTolerancia = faltante > 0 && faltante <= banda;
       const pagadoCompleto = (nuevoMontoPagado >= minimoRef) || dentroTolerancia || sellarFactura;

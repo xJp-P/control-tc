@@ -53,7 +53,7 @@ module.exports = function(db) {
     // ciclo de SU corte, no al de la compra. Sumar el cache `monto_bolsillo` al ciclo de la compra
     // -como se hacia antes- rompe por los DOS lados: infla el mes de la compra con dinero de cuotas
     // futuras y deja ese dinero fuera del mes que le toca. Medido en la BD real: junio mostraba
-    // $287.332 incluyendo $148.030 que son de cuotas de JULIO, y julio no los veia.
+    // tambien lo apartado para cuotas de JULIO (la mitad del total), y julio no lo veia.
     // Es el MISMO criterio que ya seguian los avances mas abajo (bolsillo_cuotas_avance filtrado por
     // la cuota del ciclo, nunca avances.monto_bolsillo).
     //
@@ -108,7 +108,7 @@ module.exports = function(db) {
     // monto_abonado = valor_cop- pone a CERO la deuda propia en todas las consultas sin tocar ninguna,
     // pero NO sirve aqui: lo que un tercero debe no se mide restando `monto_abonado` (eso es lo que el
     // usuario le abona al banco, no lo que el deudor le reembolsa), asi que la compra seguia contando
-    // entera. Medido con MERCADOPAGO #737: la card "Me Deben" cargaba $882.000 que el banco nunca
+    // entera. Medido con una compra anulada: la card "Me Deben" cargaba su valor entero, que el banco nunca
     // facturo. `routes/terceros.js` ya filtraba desde v6.4.0 -- esta es la otra mitad de la duplicacion
     // deliberada de esa formula, y por eso las dos vistas se contradecian en la misma pantalla.
     // La consulta de DIFERIDAS del corte no lo necesita: exige estado='diferida' (la anulada queda en

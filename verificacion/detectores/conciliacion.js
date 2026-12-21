@@ -146,7 +146,7 @@ const R7 = {
         break;
       }
       // SIEMBRA (mismo criterio que R6): un ABONO PARCIAL del usuario sobre el ciclo anterior deja
-      // este escenario sin candidatos —paso en ago-2026 con el pago de 1.400.000 sobre la Visa de
+      // este escenario sin candidatos —paso en ago-2026 con un pago parcial sobre la Visa de
       // julio— y el invariante del bloque 8 se quedaba sin probar. Como se trabaja sobre una COPIA,
       // se retira ese abono del candidato en vez de declarar el caso caducado, que es lo que la
       // regla madre prohibe: un invariante sin comprobar es un hueco silencioso.
@@ -186,7 +186,7 @@ const R7 = {
       const mv = rm.j;
       // El cebo debe ser una compra SIN GEMELAS: detectarReversos cruza por monto (+-$2) y
       // descripcion difusa, asi que con varias compras identicas (el caso real "APPLE.COM/BILL
-      // $44.900", que se repite cuatro veces) todas puntuan igual y el match cae en cualquiera de
+      // $46.100", que se repite cuatro veces) todas puntuan igual y el match cae en cualquiera de
       // ellas. El detector acierta -emite el reverso- pero apunta a la hermana, y el aserto de
       // identidad fallaba por una ambiguedad de los DATOS, no del codigo.
       const cRev = db.prepare(

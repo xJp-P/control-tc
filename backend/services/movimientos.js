@@ -74,7 +74,7 @@ function desgloseIntereses(db, tarjetaId, ciclo, calc) {
       interes: { periodo: r2(periodo), cuota_facturada_hasta_pago: r2(cuotaFact), cuota1_diferido: r2(diferido1), arrastre: r2(arrastre), total: r2(f.interesTotal) },
     };
     // Calendario IRREGULAR del banco (reprogramaciones): se manda tal cual, para que la IA describa el
-    // plan desde el dato ("4.950 / 4.675") y no desde un supuesto ("dos cuotas iguales").
+    // plan desde el dato ("5.400 / 5.100") y no desde un supuesto ("dos cuotas iguales").
     if (opts && opts.capitalPorCuota) plan.calendario_capital = tabla.map(r => r2(r.cuotaCapital));
     planes.push(plan);
   });

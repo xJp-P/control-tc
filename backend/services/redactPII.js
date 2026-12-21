@@ -56,7 +56,7 @@ function redactarPII(textoOriginal, perfil) {
   });
 
   // Ciudad y departamento: se redactan SOLO cuando ocupan su propia línea (encabezado del
-  // extracto), no cuando aparecen dentro del nombre de un comercio (ej. "BELLA PIEL MONTERIA").
+  // extracto), no cuando aparecen dentro del nombre de un comercio (ej. "TIENDA LA QUINTA BOGOTA").
   [perfil.ciudad, perfil.departamento].forEach(v => {
     if (!v || !String(v).trim()) return;
     const pat = patronFlexible(v);

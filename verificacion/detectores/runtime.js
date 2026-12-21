@@ -570,7 +570,7 @@ const R5 = {
 // pertenece al ciclo de SU corte. El dashboard sumaba el cache `monto_bolsillo` -el total de TODAS
 // las cuotas- al ciclo de la COMPRA, y eso rompia por los dos lados a la vez: inflaba el mes de la
 // compra con dinero de cuotas futuras y dejaba ese dinero fuera del mes al que pertenece. Medido en
-// la BD real antes del arreglo: junio mostraba $287.332 con $148.030 que eran de JULIO, y julio no
+// la BD real antes del arreglo: junio mostraba tambien lo apartado para JULIO, y julio no
 // los veia. La segunda mitad de la regla la puso el PO: con el extracto ya PAGADO el bolsillo
 // cumplio su fin y no debe seguir contando.
 //

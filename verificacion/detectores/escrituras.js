@@ -175,7 +175,7 @@ const R6 = {
           !!ext.tiene_oficial, 'tiene_oficial=' + ext.tiene_oficial);
         // Se paga el FALTANTE menos 500, no el minimo completo: si el extracto ya traia abonos
         // (un pago parcial del usuario), pagar el minimo entero lo sella de largo y el aserto medía
-        // otra cosa. Paso en ago-2026 con el pago parcial de 1.400.000 sobre la Visa de julio.
+        // otra cosa. Paso en ago-2026 con un pago parcial sobre la Visa de julio.
         const yaAbonado = Number(ext.monto_pagado || 0);
         const faltante = Number(ext.pago_minimo) - yaAbonado;
         chk('el extracto elegido deja un faltante > 500 con que probar la banda', faltante > 500,
@@ -428,7 +428,7 @@ const R9 = {
 // POR QUE EXISTE: anular no borra la fila -el rastro es auditable-, la NEUTRALIZA: estado 'pagado'
 // con monto_abonado = valor_cop. Eso pone su deuda a CERO en toda consulta sin tocar ninguna... y
 // por eso es una trampa: donde la deuda NO se mide restando `monto_abonado`, la compra sigue
-// contando entera. Paso de verdad: la card "Me Deben" cargaba $882.000 de una compra que el banco
+// contando entera. Paso de verdad: la card "Me Deben" cargaba $790.000 de una compra que el banco
 // anulo y nunca facturo, mientras la pestaña Terceros -que si filtra desde v6.4.0- decia otra cosa.
 // Las dos vistas se contradecian en la misma pantalla, que es el sintoma clasico de la duplicacion
 // deliberada de esa formula.

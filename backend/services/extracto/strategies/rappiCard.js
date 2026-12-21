@@ -27,11 +27,11 @@ const { parsearTabular, parseMontoCol } = require('../motorCruce');
 // ESTE ciclo y es lo que el motor compara — las cuotas de diferida se cruzan por `campo_monto:'capital'`
 // (v4.3.2) y en una compra de contado ambos valores coinciden, así que sirve para los dos casos.
 const RE_FECHA_ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
-// El monto DEBE traer "$" o separador de miles. Sin esa exigencia, un entero pelado ("37627409", un
+// El monto DEBE traer "$" o separador de miles. Sin esa exigencia, un entero pelado ("12345678", un
 // numero de referencia) contaba como monto: la descripcion del comercio SI se parte en varias lineas
-// (en el PDF real "BFINITY BITFI" / "TECHNOLO"), asi que un fragmento numerico se colaria ANTES de los
+// (por ejemplo "COMERCIO DEMO" / "TECHNOLO"), asi que un fragmento numerico se colaria ANTES de los
 // montos reales y desplazaria montos[1] del capital facturado al valor de la transaccion. Es la misma
-// clase de bug que se corrigio en el parser tabular en v4.3.0 (caso "PAYPAL *HABBO 37627409").
+// clase de bug que se corrigio en el parser tabular en v4.3.0 (caso "PAYPAL *TIENDA 12345678").
 const RE_MONTO_SOLO = /^(?:\$\s*(-)?\s*\d[\d.]*(?:,\d{1,2})?|(-)?\s*\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?)$/;
 const RE_PCT_SOLO = /^\d{1,2}[.,]?\d{0,4}\s*%$/;
 const RE_CUOTAS = /^(\d{1,3})\s*(?:de|\/)\s*(\d{1,3})$/i;
@@ -51,12 +51,12 @@ function parsearVertical(texto, opts) {
     for (let j = i + 1; j < lineas.length && campos.length < 10; j++) {
       if (RE_FECHA_ISO.test(lineas[j])) break;
       // `sep` = el PDF traía un espacio al final de este trozo, así que la palabra NO venía cortada
-      // ("BFINITY BITFI " + "TECHNOLO"). Sin espacio final es un corte a mitad de palabra y hay que
+      // ("COMERCIO DEMO " + "TECHNOLO"). Sin espacio final es un corte a mitad de palabra y hay que
       // pegar los trozos directos ("Topper*Phantom-" + "Walle").
       if (lineas[j]) campos.push({ v: lineas[j], sep: /\s$/.test(crudas[j]) });
     }
     // La descripción del comercio SE PARTE en varias líneas cuando no cabe en la celda (confirmado en
-    // los PDF reales: "Topper*Phantom-" + "Walle", "BFINITY BITFI " + "TECHNOLO"). Se concatenan TODAS
+    // los PDF reales, por ejemplo "Juego*Fantasma-" + "Verde" y "COMERCIO DEMO " + "TECHNOLO"). Se concatenan TODAS
     // las líneas de texto que preceden al primer campo numérico; quedarse con la primera truncaba el
     // nombre y debilitaba el cruce por descripción (Dice) contra la compra de la app.
     const partesDesc = [];
@@ -373,11 +373,11 @@ module.exports = {
     // "Pago alternativo*" no deben impedir el match por una diferencia tipográfica.
     const norm = (s) => String(s).toLowerCase().replace(/ /g, ' ').replace(/[\s:*]+$/, '').replace(/\s+/g, ' ').trim();
     // El monto DEBE venir en formato colombiano estricto (miles de 3 en 3). Sin esa exigencia,
-    // "$320.582.14" (el PDF imprime algunos ceros como "$0.00", con punto decimal) se leería como
-    // 32.058.214 — cien veces el valor — porque parseMontoCol trata todos los puntos como miles.
+    // "$300.450.14" (el PDF imprime algunos ceros como "$0.00", con punto decimal) se leería como
+    // 30.045.014 — cien veces el valor — porque parseMontoCol trata todos los puntos como miles.
     const RE_IMPORTE = /^\$\s*(-)?\s*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)$/;
     // Otra etiqueta del encabezado corta la búsqueda. CRÍTICO: "Pago alternativo" está a solo 3 líneas
-    // de "Pago mínimo" y vale 3,3 veces menos ($96.174 vs $320.582 en julio); si el importe propio no
+    // de "Pago mínimo" y vale 3,3 veces menos ($90.135 vs $300.450); si el importe propio no
     // matcheara por cualquier variación de render, la ventana caería sobre ÉL y se guardaría como
     // mínimo oficial un número plausible pero peligrosamente bajo. Al cortar, se cae a la segunda
     // aparición de la etiqueta (el bloque "Detalle pago mínimo"), que trae el MISMO valor correcto.

@@ -47,9 +47,9 @@ module.exports = {
   // celda TRES veces en el texto extraido, y las etiquetas viven en una linea distinta a sus
   // importes. Las dos cifras se leen asi:
   //
-  //   [10] 30 jun - 30 jul. 2026 $ 30.613.000,00 $ 30.613.000,00 $ 30.613.000,00   <- Pago Total
+  //   [10] 30 jun - 30 jul. 2026 $ 28.400.000,00 $ 28.400.000,00 $ 28.400.000,00   <- Pago Total
   //   [12] Pagar antes de: Pago mínimo:
-  //   [14] Disponible: $ 0,00 ago. 18, 2026 (x3) $ 3.539.098,00 $ 3.539.098,00 $ 3.539.098,00
+  //   [14] Disponible: $ 0,00 ago. 18, 2026 (x3) $ 3.412.650,00 $ 3.412.650,00 $ 3.412.650,00
   //
   // OJO con la trampa de la linea del minimo: empieza con "Disponible: $ 0,00", asi que quedarse
   // con el PRIMER importe daria cero. Por eso no se toma ni el primero ni el ultimo por posicion,

@@ -130,13 +130,13 @@ const CHANGELOG = {
   '6.5.0': [
     'YA PUEDES APLICAR LA REPROGRAMACION QUE SUGIERE EL ASISTENTE AUNQUE EL PLAN YA TENGA CUOTAS COBRADAS. Antes el boton "Aplicar" devolvia un error -que la compra ya tenia cuotas facturadas en meses pagados- y desde ahi no habia salida: tocaba hacerlo a mano. Ahora el programa sella las cuotas que el banco ya cobro, que no se reescriben nunca, y reprograma solo el saldo que sigue vivo.',
     'Y LO APLICA EN EL MES DEL EXTRACTO QUE ESTAS CONCILIANDO, no en el mes en curso. Un extracto llega siempre despues de su cierre, asi que lo que trae el papel ya paso; tomandolo como algo de este mes se sellaba un mes de mas y la cuota grande se corria al siguiente. Con NETFLIX pasaba justo eso: sellaba agosto y mandaba la cuota doble a septiembre, al reves que el banco.',
-    'EL PROGRAMA DEDUCE SOLO CUAL ERA EL PLAN ORIGINAL DEL BANCO. Como el extracto dice cuanto capital te factura este mes, prueba los planes posibles y se queda con el que reproduce esa cifra exacta. En el caso real de NETFLIX -44.900 que el banco dejo en 3 cuotas- deduce que venia de un plan de 4 cuotas de 11.225 y reparte 22.450 este mes y 11.225 el siguiente, que es exactamente lo que cobra el banco.',
+    'EL PROGRAMA DEDUCE SOLO CUAL ERA EL PLAN ORIGINAL DEL BANCO. Como el extracto dice cuanto capital te factura este mes, prueba los planes posibles y se queda con el que reproduce esa cifra exacta. Por ejemplo, con una suscripcion de 46.100 que el banco dejo en 3 cuotas deduce que venia de un plan de 4 cuotas de 11.525 y reparte 23.050 este mes y 11.525 el siguiente, que es exactamente lo que cobra el banco.',
     'Antes de tocar nada te enseña a que compra va, con que cifra del extracto y en que mes, para que puedas cancelar si el extracto dice otra cosa.',
     'AL REPROGRAMAR A MANO AHORA PUEDES DECIR LAS DOS COSAS. El formulario suma dos campos: las cuotas del plan ORIGINAL del banco -de ahi sale la cuota base con la que reparte- y el mes en que la reprogramacion fue efectiva (el que corre, o el del extracto que tienes delante). Vienen rellenos con lo mas probable: el plan que ya tienes registrado y el mes en curso.',
     'OJO, ESO CAMBIA EL REPARTO POR DEFECTO cuando el saldo queda en dos o mas cuotas: ya no se hacen todas iguales, sino que se imita al banco (te mantiene la cuota de siempre y junta lo que sobra en la primera). Si prefieres partes iguales, vacia el campo del plan original: el reparto del banco esta calibrado con un solo extracto real, asi que se puede apagar.',
-    'LA COMPRA QUE EL BANCO ANULA YA NO SE LEE COMO "PAGADA". Al anularla el programa la deja sin deuda por dentro, y por esa puerta la tabla la anunciaba como si la hubieras pagado: en un caso real, $882.000 que el banco nunca te cobro figuraban como pagados. Ahora esa fila dice "Anulada", con su propio distintivo.',
+    'LA COMPRA QUE EL BANCO ANULA YA NO SE LEE COMO "PAGADA". Al anularla el programa la deja sin deuda por dentro, y por esa puerta la tabla la anunciaba como si la hubieras pagado: una compra de $790.000 que el banco nunca te cobro figuraba como pagada. Ahora esa fila dice "Anulada", con su propio distintivo.',
     'Y no se confunde con una devolucion, que es otra cosa: una anulacion nunca entro al extracto, mientras que en una devolucion el banco si te cobro y despues te acredito el dinero. Cada una tiene su etiqueta. Sobre una compra anulada tampoco se te ofrece ya el boton de reversar, porque las dos cosas no se acumulan.',
-    'Y LA TARJETA "ME DEBEN" DEJA DE COBRAR LO QUE EL BANCO ANULO. Si la compra anulada era de un responsable, la aplicacion seguia sumandotela como deuda suya: en tu caso, $882.000 que el banco nunca facturo aparecian en esa tarjeta, mientras la pestaña Terceros ya no los mostraba. Las dos pantallas se contradecian; ahora las dos dicen lo mismo.',
+    'Y LA TARJETA "ME DEBEN" DEJA DE COBRAR LO QUE EL BANCO ANULO. Si la compra anulada era de un responsable, la aplicacion seguia sumandotela como deuda suya: $790.000 que el banco nunca facturo podian aparecer en esa tarjeta, mientras la pestaña Terceros ya no los mostraba. Las dos pantallas se contradecian; ahora las dos dicen lo mismo.',
   ],
   '6.4.0': [
     'AHORA SE PUEDE ANULAR UNA COMPRA QUE EL BANCO NUNCA TE COBRO. Cuando un comercio hace el cargo y lo anula el mismo dia, ese movimiento no entra al extracto: el banco lo saca de la cuenta como si nunca hubiera pasado. El programa seguia contandolo, asi que la deuda y las cuotas salian infladas y el analisis del extracto nunca cuadraba.',
@@ -144,7 +144,7 @@ const CHANGELOG = {
     'Si la compra era de un responsable y el ya te habia adelantado dinero, ese dinero no se pierde: pasa a quedar a favor suyo, para que lo cruces contra otra deuda suya cuando quieras.',
     'EL ASISTENTE YA DISTINGUE UNA COMPRA ANULADA DE UNA DEVOLUCION. Se parecen mucho en el extracto y se arreglan distinto. Si el cobro y su negativo llevan el mismo numero de autorizacion y la misma fecha, es una anulacion y te propone anularla. Si el negativo viene otro dia o con otra autorizacion, el banco si te cobro y despues te devolvio el dinero: eso sigue siendo una devolucion. Ante la duda elige la devolucion, que es la que no borra tus cuotas.',
     'Y CUANDO EL ASISTENTE YA TE EXPLICO UNA DIFERENCIA, DEJA DE CONTARTELA DOS VECES. Si te decia, por ejemplo, cuanto cobra el banco de intereses de mas, ese mismo monto se le quedaba ademas dentro del "sin explicar", asi que el descuadre final se veia mas grande de lo que era. Ahora en "sin explicar" solo queda lo que de verdad no supo atribuir.',
-    'UN PLAN DE CUOTAS YA PUEDE TENER CUOTAS DE DISTINTO TAMANO. Cuando el banco te reduce el numero de cuotas no reparte el saldo en partes iguales: te mantiene la cuota de siempre y junta lo que falta en la siguiente que va a cobrar. Un plan real de la aplicacion, de 4 cuotas de $11.225 que el banco dejo en 3, quedo en $11.225, $22.450 y $11.225, y hasta ahora el programa se empenaba en mostrar tres cuotas iguales.',
+    'UN PLAN DE CUOTAS YA PUEDE TENER CUOTAS DE DISTINTO TAMANO. Cuando el banco te reduce el numero de cuotas no reparte el saldo en partes iguales: te mantiene la cuota de siempre y junta lo que falta en la siguiente que va a cobrar. Un plan real de la aplicacion, de 4 cuotas de $11.525 que el banco dejo en 3, quedo en $11.525, $23.050 y $11.525, y hasta ahora el programa se empenaba en mostrar tres cuotas iguales.',
     'El formulario de reprogramar sigue repartiendo el saldo en partes iguales, que es lo unico que se puede suponer antes de ver el extracto. El reparto real del banco se registra despues, con el extracto en la mano.',
   ],
   '6.3.0': [
@@ -483,7 +483,7 @@ const CHANGELOG = {
     'Detalle visual: el valor principal de las tarjetas del dashboard (Deuda Total, Me Deben, Saldo en Bolsillo, Me Deben Corte, Deuda Personal e Intereses del Mes) ahora usa la misma tipografía que el resto, para que todas se vean consistentes. Además, el prefijo "COP" solo aparece en las tarjetas que manejan pesos y dólares a la vez (donde hay que distinguir ambas monedas); en las demás se muestra el valor directo.'
   ],
   '3.3.2': [
-    'Corregido un caso en "Me Deben Corte": cuando apartabas en el bolsillo el valor de una compra internacional de un tercero MÁS su interés, la card seguía mostrando el interés como si el tercero te debiera (ej. $3.651) aunque ya estuviera cubierto. Ahora el dinero apartado de más absorbe correctamente el interés y la deuda queda en cero, igual que en la card "Me Deben".',
+    'Corregido un caso en "Me Deben Corte": cuando apartabas en el bolsillo el valor de una compra internacional de un tercero MÁS su interés, la card seguía mostrando el interés como si el tercero te debiera (ej. $3.480) aunque ya estuviera cubierto. Ahora el dinero apartado de más absorbe correctamente el interés y la deuda queda en cero, igual que en la card "Me Deben".',
     'El bolsillo ya no permite apartar más de lo que cuesta la compra. Si intentas guardar un monto mayor, se ajusta automáticamente al máximo (el valor de la compra, o el valor más su interés en compras internacionales) y te avisa. Además, si luego editas la compra y le bajas el valor, el dinero apartado se reajusta solo para no quedar por encima del nuevo valor.',
     'Corregido el "Cupo Usado": el día del corte la app podía mostrar un falso sobrecupo (más de 100%) porque contaba dos veces la cuota de avances y diferidas de ese mes. Ahora el cupo usado y el disponible se calculan bien también el mismo día del corte.',
     'Sección "Próximos Pagos" rediseñada: ahora muestra únicamente el pago pendiente de cada tarjeta, y solo después de que cierra su corte (por ejemplo, una tarjeta con corte el día 30 aparece a partir del 31 con su fecha límite de pago). El pago desaparece de la lista cuando lo registras. Se quitó la cuenta regresiva al próximo corte para dejar la vista enfocada en lo que realmente debes pagar.'
@@ -613,7 +613,7 @@ const CHANGELOG = {
   ],
   '2.7.12': [
     'La card "Saldo en Bolsillo" ahora muestra el desglose: cuánto apartaste en total para el ciclo y cuánto ya abonaste al extracto.',
-    'Si abonas $1.400.000 al extracto y tenías $2.450.000 apartados, ahora ves claramente que el saldo restante es $1.050.000 — sin tener que sacar la calculadora.',
+    'Si abonas $1.250.000 al extracto y tenías $2.300.000 apartados, ahora ves claramente que el saldo restante es $1.050.000 — sin tener que sacar la calculadora.',
     'El desglose se actualiza automáticamente al registrar un nuevo abono o al navegar entre ciclos: cada mes muestra sus propios números independientes.',
   ],
   '2.7.11': [
@@ -865,7 +865,7 @@ const CHANGELOG = {
     'URL de tasas Nu actualizada al PDF oficial de cdn.nubank.com.br',
   ],
   '2.1.5': [
-    'Compras diferidas divididas: muestra cuota del corte en vez del total (ej: $83.048 = $41.524 x 2)',
+    'Compras diferidas divididas: muestra cuota del corte en vez del total (ej: $82.600 = $41.300 x 2)',
     'Fila padre muestra "Cuota 1/3 · 2 partes" con el monto de la cuota del mes',
     'Filas hijas muestran nombre + "Cuota 1/3" + monto proporcional por persona',
     'Fix: eliminado el "0" que aparecia junto al badge "Te debe" en compras diferidas',
@@ -950,7 +950,7 @@ const CHANGELOG = {
   '1.3.0': [
     'Historial de acciones: registro de todo lo que haces en la app',
     'Los valores ahora se muestran con puntos de miles mientras escribes (ej: 2.000.000)',
-    'Soporte para decimales en valores COP (ej: 44.900,53)',
+    'Soporte para decimales en valores COP (ej: 46.100,53)',
     'Iconos SVG en la barra lateral (mas limpios y profesionales)',
     'Cada accion registra a que tarjeta pertenece'
   ],

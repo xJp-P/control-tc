@@ -484,7 +484,7 @@ module.exports = function(router, ctx) {
       } catch (e) { console.log('[ia/analizar] lectura del pago minimo oficial:', e && e.message); }
 
       // ── Detección determinista de REVERSOS (devoluciones) ──
-      // Movimientos NEGATIVOS que NO son pagos (ej. "LATAM AIR $ -138.920") = devolución de una
+      // Movimientos NEGATIVOS que NO son pagos (ej. "LATAM AIR $ -125.300") = devolución de una
       // compra. Se cruzan contra el historial por monto (abs, ±$2) + descripción difusa (el banco
       // acorta el nombre) y proponen la acción reversar_compra. Si la compra ya está reversada →
       // 'ya_aplicado' (idempotencia; el endpoint también responde 409 en ese caso).
