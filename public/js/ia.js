@@ -184,7 +184,8 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       pago_omitido: 'Pago no registrado', compra_no_facturada: 'Compra que el banco no facturó',
       pago_minimo_oficial: 'Pago mínimo del extracto', intereses_corrientes: 'Intereses del extracto', corte_desfasado: 'Desfase de la fecha de corte',
       fecha_corrida: 'Fecha corrida junto al corte', otro: 'Otra discrepancia',
-      abono_reversado: 'Pago reversado por el banco', reverso_sin_compra: 'Crédito sin compra', saldo_plan_distinto: 'Saldo pendiente distinto'
+      abono_reversado: 'Pago reversado por el banco', reverso_sin_compra: 'Crédito sin compra', saldo_plan_distinto: 'Saldo pendiente distinto',
+      tasa_plan_distinta: 'Tasa distinta en una compra a cuotas', interes_plan_distinto: 'Interés distinto en una compra a cuotas'
     };
     if (map[tipo]) return map[tipo];
     const s = String(tipo).replace(/_/g, ' ').trim();
@@ -734,7 +735,9 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     const imp = impactoDe(d);
     const accionable = (AUTO[op] || op === 'fecha_corte_movida') && !d.posible_falso_positivo && !d.ya_aplicado;
     const bloqGrupo = !!(AUTO[op] && afectaGrupo(d));
-    const ext = celda(d.valor_extracto, d.fecha_extracto), app = celda(d.valor_app, d.fecha_app);
+    // Una tasa no es plata: 2,1103% y no $0.
+    const esTasa = d.tipo === 'tasa_plan_distinta';
+    const ext = esTasa ? fmtPct(d.valor_extracto) : celda(d.valor_extracto, d.fecha_extracto), app = esTasa ? fmtPct(d.valor_app) : celda(d.valor_app, d.fecha_app);
     const extras = extrasDe(d);
     return e('div', { key: i, className: 'ia-dif', role: 'row' },
       e('div', { className: 'ia-dif-txt', role: 'cell' },

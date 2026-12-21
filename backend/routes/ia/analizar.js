@@ -15,6 +15,7 @@ const { construirPrompt } = require('./_prompt');
 const { detectarReversos, detectarPagosOmitidos, calibrarSeveridad, conciliarIntereses, detectarFechasCorridas,
   cruzarSobrantes, detectarClasificacionIntl, detectarFechasPlanes, detectarAbonosReversados, marcarPagosReversados,
   compararSaldosPlanes } = require('./_detectores');
+const { compararInteresPlanes, descartarReprogramacionAparente, descartarPagosComoCompra } = require('./_planes');
 const { aplicaIntInternacional, esBancolombiaBank } = require('../../helpers/banco');
 
 module.exports = function(router, ctx) {
@@ -296,6 +297,14 @@ module.exports = function(router, ctx) {
         };
         if (!Array.isArray(resu.discrepancias)) resu.discrepancias = [];
 
+        // Si la estrategia lee las fechas impresas (v7.2.0), mandan sobre las que haya entendido la IA: la
+        // fecha limite equivocada cuesta mora y es un dato que esta en el papel.
+        const periodoPdf = (estrategia && typeof estrategia.parsearPeriodo === 'function') ? estrategia.parsearPeriodo(texto_redactado) : null;
+        if (periodoPdf) {
+          resu.fecha_corte_extracto = periodoPdf.corte;
+          resu.fecha_pago_extracto = periodoPdf.limite;
+        }
+
         // (a) Fecha de PAGO movida (accionable: override visual seguro).
         const fpExt = (resu.fecha_pago_extracto && reFecha.test(resu.fecha_pago_extracto)) ? resu.fecha_pago_extracto : null;
         const fpApp = mv.fecha_pago;
@@ -491,6 +500,13 @@ module.exports = function(router, ctx) {
           negBanco = estrategia.parsearNegativos(texto_redactado) || [];
         }
       } catch (e) { console.log('[ia/analizar] parsearNegativos:', e && e.message); }
+      // Un pago que la IA haya tomado por una compra que falta (v7.2.0): el diseño nuevo de RappiCard los
+      // imprime en positivo, y "Crear compra" registraria como gasto la plata del pago.
+      try {
+        const lineasPapel = (estrategia && typeof estrategia.parsearLineas === 'function') ? (estrategia.parsearLineas(texto_redactado) || []) : [];
+        const quitados = negBanco.length ? descartarPagosComoCompra(resu, negBanco, lineasPapel) : 0;
+        if (quitados) resu.pagos_como_compra_descartados = quitados;
+      } catch (e) { console.log('[ia/analizar] pagos tomados por compras:', e && e.message); }
 
       try {
         const reversos = detectarReversos(db, texto_redactado, mv && mv.tarjeta && mv.tarjeta.id, negBanco);
@@ -547,13 +563,30 @@ module.exports = function(router, ctx) {
       // ── Cargo INTERESES CORRIENTES contra el DESGLOSE de la app (Fase C, oct-2026) ──
       // Si la estrategia sabe leer la cifra del banco, la diferencia y su severidad son aritmetica y
       // salen de aqui, no del modelo (reemplaza el item de intereses que haya armado la IA).
+      // Tasa e interes de CADA compra a cuotas contra lo impreso (v7.2.0), donde el banco los imprime. Va antes
+      // del total porque, si trae el interes por compra, la diferencia del total se explica con esas cifras.
+      let porCompra = null;
+      try {
+        const planesPapel = (estrategia && typeof estrategia.parsearPlanes === 'function') ? (estrategia.parsearPlanes(texto_redactado) || []) : [];
+        if (mv && mv.tarjeta && planesPapel.some(p => p.tasa != null || p.interes != null)) {
+          porCompra = compararInteresPlanes(db, mv.tarjeta.id, mv.ciclo, planesPapel, typeof estrategia.parsearPeriodo === 'function' ? estrategia.parsearPeriodo(texto_redactado) : null);
+          if (!Array.isArray(resu.discrepancias)) resu.discrepancias = [];
+          resu.discrepancias.push(...porCompra.discrepancias);
+          resu.interes_por_compra = { comparados: porCompra.comparados, distintos: porCompra.discrepancias.length, sin_pareja: porCompra.sin_pareja, detalle: porCompra.detalle };
+        }
+        if (mv && mv.tarjeta && estrategia && estrategia.reiniciaNumeracion) {
+          const n = descartarReprogramacionAparente(resu, db, mv.tarjeta.id, mv.ciclo, planesPapel);
+          if (n) resu.reprogramaciones_aparentes_descartadas = n;
+        }
+      } catch (e) { console.log('[ia/analizar] tasa e interes por compra:', e && e.message); }
+
       try {
         const interesBanco = (estrategia && typeof estrategia.parsearIntereses === 'function') ? estrategia.parsearIntereses(texto_redactado) : null;
         if (interesBanco != null) {
           if (!Array.isArray(resu.discrepancias)) resu.discrepancias = [];
           // Con el corte que lee la IA del extracto, el item descuenta los dias de periodo de mas o de menos.
           const fcBanco = (resu.fecha_corte_extracto && /^\d{4}-\d{2}-\d{2}$/.test(resu.fecha_corte_extracto)) ? resu.fecha_corte_extracto : null;
-          const ci = conciliarIntereses(resu, mv, interesBanco, fcBanco);
+          const ci = conciliarIntereses(resu, mv, interesBanco, fcBanco, porCompra);
           if (ci) resu.intereses_conciliados = ci;
         }
       } catch (e) { console.log('[ia/analizar] conciliacion de intereses:', e && e.message); }

@@ -35,6 +35,24 @@ Características del documento físico:
 > - `aplicaIntInternacional('RappiCard'/'Davivienda', 'Visa')` → `false` ✓ (no hay `INT INTL` estilo Bancolombia)
 > - Detección actual: `banco.toLowerCase().includes('rappi') || banco.toLowerCase().includes('davivienda')` activa la rama `esRappiCardCalc` / `esRappiDash`.
 
+### 1.0 Los DOS diseños del extracto (15 extractos seguidos, oct-2025 → dic-2026)
+
+| | Diseño viejo (hasta nov-2026) | Diseño nuevo (desde dic-2026) |
+|---|---|---|
+| Rótulo del total | `Pago total` | `Pago deuda total` |
+| Movimiento | `Virtual 2026-03-14 RAPPI $23.180,00 $23.180,00 1 de 1 $0,00 0,0000% 0,00%` | `2026-03-14 RAPPI $23.180,00 $23.180,00 1 de 1 $0,00 0,00% M.V. $0,00` |
+| Interés de cada compra | No lo trae | **Última columna** (la E.A. pasa a la línea de abajo) |
+| Pagos | En **negativo**, entre las compras | En **POSITIVO**, en la sección `Abonos` |
+| Reversos | En negativo, entre las compras | En positivo, en la sección `Devoluciones` |
+| Cambio de tasa o de cuotas | No se marca | Un icono azul junto a la fecha |
+
+- **Un `PAGOS RAPPIPAY APP` en positivo es el PAGO de la factura anterior**, no una compra ni un desembolso.
+- **La suma de la columna de intereses es MENOR que los "Intereses corrientes"** del encabezado: lo que falta es
+  el segundo término de §4.3.1 (la cuota del mes anterior, entre su corte y el día en que se pagó).
+- **El "N de M" se REINICIA cuando cambia la tasa** de una compra a cuotas: una compra a 3 cuotas que iba en la
+  segunda se imprime "1 de 2". El valor, la cuota y el capital pendiente no cambian: es el mismo plan.
+- Los pedidos de Rappi salen con varios nombres: `RAPPI`, `COMPRAS RAPPI APP`, `DLO*RAPPI`, `RAPPI COLOMBIA*DL`.
+
 ### 1.1 Layout del TEXTO extraído — vertical, no tabular (confirmado con un PDF real)
 
 Dato clave para la conciliación IA, confirmado al extraer el PDF de julio-2026 (el archivo viene
@@ -62,8 +80,8 @@ Como el capital facturado viene en `N/A`, un pago trae **un solo monto**: el de 
 cae entero en **una sola línea**, sin bloque vertical.
 
 ```
-Virtual 2025-10-08 RAPPI $28.188,00 $28.188,00 1 de 1 $0,00 0,0000% 0,00%
-- 2025-09-26 PAGOS RAPPIPAY APP $-99.711,66 N/A N/A N/A 0% 0,00%
+Virtual 2025-10-08 RAPPI $23.180,00 $23.180,00 1 de 1 $0,00 0,0000% 0,00%
+- 2025-09-26 PAGOS RAPPIPAY APP $-90.000,00 N/A N/A N/A 0% 0,00%
 ```
 
 Cuál de los dos sale depende de cómo el PDF alinee sus celdas al extraer el texto, así que **hay que
@@ -71,7 +89,7 @@ soportar ambos**. Lo COMÚN a los dos —y el ancla fiable para reconocer un mov
 fecha va en ISO** (`YYYY-MM-DD`), nunca en `DD/MM/YYYY`.
 
 > Esa fecha es además lo que distingue un MOVIMIENTO de la línea de RESUMEN que el extracto imprime
-> unas líneas antes en el bloque de totales (`- Pagos (incluye abonos y cancelaciones) $-99.711,66`):
+> unas líneas antes en el bloque de totales (`- Pagos (incluye abonos y cancelaciones) $-90.000,00`):
 > el resumen **no lleva fecha**, y contarlo sumaría el mismo pago dos veces.
 
 > La fecha del pago (29-jun) **sí es estructural**: es el día 11 del periodo facturado que arranca el
@@ -106,17 +124,17 @@ fecha va en ISO** (`YYYY-MM-DD`), nunca en `DD/MM/YYYY`.
 
 El bloque superior (pago mínimo, pago total, pago alternativo, cupo, fechas) se imprime en columnas
 que, al extraer el texto, quedan **intercaladas**: una etiqueta puede quedar separada de su cifra por
-el rótulo de otra columna. Medido en el extracto de marzo-2026, donde el mínimo real es `118.034,51`:
+el rótulo de otra columna. Visto en el extracto de marzo-2026 (aquí con cifras de ejemplo: el mínimo es `100.000,00`):
 
 ```
 Pago mínimo                       <- etiqueta
 Cupo utilizado $                  <- rótulo de OTRA columna
-118.034,51                        <- la cifra del pago mínimo
+100.000,00                        <- la cifra del pago mínimo
 $ Fecha de pago
-1.315.882,96 Periodo facturado
+450.000,00 Periodo facturado
 Pago alternativo*                 <- ojo: a 5 líneas del mínimo
 $
-35.410,35                         <- y vale 3,3 veces menos
+30.000,00                         <- y vale 3,3 veces menos
 ```
 
 **No se puede deducir por posición a qué columna pertenece una cifra suelta.** El ancla fiable es el
@@ -124,8 +142,8 @@ bloque de desglose ("Detalle pago mínimo / Detalle pago total"), donde el nombr
 MISMA línea y no hay ambigüedad:
 
 ```
-Pago total $1.315.882,96
-Pago mínimo $118.034,51
+Pago total $450.000,00
+Pago mínimo $100.000,00
 ```
 
 Dos trampas de esa zona, ambas verificadas:
@@ -153,7 +171,7 @@ Dos trampas de esa zona, ambas verificadas:
 
 > ⚠️ **Aclaración importante:** las tasas de las tarjetas de crédito en Colombia **NO son fijas en ningún banco**. El **Banco de la República** publica la **Tasa de Usura** máxima permitida cada mes, y todos los emisores (Bancolombia, Davivienda/RappiCard, Nu, etc.) **actualizan sus tasas el día 1° de cada mes** ajustándose al límite vigente.
 >
-> **¿Por qué los 7 extractos de RappiCard analizados muestran la misma tasa 1,8334%?** Porque las fechas de corte de esta tarjeta caen entre el 18 y el 21 del mes (de un mes a otro). Cada ciclo abarca días de **dos meses calendario distintos** que pueden tener la misma o distinta tasa publicada por el Banco de la República. La tasa que aparece en el extracto es la **vigente el día de cada movimiento** (no una tasa "fija" del producto).
+> **¿Por qué los 7 extractos de RappiCard analizados muestran la misma tasa 1,8334%?** Porque todas esas diferidas nacieron en oct-2025, y mientras la tasa vigente estuvo por encima de la suya conservaron la de origen. Si la vigente baja de la de origen, el banco cobra la vigente (§2.2).
 >
 > **¿Por qué los extractos de Bancolombia analizados muestran tasas que sí cambian (1,8895% → 1,9110% → 1,9915%)?** Idéntica razón: cada ciclo en los datos de Bancolombia abarcó meses calendario donde el Banco de la República publicó tasas distintas, y eso se reflejó en el extracto. **No es una característica del banco, es una coincidencia del calendario de cortes vs. el calendario de publicación de tasa de usura.**
 >
@@ -161,7 +179,7 @@ Dos trampas de esa zona, ambas verificadas:
 
 ### 2.2 Categorización en RappiCard
 - **No existe categoría "Compra Internacional"** diferenciada en la tabla de tasas — la franquicia trata todas las compras como nacionales una vez convertidas a COP.
-- La tasa que aplica a una diferida ya creada se mantiene constante a lo largo de las cuotas restantes (es la tasa vigente el día del desembolso/compra). Ese sí es un comportamiento "lockeado" — pero no porque la tasa del producto no cambie globalmente, sino porque cada deuda particular hereda la tasa de su día de origen.
+- **La tasa de origen es un TECHO, no una tasa fija** (corregido en dic-2026 con 15 extractos). Las cinco diferidas de oct-2025, nacidas al 1,8334%, la conservaron 14 meses seguidos mientras la tasa vigente estuvo por encima. Una compra de oct-2026, nacida por encima de la vigente siguiente, se cobró al 2,1000% en noviembre y al 2,1103% en diciembre: baja cuando baja la vigente y vuelve a subir con ella, sin pasar de la de origen. Es `min(tasa de origen, tasa vigente)`, igual que en Bancolombia Visa.
 
 ---
 
@@ -208,7 +226,7 @@ Otras diferidas verificadas, todas cuadran al peso:
 - `PASARELA GLOBAL DEMO $201.478,56 ÷ 24 = $8.394,94` ✓
 - `PASARELA GLOBAL DEMO $316.204,80 ÷ 24 = $13.175,20` ✓
 - `PASARELA GLOBAL DEMO $318.291,36 ÷ 24 = $13.262,14` ✓
-- `PAGOS RAPPIPAY APP $234.117,12 ÷ 24 = $9.754,88` ✓
+- `PASARELA GLOBAL DEMO $234.117,12 ÷ 24 = $9.754,88` ✓
 
 ### 4.2 La cuota 1 SÍ cobra intereses (no hay diferimiento)
 
@@ -324,6 +342,19 @@ se persigue más (decisión del usuario, 27-jul-2026).
 - **Interés sobre las compras de contado** — la tasa implícita salta entre 0,13% y 4,10% según el mes: no es una tasa.
 - **Tasa derivada de la E.A. en vez de la impresa** — difieren en 0,0024%, irrelevante.
 
+#### Confirmación con 15 extractos seguidos (dic-2026): exacta si se paga a tiempo
+
+Con los periodos impresos, la fórmula queda a **±$0,02** en todos los meses en que la factura anterior se pagó a más
+tardar en la **fecha límite impresa** (dic-2026, el único con una compra de tasa variable, a menos de $3). Los únicos cuatro
+que se apartan más son los cuatro en que se pagó **después** de esa fecha (de 1 a 3 días):
+
+- Cuando el banco imprimió `Intereses de mora`, cuadra a un centavo si la cuota facturada devenga solo hasta la fecha
+  límite; el resto va en la línea de mora.
+- Cuando NO los imprimió, cobró de más el equivalente a entre medio día y doce días de interés de esa cuota. Cómo lo
+  calcula sigue sin identificar.
+
+Parte de los residuos que la tabla de arriba atribuía al corte adelantado son, entonces, pagos fuera de fecha.
+
 ### 4.3.2 ⚠️ Por qué la app NUNCA podrá predecir el mínimo al peso
 
 El segundo término depende de **cuándo paga el usuario** — información del **futuro** en el momento de
@@ -364,7 +395,7 @@ eso ya no obliga al usuario a mirar el PDF: la app le propone la cifra exacta de
 
 En los 7 extractos analizados **no se observaron avances tradicionales** (`AVANCE SUCURSAL VIRTUAL` con monto grande a 24 cuotas).
 
-Lo que sí aparecen son movimientos de tipo `PAGOS RAPPIPAY APP` que en algunos casos se difieren a 24 cuotas y en otros aparecen como 1/1 con tasa 1,8334%. Posiblemente son desembolsos especiales del producto Rappi pero **no existe la línea separada `+ Cuota de Avances` con valor diferente de $0** en ningún ciclo.
+Los `PAGOS RAPPIPAY APP` **son siempre pagos de la factura** (15 de 15 extractos), con el signo que lleven (§1.0); una versión anterior de este documento los tomaba por desembolsos. Tampoco **existe la línea separada `+ Cuota de Avances` con valor diferente de $0** en ningún ciclo.
 
 > **Implicación:** RappiCard parece tratar los avances como diferidas más (mismo modelo de cálculo `capital + interés mensual`). Hasta tener un extracto con un avance explícito, asumimos que el modelo es **idéntico al de diferidas**: cuota = capital puro, interés desde la cuota 1, tasa 1,8334% MV.
 
@@ -452,7 +483,14 @@ A partir del ciclo 3 aparece una tercera línea llamada **"Pago alternativo"**:
 
 La memoria del proyecto y el código actual usan: `fecha_pago = fecha_corte + 14 días` (helper `addDays` en `backend/helpers/dates.js`).
 
-**Realidad observada en los 7 ciclos:**
+**Realidad observada en 15 ciclos (oct-2025 → dic-2026):** del corte a la fecha límite pasan **entre 10 y 15 días** (11, 10, 13, 10, 11, 12, 14, 12, 13, 14, 11, 11, 13, 12, 15) y ninguna regla de calendario ni de días hábiles los acierta todos. Dos consecuencias:
+
+- **La fecha límite se LEE del extracto** (`estrategia.parsearPeriodo`); la calculada es solo una estimación.
+- **El día 20 + 14 que usa la app se PASA de la fecha real en 12 de 15 meses.** No es una aproximación "segura": en los cuatro meses en que se pagó tarde, esa cuenta decía que el pago iba a tiempo. `corte + 10` no se pasa nunca.
+
+**El corte sí tiene regla (15 de 15):** el 20; si el 20 cae **viernes**, el 19; si cae **sábado**, el 18. En domingo no se mueve.
+
+Detalle de los 7 primeros ciclos:
 
 | Ciclo | Días corte→pago real |
 |-------|----------------------|
@@ -469,7 +507,7 @@ El patrón aparente es: la fecha de pago cae en el **último día calendario del
 - Corte 20/oct → pago 31/oct (último día de octubre)
 - Corte 19/feb → pago 02/mar (1 marzo es domingo, ajusta al lunes)
 
-**Implicación:** la regla `+14 días` es una sobre-aproximación segura (siempre da una fecha posterior o igual a la real). En la práctica el usuario tiene un colchón pequeño porque la app le muestra una fecha límite ligeramente más generosa que la real. Decidir si refinar es una conversación aparte; **el residual del 0,07%** mencionado en la memoria refleja este comportamiento.
+**Implicación (corregida en dic-2026):** la regla `+14 días` da casi siempre una fecha POSTERIOR a la real, y eso no es un colchón: es el riesgo de pagar en mora creyendo que se está a tiempo. Decidir si refinar es una conversación aparte; **el residual del 0,07%** mencionado en la memoria refleja este comportamiento.
 
 ---
 
@@ -486,13 +524,13 @@ El patrón aparente es: la fecha de pago cae en el **último día calendario del
 | Compras 1/1 cobran intereses | ❌ No (tasa 0% si se paga al corte) |
 | Compras diferidas: cuota 1 cobra intereses | ✅ **Sí (sin diferimiento)** ← diferencia con Bancolombia |
 | Cuota mostrada en diferidas | Capital puro (`monto/N`) |
-| Tasa de diferidas (al día del desembolso) | 1,8334% MV / 24,36% EA en los datos vistos. Se actualiza el 1° de cada mes según Tasa de Usura del Banco de la República |
+| Tasa de diferidas | `min(tasa de origen, tasa vigente)`: la de origen es un techo (§2.2). La vigente se actualiza el 1° de cada mes según la Tasa de Usura del Banco de la República |
 | Modelo de cálculo de intereses | **DOS términos**: `saldo vivo × tasaMV × días_periodo/30` **+** `capital ya facturado × tasaMV × día_del_pago/30`. El motor solo modela el primero. **No es capitalización diaria** (derogado en §4.3). Ver §4.3.1 y §4.3.2 |
 | Avances tradicionales | Modelados como diferidas (sin evidencia clara aún) |
 | Comisión de avance | No observada |
 | Pago Mínimo: fórmula | Capital + Intereses + Mora + Otros − Saldo a favor |
 | Pago Alternativo | Sí, 30% del Pago Mínimo (no modelado en app) |
-| Fecha de pago | Aprox `corte + 14 días`; real: último día hábil del mes siguiente |
+| Fecha de pago | Entre 10 y 15 días después del corte, sin regla: se lee del extracto (§7) |
 | Mora gradual | 1,30% / 5,80% / 12% / 20% según rango de días |
 
 ---
@@ -513,7 +551,7 @@ Esta es la sección clave que justifica las decisiones de diseño en la UI.
 | **Compra a 1 cuota** | 0% MV (igual) | 0% MV (igual) |
 | **Comisión de avance** | $6.840 (Visa Platinum) | No observada en datos |
 | **Concepto "Pago Alternativo"** | ❌ No existe | ✅ Sí (30% del Pago Mínimo) |
-| **Fecha de pago** | `dia_pago` configurado en la tarjeta (ej. 16 del mes) | `corte + ~14 días` (último día hábil del mes siguiente) |
+| **Fecha de pago** | `dia_pago` configurado en la tarjeta (ej. 16 del mes) | Entre 10 y 15 días después del corte: se lee del extracto (§7) |
 
 ### 9.1 Por qué el checkbox "Compra Internacional" en RappiCard NO debe decir "(acumula intereses)"
 
@@ -577,7 +615,7 @@ const intlCheckboxLabel = aplicaIntlForm
 
 1. **Refinar la fecha de pago**: en lugar de `corte + 14 días`, calcular "último día calendario del mes siguiente al corte (ajustado a hábil)". Acercaría más al comportamiento real del banco. Residual actual: ~0,07% (despreciable).
 2. **Mostrar "Pago Alternativo" (30% del Pago Mínimo)**: feature opcional que puede añadirse al detalle del extracto para tarjetas RappiCard. Ayudaría al usuario a saber el mínimo absoluto antes de mora.
-3. **Lockeo de tasa por diferida (correcto)**: cada diferida individual conserva la tasa del día de su desembolso. La tasa "del producto" sí cambia el 1° de cada mes según la Tasa de Usura del BanRep, pero las diferidas vivas no se re-calculan retroactivamente. El motor ya hace esto correctamente almacenando `tasa_mv` en la fila de `diferidas` al momento de crearla.
+3. **Tasa por diferida (pendiente)**: el motor cobra siempre la `tasa_mv` con que nació la diferida, pero el banco cobra `min(origen, vigente)` (§2.2). Mientras no se modele, la conciliación avisa la diferencia de cada compra con la tasa impresa.
 4. **Auto-actualización mensual de tasas**: ya implementada vía `tarjetas.url_tasas` + scraping. Al inicio del mes el sistema consulta la página oficial (Bancolombia, RappiCard, Nu) y actualiza `tasa_mv_avances` y `tasa_mv_diferidas` de la tarjeta para que las nuevas compras/diferidas hereden la tasa actualizada del mes.
 
 ---
@@ -634,7 +672,7 @@ entender qué significa cada columna:
 | PASARELA GLOBAL DEMO | $201.478,56 | 24 | $8.394,94 | 22/10/2025 (ciclo 2) |
 | PASARELA GLOBAL DEMO | $316.204,80 | 24 | $13.175,20 | 22/10/2025 (ciclo 2) |
 | PASARELA GLOBAL DEMO | $318.291,36 | 24 | $13.262,14 | 24/10/2025 (ciclo 2) |
-| PAGOS RAPPIPAY APP | $234.117,12 | 24 | $9.754,88 | 24/10/2025 (ciclo 2) |
+| PASARELA GLOBAL DEMO | $234.117,12 | 24 | $9.754,88 | 24/10/2025 (ciclo 2) |
 | **Total** | **$1.450.308,72** | | **$60.429,53** | |
 
 Cada cuota es exactamente `Monto ÷ 24`, comprobable fila a fila, y la suma mensual se mantiene

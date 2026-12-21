@@ -5,7 +5,7 @@
 //   {
 //     id: string,                                  // identificador legible
 //     aplica(banco, franquicia) -> boolean,        // ¿esta estrategia maneja esta tarjeta?
-//     parsearLineas(texto) -> [{ dia, mes, descripcion, monto }],  // parseo del layout del banco
+//     parsearLineas(texto) -> [{ dia, mes, descripcion, monto, clave? }],  // parseo del layout del banco
 //     reglasPrompt() -> string[]                   // reglas ESPECÍFICAS para el system prompt de la IA
 //   }
 //
@@ -23,6 +23,11 @@
 //   parsearPlanes(texto)     -> [{ fecha (ISO), descripcion, valor, cuota_n, cuota_m, cuota, saldo }]
 //        Cada plan (compra a cuotas o avance) con el SALDO PENDIENTE que imprime el banco (v7.1.0). Con
 //        él la conciliación compara el saldo de cada plan contra el de la app; sin él no se compara.
+//        Si además trae `tasa` (mensual, decimal) o `interes` (el del mes), también se comparan (v7.2.0).
+//   parsearPeriodo(texto)    -> { desde, corte, limite } | null   // fechas ISO impresas (v7.2.0). Con él las
+//        fechas del extracto salen del papel y no de lo que lea la IA.
+//   reiniciaNumeracion: true   // el banco reinicia el "N de M" de un plan al cambiarle la tasa: ese número no
+//        sirve para decidir si un plan se reprogramó.
 //
 // El motor de cruce (motorCruce.cruzar) solo necesita parsearLineas; ia.js usa además reglasPrompt.
 //

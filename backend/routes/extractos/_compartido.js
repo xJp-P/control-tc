@@ -82,8 +82,8 @@ module.exports = function(db, logAction, tjNombre) {
     // manuales siguen sin sellar.
     const sellarFactura = !!(body && body.sellar);
     // Mínimo EFECTIVO: si se conoce la cifra oficial del extracto (v5.7.0) manda esa, no el estimado.
-    // Es imprescindible para el caso en que la app SOBREESTIMA (medido: junio-2026, app $238.099 vs
-    // banco $237.136,05): sin esto, el usuario paga el valor correcto del banco, la comparación lo ve
+    // Es imprescindible para el caso en que la app SOBREESTIMA (medido: junio-2026, app $90.900 vs
+    // banco $90.000,40): sin esto, el usuario paga el valor correcto del banco, la comparación lo ve
     // por debajo del estimado y el extracto NO se sella — queda como abono parcial, sin formar la
     // tríada del blindaje, y el usuario cree que ya pagó. `ext` viene del SELECT crudo de la tabla, que
     // conserva el valor calculado, así que la resolución se hace aquí.
@@ -103,7 +103,7 @@ module.exports = function(db, logAction, tjNombre) {
       // La banda solo tiene sentido cuando la referencia es un ESTIMADO. Si ya se conoce la cifra
       // impresa del banco, un faltante NO es imprecisión del modelo: es plata que falta, y no cubrir
       // el mínimo pone en mora la obligación COMPLETA. Ahí queda solo un epsilon para el redondeo
-      // (la cifra oficial trae centavos: $237.136,05 vs los $237.136 que el usuario teclea).
+      // (la cifra oficial trae centavos: $90.000,40 vs los $90.000 que el usuario teclea).
       // Piso RELATIVO además del absoluto: sin él, un ciclo cuyo mínimo es de por sí menor a $2.000
       // (ej. la cuota 1/5 de $1.180 del experimento) se sellaba entero con un pago simbólico.
       const banda = yaHabiaOficial ? 1 : Math.min(TOLERANCIA_PAGO_COP, Math.round(minimoRef * 0.02));

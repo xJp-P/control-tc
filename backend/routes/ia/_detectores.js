@@ -418,7 +418,9 @@ function calibrarSeveridad(discrepancias) {
 // del banco tiene otros dias y eso se descuenta ANTES de leer el resto: en oct-2026 el banco corto el 31
 // (un dia mas de periodo) y, sin ese descuento, la diferencia que quedaba "parecia" el desfase del intl
 // por coincidencia de tamano, cuando era el abono parcial del mes anterior.
-function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco) {
+// `porCompra` (opcional, v7.2.0): { interes_impreso, dias } cuando el banco imprime el interes de CADA compra
+// (RappiCard desde dic-2026). Con eso la diferencia se reparte con cifras del papel, sin modelar nada.
+function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco, porCompra) {
   const dg = mv && mv.desglose_intereses;
   if (!(Number(interesBanco) >= 0) || !dg || !Array.isArray(resu.discrepancias)) return null;
   const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CO');
@@ -427,7 +429,7 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco) {
   const impacto = Math.round(app - banco);          // + la app cobra de MAS que el banco, - de MENOS
   const antes = resu.discrepancias.length;
   resu.discrepancias = resu.discrepancias.filter(d => {
-    if (!d || d.valor_extracto == null || Math.abs(Number(d.valor_extracto) - banco) > 2) return true;
+    if (!d || d.determinista || d.valor_extracto == null || Math.abs(Number(d.valor_extracto) - banco) > 2) return true;
     const op = d.accion_sugerida && d.accion_sugerida.operacion;
     return !!(op && op !== 'ninguna');
   });
@@ -453,6 +455,13 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco) {
   // 2) Lo que queda tras ese descuento: banco - (app + ajuste). Negativo = el banco cobro MENOS.
   const resto = Math.round(banco - app - ajusteCorte);
   let lectura = textoCorte;
+  const impreso = porCompra && porCompra.interes_impreso != null ? Number(porCompra.interes_impreso) : null;
+  if (impreso != null && banco - impreso >= -1) {
+    const anterior = banco - impreso, periodo = impreso - app;
+    lectura = 'De los intereses del extracto, ' + fmt(impreso) + ' son de tus compras a cuotas este mes' + (porCompra.dias ? ' (' + porCompra.dias + ' días)' : '')
+      + ' y ' + fmt(anterior) + ' los generó la cuota del mes pasado entre su corte y el día en que la pagaste. La app aún no cuenta esa segunda parte'
+      + (Math.abs(periodo) >= 1 ? ' y en la primera calcula ' + fmt(Math.abs(periodo)) + (periodo > 0 ? ' de menos' : ' de más') + ', porque usa meses de días fijos' : '') + '. No es un cobro equivocado del banco.';
+  } else
   if (Math.abs(resto) < UMBRAL_SEVERIDAD_MEDIA) lectura += (textoCorte ? 'Descontado eso, la' : 'La') + ' diferencia (' + fmt(Math.abs(resto)) + ') esta dentro del margen del modelo.';
   else {
     const abonos = (fp && Array.isArray(fp.abonos_al_extracto_anterior)) ? fp.abonos_al_extracto_anterior.filter(a => fp.devenga_hasta && a.fecha < fp.devenga_hasta) : [];
@@ -665,12 +674,9 @@ function detectarFechasPlanes(cruce, sobrantes, planesNuevos) {
 // queda tras la cuota de ESTE ciclo -y tras los abonos a capital que la app ya tiene-. Informativo: la
 // diferencia no cambia el minimo de este mes, pero si el interes de los siguientes y cuando termina el plan.
 const TOL_SALDO_PLAN = 100;            // pesos: por debajo es la convencion de centavos del motor
-function compararSaldosPlanes(db, tarjetaId, ciclo, planesBanco) {
-  const out = { comparados: 0, sin_pareja: 0, discrepancias: [] };
-  if (!Array.isArray(planesBanco) || !planesBanco.length || !tarjetaId || !ciclo) return out;
-  const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CO');
-  const r2 = (n) => Math.round(n * 100) / 100;
-  // Los planes de la app con cuota en este ciclo.
+
+// Los planes de la app con cuota en este ciclo (una compra dividida cuenta como uno solo, sumado).
+function planesDeLaApp(db, tarjetaId, ciclo) {
   const app = [], grupos = new Map();
   db.prepare("SELECT * FROM diferidas WHERE tarjeta_id=? AND estado IN ('activo','liquidado')").all(tarjetaId).forEach(d => {
     const abonos = db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id);
@@ -680,12 +686,12 @@ function compararSaldosPlanes(db, tarjetaId, ciclo, planesBanco) {
     const c = db.prepare('SELECT id, grupo_id FROM compras WHERE diferida_id=? ORDER BY id LIMIT 1').get(d.id);
     const selladas = d.reprog_total ? Math.max(0, d.reprog_total - d.num_cuotas) : 0;
     const p = { tipo: 'diferida', diferida_ids: [d.id], compra_ids: c ? [c.id] : [], etiqueta: d.etiqueta, fecha: String(d.fecha_compra).slice(0, 10),
-      valor: Number(d.monto) || 0, saldo: Math.max(0, f.saldoInicial - f.cuotaCapital - (f.abonoCapital || 0)), tasa: Number(d.tasa_mv) || 0,
+      valor: Number(d.monto) || 0, saldo: Math.max(0, f.saldoInicial - f.cuotaCapital - (f.abonoCapital || 0)), capital: f.cuotaCapital, tasa: Number(d.tasa_mv) || 0,
       cuota: (f.numCuota + selladas) + '/' + (d.reprog_total || d.num_cuotas) };
     if (c && c.grupo_id) {
       const g = grupos.get(c.grupo_id);
       if (!g) { grupos.set(c.grupo_id, p); return; }
-      g.diferida_ids.push(d.id); g.compra_ids.push(...p.compra_ids); g.valor += p.valor; g.saldo += p.saldo;
+      g.diferida_ids.push(d.id); g.compra_ids.push(...p.compra_ids); g.valor += p.valor; g.saldo += p.saldo; g.capital += p.capital;
       return;
     }
     app.push(p);
@@ -697,10 +703,15 @@ function compararSaldosPlanes(db, tarjetaId, ciclo, planesBanco) {
     const f = tabla.find(r => String(r.fechaCorte).slice(0, 7) === ciclo);
     if (!f) return;
     app.push({ tipo: 'avance', avance_ids: [av.id], compra_ids: [], etiqueta: av.etiqueta, fecha: String(av.fecha_desembolso).slice(0, 10),
-      valor: Number(av.monto) || 0, saldo: Number(f.saldoFinal) || 0, tasa: Number(av.tasa_mv) || 0, cuota: f.numCuota + '/' + av.plazo });
+      valor: Number(av.monto) || 0, saldo: Number(f.saldoFinal) || 0, capital: f.cuotaCapital, tasa: Number(av.tasa_mv) || 0, cuota: f.numCuota + '/' + av.plazo });
   });
-  // Emparejar: valor exacto (±$2) obligatorio; luego nombre y fecha (el banco acorta el nombre y la
-  // fecha del plan puede diferir unos dias). Greedy por puntaje, cada plan una sola vez.
+  return app;
+}
+
+// Emparejar: valor exacto (±$2) obligatorio; luego nombre y fecha (el banco acorta el nombre y la
+// fecha del plan puede diferir unos dias). Greedy por puntaje, cada plan una sola vez.
+// Devuelve [{ banco, app }]. Lo comparten el saldo (aqui) y la tasa y el interes (_planes.js).
+function emparejarPlanes(planesBanco, app) {
   const pares = [];
   planesBanco.forEach((b, bi) => {
     app.forEach((p, pi) => {
@@ -714,11 +725,22 @@ function compararSaldosPlanes(db, tarjetaId, ciclo, planesBanco) {
     });
   });
   pares.sort((a, b) => b.puntaje - a.puntaje);
-  const usB = new Set(), usP = new Set();
+  const usB = new Set(), usP = new Set(), out = [];
   pares.forEach(x => {
     if (usB.has(x.bi) || usP.has(x.pi)) return;
     usB.add(x.bi); usP.add(x.pi);
-    const b = planesBanco[x.bi], p = app[x.pi];
+    out.push({ banco: planesBanco[x.bi], app: app[x.pi] });
+  });
+  return out;
+}
+
+function compararSaldosPlanes(db, tarjetaId, ciclo, planesBanco) {
+  const out = { comparados: 0, sin_pareja: 0, discrepancias: [] };
+  if (!Array.isArray(planesBanco) || !planesBanco.length || !tarjetaId || !ciclo) return out;
+  const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CO');
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const pares = emparejarPlanes(planesBanco, planesDeLaApp(db, tarjetaId, ciclo));
+  pares.forEach(({ banco: b, app: p }) => {
     out.comparados++;
     const dif = r2(Number(b.saldo) - p.saldo);                 // + el banco tiene MAS, - tiene MENOS
     if (Math.abs(dif) <= TOL_SALDO_PLAN) return;
@@ -740,10 +762,10 @@ function compararSaldosPlanes(db, tarjetaId, ciclo, planesBanco) {
       accion_sugerida: { operacion: 'ninguna', parametros: {} },
     });
   });
-  out.sin_pareja = planesBanco.length - usB.size;
+  out.sin_pareja = planesBanco.length - pares.length;
   return out;
 }
 
 module.exports = { detectarReversos, detectarPagosOmitidos, severidadPorMonto, calibrarSeveridad, conciliarIntereses, detectarFechasCorridas,
-  cruzarSobrantes, detectarClasificacionIntl, detectarFechasPlanes, detectarAbonosReversados, marcarPagosReversados, compararSaldosPlanes,
+  cruzarSobrantes, detectarClasificacionIntl, detectarFechasPlanes, detectarAbonosReversados, marcarPagosReversados, compararSaldosPlanes, planesDeLaApp, emparejarPlanes, esConceptoDePago,
   UMBRAL_SEVERIDAD_ALTA, UMBRAL_SEVERIDAD_MEDIA };

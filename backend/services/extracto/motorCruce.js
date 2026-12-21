@@ -197,7 +197,9 @@ function cruzar(texto, comprasInput, estrategia, opts) {
       if (montoBD <= 0) return;
       if (Math.abs(Number(L.monto) - montoBD) > tolMonto[moneda]) return;
       if (!fechaCercana(L.dia, L.mes, C.fecha, tolDias)) return;
-      const score = dice(normalizarDesc(L.descripcion), normalizarDesc(C.descripcion));
+      // `clave` (opcional): otro nombre con el que la estrategia sabe que se registra ese comercio.
+      const nombreApp = normalizarDesc(C.descripcion);
+      const score = Math.max(dice(normalizarDesc(L.descripcion), nombreApp), L.clave ? dice(normalizarDesc(L.clave), nombreApp) : 0);
       if (score < umbral) return;
       pares.push({ li, moneda, cid: C.id, score });
     });
