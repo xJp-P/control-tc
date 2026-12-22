@@ -669,7 +669,6 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
   // en valor absoluto y entonces no dice quien pide mas.
   const dif = (pmExt != null && pmApp != null) ? pmExt - pmApp : num(c.diferencia);
   const difAbs = dif != null ? Math.abs(Math.round(dif)) : null;
-  const residual = num(c.residual_no_explicado);
   const impactoDe = (dd) => { const v = num(dd.impacto_pago_minimo); return (v != null && Math.round(v) !== 0) ? v : null; };
 
   // La lista es todo menos la cifra oficial, que va aparte como CIERRE. Orden: impacto ABSOLUTO en el
@@ -714,6 +713,10 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
             : 'No hay compras en la ventana por ahora. Aplica el corte para que las próximas entren al ciclo correcto.'));
       }
     }
+    if (dd.tipo === 'intereses_corrientes' && Array.isArray(dd.detalle_ia) && dd.detalle_ia.length) {
+      out.push('Cómo los reparte la IA:');
+      dd.detalle_ia.forEach(t => out.push('· ' + t));
+    }
     if (dd.tipo === 'tasa_intl_incorrecta') {
       const grupos = Array.isArray(dd.grupos) ? dd.grupos : (Array.isArray(dd.compras_afectadas) ? [{ tasa_intl: dd.tasa_extracto, meses: [], compras_afectadas: dd.compras_afectadas }] : []);
       grupos.forEach(g => {
@@ -723,6 +726,8 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     }
     return out;
   };
+  // Hay algo que aplicar en esa fila (el boton puede salir deshabilitado si la compra esta dividida).
+  const accionableDe = (dd) => { const op = opDe(dd); return !!(AUTO[op] || op === 'fecha_corte_movida') && !dd.posible_falso_positivo && !dd.ya_aplicado; };
   const celda = (v, f) => { const n = num(v); return n != null ? fmtCOP(n) : (f ? fCorta(f) : null); };
   const nada = (t) => e('span', { className: 'nada' }, t || '—');
 
@@ -732,7 +737,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     const tipoTxt = fmtTipoDiscrepancia(d.tipo) + (d.motivo === 'corte_desfasado' ? ' · por desfase de corte' : '');
     const texto = textoDe(d);
     const imp = impactoDe(d);
-    const accionable = (AUTO[op] || op === 'fecha_corte_movida') && !d.posible_falso_positivo && !d.ya_aplicado;
+    const accionable = accionableDe(d);
     const bloqGrupo = !!(AUTO[op] && afectaGrupo(d));
     // Una tasa no es plata: 2,1103% y no $0.
     const esTasa = d.tipo === 'tasa_plan_distinta';
@@ -750,7 +755,9 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
         bloqGrupo && e('span', { className: 'ia-nota-fila' }, e(Ico, { name: 'users', size: 14 }), e('span', null, 'Compra dividida: edítala a mano en la tabla.'))),
       e('span', { className: 'r m col-ext', role: 'cell' }, ext || nada()),
       e('span', { className: 'r m col-app', role: 'cell' }, app || nada()),
-      e('span', { className: 'r imp', role: 'cell' }, imp != null ? conSigno(imp) : nada(num(d.impacto_pago_minimo) === 0 ? 'Sin impacto' : '—')),
+      e('span', { className: 'r imp', role: 'cell' }, imp != null
+        ? e(Fragment, null, conSigno(imp), e('span', { className: 'imp-s' }, d.dentro_de_intereses ? 'ya está en los intereses' : imp < 0 ? 'de menos en la app' : 'de más en la app'))
+        : nada(num(d.impacto_pago_minimo) === 0 ? 'Sin impacto' : '—')),
       e('span', { className: 'acc', role: 'cell' },
         accionable && e('button', {
           type: 'button', className: 'ia-accion', disabled: bloqGrupo,
@@ -789,13 +796,20 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       e('span', { className: 'v' }, fmtCOP(v)));
     return e('div', { className: 'ia-comp' }, fila('Extracto del banco', pmExt, pmExt > pmApp), fila('Calculado por la app', pmApp, pmApp > pmExt));
   })() : null;
-  const explica = (difAbs && residual != null)
-    ? (Math.round(residual) === 0
-      ? e('div', { className: 'ia-explica' }, e(Ico, { name: 'check-circle', size: 15, color: 'var(--good)' }), 'Las diferencias de abajo explican los ' + fmtCOP(difAbs) + ' completos.')
-      : e('div', { className: 'ia-explica' }, e(Ico, { name: 'alert', size: 15, color: 'var(--warn)' }), residual > 0
-        ? 'Sin explicar: ' + fmtCOP(Math.abs(residual)) + ' de la diferencia. Puede faltar una causa que la IA no encontró.'
-        : 'Las diferencias suman ' + fmtCOP(Math.abs(residual)) + ' más que la diferencia: alguna puede sobrar.'))
-    : null;
+  // ¿La lista explica la diferencia? Se SUMAN los renglones que se ven (mismo signo: + la app cobra de mas), no se
+  // le pregunta a la IA. Lo que ya va dentro de los intereses no se suma otra vez.
+  const explica = (difAbs && dif != null && !isMock) ? (function () {
+    const objetivo = -Math.round(dif), suman = filasDisc.filter(x => !x.d.dentro_de_intereses);
+    const suma = Math.round(suman.reduce((s, x) => s + (impactoDe(x.d) || 0), 0)), resto = Math.abs(objetivo - suma);
+    const cuadra = resto <= Math.max(2, suman.length);
+    const mudas = suman.filter(x => num(x.d.impacto_pago_minimo) == null).length;
+    const texto = cuadra ? 'Las diferencias de abajo explican los ' + fmtCOP(difAbs) + ' completos.'
+      : suma * objetivo <= 0 ? 'Las diferencias de abajo no explican los ' + fmtCOP(difAbs) + '. Puede faltar una causa que la IA no encontró.'
+        : Math.abs(suma) < Math.abs(objetivo) ? 'Las diferencias de abajo explican ' + fmtCOP(Math.abs(suma)) + ' de los ' + fmtCOP(difAbs) + ': faltan ' + fmtCOP(resto) + '.'
+          : 'Las diferencias de abajo suman ' + fmtCOP(Math.abs(suma)) + ', ' + fmtCOP(resto) + ' más que la diferencia: alguna puede sobrar o estar repetida.';
+    return e('div', { className: 'ia-explica' }, e(Ico, { name: cuadra ? 'check-circle' : 'alert', size: 15, color: cuadra ? 'var(--good)' : 'var(--warn)' }),
+      texto + (!cuadra && mudas ? (mudas === 1 ? ' Una no dice' : ' ' + mudas + ' no dicen') + ' cuánto pesa en el pago mínimo.' : ''));
+  })() : null;
   const hero = e('article', { className: 'ds-panel dash-hero ia-hero' },
     e('div', { className: 'ds-panel-head' },
       e('h2', { className: 'ds-panel-title' }, 'Pago mínimo de ' + mesTxt),
@@ -828,12 +842,13 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Del análisis'), isMock && e('span', { className: 'ds-panel-aside' }, 'De ejemplo')),
     e('div', { className: 'ds-rows' }, filasAnalisis.map((f, k) => e('div', { key: k, className: 'ds-row' }, e('span', { className: 'k' }, f[0]), e('span', { className: 'v' }, f[1])))));
 
+  const hayQueAplicar = pendientesLista.some(x => accionableDe(x.d));
   const lista = e('section', { className: 'ia-lista-sec', 'aria-label': 'Diferencias' },
     e('div', { className: 'res-section-head' }, e('div', null,
       e('h2', null, 'Diferencias por revisar'),
-      e('p', { className: 'res-sub' }, filasDisc.length
-        ? 'De mayor a menor impacto en el pago mínimo. Aplica la que corresponda o descártala si la IA se equivocó.'
-        : 'La IA no encontró nada que corregir en la lista de compras.'))),
+      e('p', { className: 'res-sub' }, !filasDisc.length ? 'La IA no encontró nada que corregir en la lista de compras.'
+        : 'De mayor a menor impacto en el pago mínimo.' + (hayQueAplicar ? ' Aplica la que corresponda o descártala si la IA se equivocó.'
+          : pendientesLista.length ? ' Son informativas: no hay nada que aplicar ni que corregir en tus compras.' : '')))),
     filasDisc.length > 0 && e('div', { className: 'ia-lista', role: 'table', 'aria-label': 'Diferencias por revisar' },
       e('div', { className: 'ia-lista-cab', role: 'row' },
         e('span', { role: 'columnheader' }, 'Diferencia'),
@@ -845,7 +860,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       pendientesLista.length === 0 && e('div', { className: 'ia-lista-vacia' }, e(Ico, { name: 'check-circle', size: 16, color: 'var(--good)' }), 'No quedan diferencias por revisar.'),
       e('div', { className: 'ia-quedan' },
         e('span', null, pendientesLista.length ? 'Por revisar: ' + pendientesLista.length : ''),
-        e('span', null, isMock ? 'En modo demo las acciones no cambian tus datos.' : 'Las acciones usan las mismas validaciones de la app.'))),
+        e('span', null, isMock ? 'En modo demo las acciones no cambian tus datos.' : hayQueAplicar ? 'Las acciones usan las mismas validaciones de la app.' : ''))),
     resueltasLista.length > 0 && e('details', { className: 'ia-resueltas', open: true },
       e('summary', null, e(Ico, { name: 'chevron-right', size: 14 }), e('span', null, 'Resueltas (' + resueltasLista.length + ')')),
       e('div', { className: 'ia-res-lista' }, resueltasLista.map(filaResuelta))));

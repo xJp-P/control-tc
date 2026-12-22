@@ -68,18 +68,18 @@ function sembrar(db, id, tasaRappi) {
 
 // La ruta REAL de analisis con la respuesta que se le quiera poner en la boca a la IA: se registra sobre un router
 // de mentira y se intercepta la red, asi que corre todo lo demas (prompt, lectura de la respuesta y filtros).
-async function analizarCon(raiz, db, T, texto, respuesta) {
+async function analizarCon(raiz, db, T, texto, respuesta, ciclo) {
   const { construirMovimientos } = require(path.join(raiz, 'backend', 'services', 'movimientos.js'));
   let ruta = null, prompt = '';
   require(path.join(raiz, 'backend', 'routes', 'ia', 'analizar.js'))({ post: (_, f) => { ruta = f; } }, { db, readIaKey: () => 'clave-de-prueba' });
   const cuerpo = Object.assign({ conciliacion_pago_minimo: { pago_minimo_extracto: 130145, pago_minimo_app: 130000, diferencia: -145, explicacion: [], residual_no_explicado: 0 }, discrepancias: [], pagos_detectados: [] }, respuesta || {});
   const red = global.fetch, log = console.log, fallos = [];
-  global.fetch = async (url, o) => { prompt = JSON.parse(o.body).messages[0].content; return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify(cuerpo) } }] }) }; };
+  global.fetch = async (url, o) => { prompt = JSON.parse(o.body).messages.map(m => m.content).join('\n'); return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify(cuerpo) } }] }) }; };
   console.log = (...a) => { if (/^\[ia\/analizar\]/.test(String(a[0]))) fallos.push(a.join(' ')); };
   try {
     let salida = null;
     const res = { status() { return res; }, json(j) { salida = j; return res; } };
-    await ruta({ body: { provider: 'openai', texto_redactado: texto, movimientos: construirMovimientos(db, T, CICLO) } }, res);
+    await ruta({ body: { provider: 'openai', texto_redactado: texto, movimientos: construirMovimientos(db, T, ciclo || CICLO) } }, res);
     if (!salida || !salida.resultado) throw new Error('la ruta no devolvio resultado: ' + JSON.stringify(salida).slice(0, 200));
     return { r: salida.resultado, prompt, fallos };
   } finally { global.fetch = red; console.log = log; }
@@ -216,3 +216,4 @@ const R28 = crear('R28', 'RappiCard: aunque la IA se equivoque, un pago no acaba
   }));
 
 module.exports = [R26, R27, R28];
+module.exports.ayudas = { crear, cambiar, sembrar, disenoNuevo, analizarCon, CICLO };      // las comparte ia_suma.js

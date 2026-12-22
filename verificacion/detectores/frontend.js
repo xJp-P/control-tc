@@ -5889,7 +5889,71 @@ const F37 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35, F36, F37];
+// ─── F38 ─────────────────────────────────────────────────────────────
+// POR QUE EXISTE: en la primera conciliacion real de la v7.2.0 la pantalla decia "Las diferencias de abajo explican
+// el total" mientras la lista sumaba el doble. El visto verde repetia lo que decia la IA sobre su propio
+// trabajo; nadie sumaba los renglones. Aqui se dibuja la pantalla y se comprueba que lo que dice cuadra con lo que
+// se ve, que el signo se entiende y que no invita a aplicar nada cuando no hay nada que aplicar.
+const F38 = {
+  id: 'F38',
+  nombre: 'IA: el visto verde suma los renglones que se ven, y los textos dicen lo que hay',
+  defecto: 'el visto verde vuelve a creerle a la IA en vez de sumar la lista',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'ia.js'), s = leer(p), a = 'const cuadra = resto <= Math.max(2, suman.length);';
+    if (s.split(a).length !== 2) throw new Error('aguja no unica: ' + a);
+    fs.writeFileSync(p, s.replace(a, 'const cuadra = Math.round(Number(c.residual_no_explicado) || 0) === 0;'), 'utf8');
+  },
+  async medir(raiz) {
+    const notas = [], cifras = {};
+    let total = 0, ok = 0;
+    const chk = (n, cond, detalle) => { total++; if (cond) ok++; else notas.push('FALLO [' + n + ']: ' + detalle); };
+    const nada = { operacion: 'ninguna', parametros: {} };
+    const fila = (imp, x) => Object.assign({ tipo: 'otro', descripcion: 'renglon de prueba', severidad: 'baja', impacto_pago_minimo: imp, accion_sugerida: nada }, x);
+    // El banco pide 840 mas que la app: por eso los impactos que lo explican van en negativo. La IA siempre dice que no le falta nada.
+    const pintar = (discrepancias, o) => {
+      const x = Object.assign({ ext: 130840, app: 130000, demo: false }, o || {});
+      const arbol = montarConEstado(raiz, []).IaResultado({ resultado: { conciliacion_pago_minimo: { pago_minimo_extracto: x.ext, pago_minimo_app: x.app, diferencia: 0, explicacion: [], residual_no_explicado: 0 },
+        pagos_detectados: [], discrepancias }, isMock: x.demo, tarjetaId: 4, ciclo: '2029-03', onAplicada: () => {}, onReanalizar: () => {}, reanalizando: false });
+      const de = (clase) => { const n = buscarNodo(arbol, m => m.props && new RegExp('(^| )' + clase + '( |$)').test(String(m.props.className || ''))); return n ? textoDe(n).replace(/\s+/g, ' ').trim() : null; };
+      const icono = buscarNodo(buscarNodo(arbol, m => m.props && m.props.className === 'ia-explica') || {}, m => m.props && m.props.name);
+      return { suma: de('ia-explica') || '', verde: !!icono && icono.props.name === 'check-circle', sub: de('ia-lista-sec').slice(0, 220), todo: textoDe(arbol).replace(/\s+/g, ' ') };
+    };
+    try {
+      const interes = fila(-840, { tipo: 'intereses_corrientes', descripcion: 'El extracto cobra mas intereses.' });
+      const tasa = fila(0, { tipo: 'tasa_plan_distinta', valor_extracto: 0.021, valor_app: 0.0212 });
+      const a = pintar([interes, tasa]);
+      cifras.bien = a.suma;
+      chk('cuadra', a.verde && /explican los \$840 completos/.test(a.suma), 'con la lista exacta dice "' + a.suma + '"');
+      chk('sin nada que aplicar', !/Aplica la que corresponda/.test(a.sub) && /Son informativas/.test(a.sub), 'invita a aplicar lo que no se puede: ' + a.sub);
+      chk('el signo de menos', /−\$840 de menos en la app/.test(a.todo), 'el "−$840" sale sin decir de quien es la falta');
+      chk('un cero no lleva signo', /Sin impacto/.test(a.todo), 'la fila sin impacto no lo dice');
+      const b = pintar([interes, fila(-520), fila(-320), tasa]);
+      cifras.repetida = b.suma;
+      chk('repetida', !b.verde && /suman \$1\.680, \$840 más que la diferencia/.test(b.suma), 'la lista suma el doble y dice "' + b.suma + '"');
+      const c = pintar([fila(-700)]);
+      chk('incompleta', !c.verde && /explican \$700 de los \$840: faltan \$140/.test(c.suma), 'faltan 140 y dice "' + c.suma + '"');
+      const d = pintar([fila(840)]);
+      chk('al reves', !d.verde && /no explican los \$840/.test(d.suma), 'un impacto con el signo contrario dice "' + d.suma + '"');
+      chk('el signo de mas', /\+\$840 de más en la app/.test(d.todo), 'el "+$840" sale sin explicar');
+      const f = pintar([interes, fila(-300, { tipo: 'clasificacion_incorrecta', dentro_de_intereses: true })]);
+      chk('lo que ya va en los intereses', f.verde && /−\$300 ya está en los intereses/.test(f.todo), 'suma otra vez lo que ya esta en los intereses: "' + f.suma + '"');
+      const g = pintar([interes, fila(0, { tipo: 'monto_erroneo', accion_sugerida: { operacion: 'editar_valor', parametros: { compra_id: 1, valor_cop: 5 } } })]);
+      chk('con algo que aplicar', /Aplica la que corresponda/.test(g.sub), 'hay una accion y no lo dice: ' + g.sub);
+      const h = pintar([fila(null, { impacto_pago_minimo: undefined })]);
+      chk('renglon mudo', !h.verde && /Una no dice cuánto pesa/.test(h.suma), 'un renglon sin cifra queda en "' + h.suma + '"');
+      chk('redondeo', pintar([fila(-839)]).verde, 'un peso de redondeo no es una diferencia');
+      chk('demo', pintar([fila(-1)], { demo: true }).suma === '', 'el modo demo juzga cifras inventadas');
+      chk('lista vacia', /no encontró nada que corregir/.test(pintar([]).sub), 'la lista vacia no lo dice');
+      const j = pintar([Object.assign({}, interes, { detalle_ia: ['Quince dias de la cuota anterior.'] })]);
+      chk('reparto de la IA', /Cómo los reparte la IA:.*Quince dias de la cuota anterior/.test(j.todo), 'se pierde lo que dijo la IA de los intereses');
+    } catch (e) { notas.push('FALLO dibujando el resultado: ' + e.message); }
+    cifras.comprobaciones = ok + '/' + total;
+    if (total < 15) notas.push('FALLO: solo corrieron ' + total + ' comprobaciones de 15');
+    return resultado(notas.length === 0, cifras, notas);
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35, F36, F37, F38];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.cargarFrontend = cargarFrontend;
 module.exports.piezasEnOrden = piezasEnOrden;

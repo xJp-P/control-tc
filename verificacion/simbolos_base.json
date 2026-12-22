@@ -210,7 +210,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 954,
+      "lineas": 957,
       "pieza": "js/changelog.js"
     },
     {
@@ -384,7 +384,7 @@
     {
       "nombre": "IaResultado",
       "tipo": "function",
-      "lineas": 822,
+      "lineas": 837,
       "pieza": "js/ia.js"
     },
     {

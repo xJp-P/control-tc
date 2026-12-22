@@ -9,7 +9,7 @@ const { parseMontoCol, dice, normalizarDesc, cruzar } = require('../../services/
 const { calcExtracto } = require('../../engine/extracto');
 const { calcularAmortizacionDiferida, calcularAmortizacionAvance } = require('../../engine/amortizacion');
 const { nuOptsDif, avanceOpts } = require('../../helpers/banco');
-const { addMonths } = require('../../helpers/dates');
+const { addMonths, addDays } = require('../../helpers/dates');
 
 // Fecha de una linea del extracto en ISO: "17/11/2026" (Bancolombia) o "2026-11-17" (RappiCard).
 function fechaISO(s) {
@@ -307,6 +307,27 @@ function marcarPagosReversados(resu, pares) {
   return n;
 }
 
+// "Coincide con un pago tuyo" lo dice la BD, no la IA: un pago del extracto coincide si la app tiene uno del mismo
+// valor (o varios del mismo dia que lo suman) a no mas de 3 dias. Devuelve cuantos coinciden.
+function cruzarPagosDetectados(db, resu, tarjetaId, desde, hasta) {
+  if (!resu || !Array.isArray(resu.pagos_detectados) || !tarjetaId || !desde || !hasta) return 0;
+  const mios = db.prepare("SELECT substr(fecha,1,10) fecha, SUM(monto) total, GROUP_CONCAT(monto) montos FROM pagos WHERE tarjeta_id=? AND COALESCE(moneda,'COP')='COP' AND substr(fecha,1,10) BETWEEN ? AND ? GROUP BY substr(fecha,1,10)")
+    .all(tarjetaId, addDays(desde, -5), addDays(hasta, 5))
+    // Un extracto marcado como pagado sin su fila en pagos (los hay antiguos) tambien cuenta.
+    .concat(db.prepare("SELECT substr(fecha_pagado,1,10) fecha, monto_pagado total, monto_pagado montos FROM extractos WHERE tarjeta_id=? AND COALESCE(monto_pagado,0)>0 AND substr(fecha_pagado,1,10) BETWEEN ? AND ?")
+      .all(tarjetaId, addDays(desde, -5), addDays(hasta, 5)));
+  let n = 0;
+  resu.pagos_detectados.forEach(pd => {
+    if (!pd) return;
+    const monto = Math.abs(Number(pd.monto) || 0);
+    const fd = /^\d{4}-\d{2}-\d{2}/.test(String(pd.fecha || '')) ? String(pd.fecha).slice(0, 10) : null;
+    pd.coincide_con_pago_app = monto > 0 && mios.some(p => (!fd || Math.abs(diasEntre(p.fecha, fd)) <= 3)
+      && [p.total].concat(String(p.montos).split(',').map(Number)).some(v => Math.abs(v - monto) <= 2));
+    if (pd.coincide_con_pago_app) n++;
+  });
+  return n;
+}
+
 // ── Detección determinista de PAGOS-DE-FACTURA omitidos ────────────────────────
 // Un "ABONO SUCURSAL VIRTUAL" (negativo) suele ser el pago que saldó el extracto ANTERIOR (regla 1).
 // Este detector reconoce esas líneas (mismo parser que reversos, pero quedándose con los conceptos de
@@ -408,6 +429,64 @@ function calibrarSeveridad(discrepancias) {
   return cambiadas;
 }
 
+// ── Los intereses que la IA manda PARTIDOS (v7.2.0) ─────────────────────────────────────────────────
+// Medido en la primera conciliacion real del diseño nuevo de RappiCard: en vez de un renglon con el cargo del
+// banco, la IA mando dos con sus partes (la cuota del mes anterior y el periodo). Ninguno traia el total, asi que
+// se quedaban al lado del renglon de la app: la misma plata contada dos veces.
+// Un renglon de la IA es una parte si no propone ninguna accion, no tiene un tipo propio y habla de intereses (o
+// vale justo una de las partes conocidas). Dos frenos para no esconder otra cosa: si la lista solo cierra dejando
+// alguno, ese no era de intereses y se queda; y si nada la cierra, solo salen los que juntos dan la diferencia de
+// intereses o caben en ella: lo que nombra otro cargo, o pesa mas que todos los intereses, se queda.
+const OTRO_CARGO = /\bmora\b|moratori|cuota de manejo|comisi[oó]n|seguro|\bgmf\b|4\s*x\s*1\.?000|\biva\b|impuesto/i;
+const DENTRO_DE_INTERESES = ['clasificacion_incorrecta', 'tasa_intl_incorrecta'];
+function quitarPartesDeIntereses(resu, diferencia, impacto, partes) {
+  const TOL = 5;
+  const imp = (d) => Math.round(Number(d.impacto_pago_minimo) || 0);
+  const vale = (v) => v != null && partes.some(p => Math.abs(p) >= 1 && Math.abs(Math.abs(Number(v)) - Math.abs(p)) <= 2);
+  const esParte = (d) => {
+    if (!d || d.determinista || !(!d.tipo || d.tipo === 'otro' || /^interes/.test(d.tipo))) return false;
+    const op = d.accion_sugerida && d.accion_sugerida.operacion;
+    if (op && op !== 'ninguna') return false;
+    return vale(d.valor_extracto) || vale(d.impacto_pago_minimo) || (imp(d) !== 0 && /inter[eé]s/i.test(d.descripcion || ''));
+  };
+  const cand = resu.discrepancias.filter(esParte);
+  if (!cand.length) return [];
+  // Con mas de 10 no se prueban todas las combinaciones; ninguna lista real se acerca.
+  const grupos = cand.length > 10 ? [] : Array.from({ length: 1 << cand.length }, (_, k) => cand.filter((_d, i) => k & (1 << i))).sort((a, b) => a.length - b.length);
+  const queSume = (objetivo, min) => grupos.find(g => g.length >= min && Math.abs(g.reduce((s, d) => s + imp(d), 0) - objetivo) <= TOL);
+  const resto = resu.discrepancias.filter(d => d && !cand.includes(d) && !DENTRO_DE_INTERESES.includes(d.tipo)).reduce((s, d) => s + imp(d), 0);
+  const cierra = diferencia != null ? queSume(diferencia - impacto - resto, 0) : null;
+  const juntos = queSume(impacto, 2) || [];
+  const quedan = cierra || cand.filter(d => !juntos.includes(d) && (OTRO_CARGO.test(d.descripcion || '') || Math.abs(imp(d)) > Math.abs(impacto) + TOL));
+  const quitados = cand.filter(d => !quedan.includes(d));
+  resu.discrepancias = resu.discrepancias.filter(d => !quitados.includes(d));
+  return quitados;
+}
+// Una compra mal clasificada o con otra tasa internacional cambia el interes: su plata ya esta en el renglon de
+// intereses. Se marca para que la pantalla no la sume otra vez.
+function marcarDentroDeIntereses(resu) {
+  let n = 0;
+  (resu.discrepancias || []).forEach(d => { if (d && DENTRO_DE_INTERESES.includes(d.tipo)) { d.dentro_de_intereses = true; n++; } });
+  return n;
+}
+const enLetras = (f) => Number(String(f).slice(8, 10)) + ' de ' + ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][Number(String(f).slice(5, 7)) - 1];
+// Por que el interes del periodo de la app no es el del banco. La app NO usa meses fijos: cuenta los dias entre
+// SUS cortes (siempre el mismo dia del mes), y el banco corre el suyo cuando cae en viernes o sabado. Solo se
+// afirma si los dias explican de verdad la diferencia; si no, no se inventa una causa.
+function causaDelPeriodo(resu, dg, porCompra, diferencia) {
+  const P = dg.periodo_app;
+  if (!P || !(P.dias > 0) || !porCompra.dias || !porCompra.desde) return '';
+  const dif = porCompra.dias - P.dias;
+  if (!dif) return resu.discrepancias.some(d => d && d.tipo === 'tasa_plan_distinta') ? ', por la compra que el banco cobra con otra tasa' : '';
+  const efecto = (Number((dg.componentes || {}).periodo) || 0) * dif / P.dias;
+  if (efecto * diferencia <= 0 || Math.abs(efecto) < Math.abs(diferencia) / 2) return '';
+  const previo = addDays(porCompra.desde, -1), cortes = [];
+  if (previo !== P.desde) cortes.push('el corte anterior del banco fue el ' + enLetras(previo) + ' y la app cuenta desde el ' + enLetras(P.desde));
+  if (porCompra.corte !== P.hasta) cortes.push('este mes el banco cortó el ' + enLetras(porCompra.corte) + ' y la app cuenta hasta el ' + enLetras(P.hasta));
+  return (Math.abs(diferencia - efecto) > Math.max(20, Math.abs(efecto) * 0.05) ? ', sobre todo porque' : ', porque')
+    + ' el banco contó ' + porCompra.dias + ' días y la app ' + P.dias + (cortes.length ? ' (' + cortes.join('; ') + ')' : '');
+}
+
 // ── El cargo INTERESES CORRIENTES contra el DESGLOSE de la app ───────────────────────────────────────
 // La cifra del banco la lee la estrategia (parsearIntereses) y la de la app viene con su desglose por
 // causa (services/movimientos.js). Con las dos, la diferencia y su severidad son aritmetica: no se le
@@ -434,6 +513,10 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco, porCompra) 
     return !!(op && op !== 'ninguna');
   });
   const reemplazadas = antes - resu.discrepancias.length;
+  const impreso = porCompra && porCompra.interes_impreso != null ? Number(porCompra.interes_impreso) : null;
+  const minBanco = (resu.pago_minimo_oficial && resu.pago_minimo_oficial.valor) || (resu.conciliacion_pago_minimo && resu.conciliacion_pago_minimo.pago_minimo_extracto);
+  const difMinimo = (Number(minBanco) > 0 && mv.pago_minimo_app != null) ? Math.round(Number(mv.pago_minimo_app) - Number(minBanco)) : null;
+  const partesIa = quitarPartesDeIntereses(resu, difMinimo, impacto, [impacto].concat(impreso != null ? [impreso, banco - impreso, impreso - app] : []));
   const c = dg.componentes || {};
   const fp = dg.cuota_facturada;
   const partes = [
@@ -455,12 +538,12 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco, porCompra) 
   // 2) Lo que queda tras ese descuento: banco - (app + ajuste). Negativo = el banco cobro MENOS.
   const resto = Math.round(banco - app - ajusteCorte);
   let lectura = textoCorte;
-  const impreso = porCompra && porCompra.interes_impreso != null ? Number(porCompra.interes_impreso) : null;
   if (impreso != null && banco - impreso >= -1) {
     const anterior = banco - impreso, periodo = impreso - app;
+    const comparado = Math.abs(periodo) >= 1 ? 'calcula ' + fmt(Math.abs(periodo)) + (periodo > 0 ? ' de menos' : ' de más') + causaDelPeriodo(resu, dg, porCompra, periodo) : '';
     lectura = 'De los intereses del extracto, ' + fmt(impreso) + ' son de tus compras a cuotas este mes' + (porCompra.dias ? ' (' + porCompra.dias + ' días)' : '')
-      + ' y ' + fmt(anterior) + ' los generó la cuota del mes pasado entre su corte y el día en que la pagaste. La app aún no cuenta esa segunda parte'
-      + (Math.abs(periodo) >= 1 ? ' y en la primera calcula ' + fmt(Math.abs(periodo)) + (periodo > 0 ? ' de menos' : ' de más') + ', porque usa meses de días fijos' : '') + '. No es un cobro equivocado del banco.';
+      + (anterior >= 1 ? ' y ' + fmt(anterior) + ' los generó la cuota del mes pasado entre su corte y el día en que la pagaste. La app aún no cuenta esa segunda parte' + (comparado ? ' y en la primera ' + comparado : '')
+        : comparado ? '. La app ' + comparado : '') + '. No es un cobro equivocado del banco.';
   } else
   if (Math.abs(resto) < UMBRAL_SEVERIDAD_MEDIA) lectura += (textoCorte ? 'Descontado eso, la' : 'La') + ' diferencia (' + fmt(Math.abs(resto)) + ') esta dentro del margen del modelo.';
   else {
@@ -479,13 +562,15 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco, porCompra) 
   }
   const item = {
     tipo: 'intereses_corrientes',
-    descripcion: 'El extracto cobra ' + fmt(banco) + ' de intereses corrientes y la app ' + fmt(app) + (partes.length ? ' (' + partes.join(' + ') + ')' : '') + '. ' + lectura,
+    descripcion: 'El extracto cobra ' + fmt(banco) + ' de intereses corrientes y la app ' + fmt(app) + (partes.length > 1 ? ' (' + partes.join(' + ') + ')' : '') + '. ' + lectura,
     valor_extracto: banco, valor_app: app, impacto_pago_minimo: impacto,
     severidad: severidadPorMonto(impacto), compra_id: null, desglose: c,
     accion_sugerida: { operacion: 'ninguna', parametros: {} },
   };
+  // Donde el papel no reparte los intereses, el reparto de la IA es lo unico que hay: se conserva como texto.
+  if (partesIa.length && impreso == null) item.detalle_ia = partesIa.map(d => String(d.descripcion || '').trim()).filter(Boolean).slice(0, 5);
   resu.discrepancias.push(item);
-  return { extracto: banco, app, diferencia: Math.round(banco - app), ajuste_corte: Math.round(ajusteCorte), resto, reemplazo_ia: reemplazadas };
+  return { extracto: banco, app, diferencia: Math.round(banco - app), ajuste_corte: Math.round(ajusteCorte), resto, reemplazo_ia: reemplazadas, partes_ia: partesIa.length };
 }
 
 // ── Compras con la FECHA CORRIDA junto al corte ─────────────────────────────────────────────────────
@@ -766,6 +851,6 @@ function compararSaldosPlanes(db, tarjetaId, ciclo, planesBanco) {
   return out;
 }
 
-module.exports = { detectarReversos, detectarPagosOmitidos, severidadPorMonto, calibrarSeveridad, conciliarIntereses, detectarFechasCorridas,
+module.exports = { detectarReversos, detectarPagosOmitidos, severidadPorMonto, calibrarSeveridad, conciliarIntereses, marcarDentroDeIntereses, cruzarPagosDetectados, detectarFechasCorridas,
   cruzarSobrantes, detectarClasificacionIntl, detectarFechasPlanes, detectarAbonosReversados, marcarPagosReversados, compararSaldosPlanes, planesDeLaApp, emparejarPlanes, esConceptoDePago,
   UMBRAL_SEVERIDAD_ALTA, UMBRAL_SEVERIDAD_MEDIA };

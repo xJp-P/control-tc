@@ -20,6 +20,9 @@ const CHANGELOG = {
     'La fecha límite de pago de la RappiCard se toma de la que trae impresa el extracto. RappiCard da entre 10 y 15 días según el mes, así que conviene conciliar el extracto apenas llegue.',
     'LOS MODELOS DE IA MÁS NUEVOS. La lista del asistente se puso al día con lo que hoy ofrecen OpenAI, Claude, Gemini y DeepSeek. Salieron los que ya se apagaron o se apagan en enero de 2027, como GPT-4o. Si usabas uno de esos, elige otro en Configuración.',
     'Si la IA deja la respuesta a medias, se niega a responder o el modelo que elegiste ya no existe, el asistente te lo dice con esas palabras y te sugiere qué hacer.',
+    'LA DIFERENCIA DE INTERESES, UNA SOLA VEZ Y CON SU CAUSA. Si la IA la repartía en varios renglones, la misma plata salía repetida en la lista. Ahora sale en uno solo, que dice cuántos días contó el banco, cuántos contó la app y en qué fecha cortó cada uno.',
+    'EL VISTO VERDE HACE LA SUMA. Cuando el asistente dice que las diferencias explican todo lo que falta es porque la app sumó los renglones que estás viendo. Si falta o sobra algo, te dice cuánto. Cada valor aclara si está "de más" o "de menos" en la app, y si no hay nada que aplicar te lo dice.',
+    'El asistente ya sabe si registraste el pago del extracto anterior y si corregiste la fecha límite, así que no te los señala como si faltaran.',
   ],
   '7.1.4': [
     'ANTES DE CAMBIAR LAS CUOTAS, MIRA CUÁNTO PAGARÍAS CADA MES. Al reprogramar una compra puedes comparar varios números de cuotas y ver, una por una, la fecha límite, el capital, el interés, el total y en cuánto quedaría el pago mínimo de tu tarjeta ese mes. Al final, cuánto te falta por pagar y cuánto interés te ahorras. Mirar no cambia nada: solo se aplica cuando confirmas.',

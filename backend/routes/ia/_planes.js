@@ -19,14 +19,14 @@ const pct = (t) => (t * 100).toLocaleString('es-CO', { minimumFractionDigits: 4,
 const r2 = (n) => Math.round(n * 100) / 100;
 const dias = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
 
-// { comparados, sin_pareja, discrepancias, detalle, interes_impreso, dias }
+// { comparados, sin_pareja, discrepancias, detalle, interes_impreso, dias, desde, corte }
 // `periodo` = { desde, corte } impresos; sin el no se comprueba el interes, solo la tasa.
 function compararInteresPlanes(db, tarjetaId, ciclo, planesBanco, periodo) {
-  const out = { comparados: 0, sin_pareja: 0, discrepancias: [], detalle: [], interes_impreso: null, dias: null };
+  const out = { comparados: 0, sin_pareja: 0, discrepancias: [], detalle: [], interes_impreso: null, dias: null, desde: null, corte: null };
   if (!Array.isArray(planesBanco) || !planesBanco.length || !tarjetaId || !ciclo) return out;
   const conInteres = planesBanco.filter(b => b.interes != null);
   if (conInteres.length === planesBanco.length) out.interes_impreso = r2(conInteres.reduce((s, b) => s + b.interes, 0));
-  if (periodo && periodo.desde && periodo.corte) out.dias = dias(periodo.desde, periodo.corte) + 1;
+  if (periodo && periodo.desde && periodo.corte) { out.dias = dias(periodo.desde, periodo.corte) + 1; out.desde = periodo.desde; out.corte = periodo.corte; }
   const app = planesDeLaApp(db, tarjetaId, ciclo);
   const pares = emparejarPlanes(planesBanco, app);
   out.sin_pareja = planesBanco.length - pares.length;

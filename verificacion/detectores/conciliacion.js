@@ -338,11 +338,11 @@ const R7 = {
         if (!e.name.endsWith('.js')) continue;
         const src = leer(p);
         if (src.indexOf('function detectarPagosOmitidos') === -1) continue;
-        if (src.indexOf('{ addMonths }') === -1) {
+        if (src.indexOf('{ addMonths, addDays }') === -1) {
           throw new Error('el archivo que define detectarPagosOmitidos ya no importa addMonths con la forma esperada');
         }
         // `addMonths` queda sin declarar: al usarlo lanza ReferenceError dentro del try del bloque 8.
-        fs.writeFileSync(p, src.replace('{ addMonths }', '{ addMonths: __noImportado }'), 'utf8');
+        fs.writeFileSync(p, src.replace('{ addMonths, addDays }', '{ addMonths: __noImportado, addDays }'), 'utf8');
         return;
       }
     }

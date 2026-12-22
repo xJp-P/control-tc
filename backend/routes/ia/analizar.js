@@ -12,7 +12,7 @@ const { analizar: analizarIA } = require('../../services/aiProvider');
 const { cruzar, dice, normalizarDesc } = require('../../services/extracto/motorCruce');
 const { getEstrategiaExtracto } = require('../../services/extracto');
 const { construirPrompt } = require('./_prompt');
-const { detectarReversos, detectarPagosOmitidos, calibrarSeveridad, conciliarIntereses, detectarFechasCorridas,
+const { detectarReversos, detectarPagosOmitidos, calibrarSeveridad, conciliarIntereses, marcarDentroDeIntereses, cruzarPagosDetectados, detectarFechasCorridas,
   cruzarSobrantes, detectarClasificacionIntl, detectarFechasPlanes, detectarAbonosReversados, marcarPagosReversados,
   compararSaldosPlanes } = require('./_detectores');
 const { compararInteresPlanes, descartarReprogramacionAparente, descartarPagosComoCompra } = require('./_planes');
@@ -310,16 +310,14 @@ module.exports = function(router, ctx) {
         const fpApp = mv.fecha_pago;
         if (fpExt && fpApp) {
           const d = difDias(fpExt, fpApp);
-          // Si el usuario YA fijó manualmente la fecha de pago de este ciclo (fechas_pago_custom) y
-          // coincide con la del extracto, el override ya está aplicado → no sugerir nada (sería
-          // redundante: el dashboard ya muestra esa fecha como "MANUAL").
-          const ovPago = db.prepare('SELECT fecha_pago FROM fechas_pago_custom WHERE tarjeta_id=? AND ciclo=?').get(mv.tarjeta.id, mv.ciclo);
-          const pagoYaAplicado = !!(ovPago && ovPago.fecha_pago && String(ovPago.fecha_pago).slice(0, 10) === fpExt);
-          if (d != null && d !== 0 && Math.abs(d) <= 5 && !pagoYaAplicado) {
+          // mv.fecha_pago ya es la que la app MUESTRA: si el usuario la corrigio con el extracto son iguales y
+          // no hay nada que sugerir; si la corrigio a otra, el aviso compara contra esa y no contra la calculada.
+          if (d != null && d !== 0 && Math.abs(d) <= 5) {
             resu.discrepancias.push({
               tipo: 'fecha_pago_movida',
-              descripcion: 'La fecha limite de pago del extracto (' + fpExt + ') no coincide con la calculada por la app (' + fpApp + '). Suele moverse por festivos o fines de semana.',
+              descripcion: 'La fecha limite de pago del extracto (' + fpExt + ') no coincide con la que muestra la app (' + fpApp + '). Suele moverse por festivos o fines de semana.',
               severidad: 'media',
+              impacto_pago_minimo: 0,
               fecha_app: fpApp,
               fecha_extracto: fpExt,
               compra_id: null,
@@ -353,14 +351,19 @@ module.exports = function(router, ctx) {
             const inverso = d > 0;
             const cicloDestino = inverso ? mv.ciclo : cicloSig;
             let afectadas = [];
+            // Lo que pesan en el pago minimo las compras que el corte real deja fuera: la app las cobra este mes y
+            // el banco no. Va en el aviso, que es la fila que queda (sus mover_ciclo se quitan mas abajo).
+            let pesoVentana = 0;
             if (!inverso) {
               afectadas = (cruce.comprasSinMatch || []).filter(c => {
                 // Solo compras de 1 cuota se "mueven de ciclo": las cuotas de diferida/avance (tipo !=
                 // 'compra') tienen su propia amortizacion y no se reubican por desfase de corte.
                 if (c.tipo && c.tipo !== 'compra') return false;
-                if (!c.fecha || c.compra_id == null || yaMover.has(Number(c.compra_id))) return false;
+                if (!c.fecha || c.compra_id == null) return false;
                 const dReal = difDias(c.fecha, fcExt), dApp = difDias(c.fecha, fcApp);
-                return dReal != null && dApp != null && dReal > 0 && dApp <= 0;
+                if (!(dReal != null && dApp != null && dReal > 0 && dApp <= 0)) return false;
+                if (c.moneda !== 'USD') pesoVentana += Number(c.total) || 0;
+                return !yaMover.has(Number(c.compra_id));
               }).map(c => ({ compra_id: c.compra_id, descripcion: c.descripcion, fecha: c.fecha, total: c.total }));
             } else {
               try {
@@ -373,7 +376,7 @@ module.exports = function(router, ctx) {
                     if (m.compra_id == null || yaMover.has(Number(m.compra_id)) || !m.fecha_app) return false;
                     const dReal = difDias(m.fecha_app, fcExt), dApp = difDias(m.fecha_app, fcApp);
                     return dReal != null && dApp != null && dApp > 0 && dReal <= 0; // ventana (corte_app, corte_real]
-                  }).map(m => ({ compra_id: m.compra_id, descripcion: m.descripcion_app, fecha: m.fecha_app, total: m.monto }));
+                  }).map(m => ({ compra_id: m.compra_id, descripcion: m.descripcion_app, fecha: m.fecha_app, total: m.monto, moneda: m.moneda }));
                 }
               } catch (e2) { console.log('[ia/analizar] cruce inverso de corte:', e2 && e2.message); }
             }
@@ -395,6 +398,7 @@ module.exports = function(router, ctx) {
                 ? ('El banco cerro el ciclo el ' + fcExt + ', despues del ' + fcApp + ' que calculo la app. Compras que la app puso en ' + cicloSig + ' el banco las facturo en este ciclo (' + mv.ciclo + ').')
                 : ('El banco cerro el ciclo el ' + fcExt + ', no el ' + fcApp + ' que calculo la app. Las compras hechas despues del ' + fcExt + ' entran al extracto de ' + cicloSig + '.'),
               severidad: 'media',
+              impacto_pago_minimo: Math.round(pesoVentana),
               fecha_app: fcApp,
               fecha_extracto: fcExt,
               ciclo_origen: inverso ? cicloSig : null,
@@ -418,6 +422,7 @@ module.exports = function(router, ctx) {
                   : ('Compra "' + (c.descripcion || ('#' + c.compra_id)) + '" del ' + c.fecha + ': quedo despues del corte real (' + fcExt + '), el banco la factura en ' + cicloDestino + '. Muevela a ese ciclo.'),
                 severidad: 'media',
                 valor_app: c.total,
+                impacto_pago_minimo: c.moneda === 'USD' ? null : Math.round((inverso ? -1 : 1) * (Number(c.total) || 0)),
                 compra_id: c.compra_id,
                 motivo: 'corte_desfasado',
                 accion_sugerida: { operacion: 'mover_ciclo', parametros: { compra_id: c.compra_id, ciclo: cicloDestino } }
@@ -462,6 +467,10 @@ module.exports = function(router, ctx) {
             .get(mv.tarjeta.id, mv.ciclo);
           const dif = Math.round(resumenPdf.pago_minimo - (mv.pago_minimo_app || 0));
           resu.pago_minimo_oficial = { valor: resumenPdf.pago_minimo, pago_total: resumenPdf.pago_total || null, diferencia: dif };
+          // Las dos cifras que se comparan arriba en la pantalla salen del papel y de la app, no de la IA.
+          if (prov !== 'mock' && mv.pago_minimo_app != null) {
+            Object.assign(resu.conciliacion_pago_minimo, { pago_minimo_extracto: resumenPdf.pago_minimo, pago_minimo_app: mv.pago_minimo_app, diferencia: dif });
+          }
           // Solo se propone si aún no está fijado con ese mismo valor y difiere del cálculo.
           const yaIgual = yaFijado && Math.abs(yaFijado.pago_minimo - resumenPdf.pago_minimo) < 1;
           if (!yaIgual && Math.abs(dif) >= 1) {
@@ -528,6 +537,9 @@ module.exports = function(router, ctx) {
       // Se emparejan las "REVERSION DE ABONO" con el abono que deshacen; si la app registro como pago lo
       // reversado, se avisa, y lo que la IA haya dado por "coincidente" sumando ese abono deja de serlo.
       try {
+        // Antes que los reversados: aquellos le quitan el "coincide" a un pago que suma un abono deshecho.
+        const dgP = mv && mv.desglose_intereses;
+        if (prov !== 'mock' && dgP && mv.tarjeta) cruzarPagosDetectados(db, resu, mv.tarjeta.id, dgP.corte_anterior, dgP.corte);
         const rev = detectarAbonosReversados(db, texto_redactado, mv && mv.tarjeta && mv.tarjeta.id, negBanco);
         if (rev.pares.length) {
           resu.abonos_reversados = rev.pares;
@@ -647,6 +659,8 @@ module.exports = function(router, ctx) {
           }
         }
       } catch (e) { console.log('[ia/analizar] saldos de planes:', e && e.message); }
+
+      if (resu.intereses_conciliados) marcarDentroDeIntereses(resu);
 
       // ── Severidad por MONTO: el ULTIMO paso, para que alcance a todo lo que se agrego arriba ──
       try {

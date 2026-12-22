@@ -46,13 +46,15 @@ function desgloseIntereses(db, tarjetaId, ciclo, calc) {
   const comp = { periodo: 0, cuota_facturada_hasta_pago: 0, interes_cuota1_diferido: 0, arrastre_reprogramacion: 0, cola_ultima_cuota: 0 };
   const planes = [];
   let aplazadoACuota2 = 0;
+  let periodoApp = null;      // el periodo con que el MOTOR cuenta los dias, que no siempre es el corte del banco
 
   db.prepare("SELECT * FROM diferidas WHERE tarjeta_id=? AND estado='activo'").all(T).forEach(d => {
     const opts = nuOptsDif(db, d);
     const abonos = db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id);
     const tabla = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonos, opts).tabla;
-    const f = tabla.find(r => r.fechaCorte.slice(0, 7) === ciclo);
+    const iF = tabla.findIndex(r => r.fechaCorte.slice(0, 7) === ciclo), f = tabla[iF];
     if (!f) return;
+    if (!periodoApp && iF > 0) periodoApp = { desde: tabla[iF - 1].fechaCorte, hasta: f.fechaCorte, dias: f.dias };
     const gracia = !!(opts && opts.esBancolombia);   // Bancolombia: la cuota 1 difiere su interes a la 2
     const arrastre = (f.numCuota === 1 && opts && Number(opts.interesArrastrado) > 0) ? Number(opts.interesArrastrado) : 0;
     let periodo = 0, cuotaFact = 0, diferido1 = 0;
@@ -127,12 +129,26 @@ function desgloseIntereses(db, tarjetaId, ciclo, calc) {
     total_app: total,
     corte: calc ? calc.fechaCorte : null,
     corte_anterior: ePrev ? ePrev.fechaCorte : null,
+    periodo_app: periodoApp,
     intl_desfase: { de_este_ciclo_segun_app: r2(intlCiclo), del_ciclo_anterior: r2(intlPrevio),
       nota: 'La app cobra el interes intl de una compra 1/1 en su mismo ciclo; el banco puede cobrarlo en el siguiente. Una diferencia de ese tamano puede ser solo ese desfase.' },
     aplazado_a_la_cuota_2: r2(aplazadoACuota2),
     cuota_facturada: fechaPago ? { devenga_hasta: fechaPago, segun: origen, abonos_al_extracto_anterior: pagosPrevio } : null,
     planes,
   };
+}
+
+// Lo que la app YA tiene registrado del pago del extracto anterior. Sin esto la IA ve en el papel un pago que
+// no le consta y no puede decir que coincide (v7.2.0: solo lo recibia en las tarjetas de Bancolombia).
+function pagoExtractoAnterior(db, tarjetaId, ciclo) {
+  const previo = cicloAnterior(ciclo);
+  const ext = db.prepare('SELECT estado, monto_pagado, fecha_pagado FROM extractos WHERE tarjeta_id=? AND ciclo=?').get(tarjetaId, previo);
+  const abonos = db.prepare("SELECT fecha, monto FROM pagos WHERE tarjeta_id=? AND ciclo=? AND COALESCE(tipo,'')<>'abono_capital' AND COALESCE(moneda,'COP')='COP' ORDER BY fecha").all(tarjetaId, previo)
+    .map(p => ({ fecha: String(p.fecha).slice(0, 10), monto: r2(p.monto) }));
+  const pagado = ext ? Number(ext.monto_pagado) || 0 : 0;
+  if (!abonos.length && !(pagado > 0)) return { ciclo: previo, registrado: false, abonos: [] };
+  return { ciclo: previo, registrado: true, estado: ext ? ext.estado : null, monto_pagado: r2(pagado || abonos.reduce((s, a) => s + a.monto, 0)),
+    fecha_pagado: ext && ext.fecha_pagado ? String(ext.fecha_pagado).slice(0, 10) : null, abonos };
 }
 
 // Devuelve el objeto de movimientos del ciclo (sin tocar la BD).
@@ -147,6 +163,9 @@ function construirMovimientos(db, tarjetaId, ciclo) {
   let desglose = null;
   try { desglose = desgloseIntereses(db, tarjetaId, ciclo, calc); }
   catch (e) { console.log('[movimientos] desglose de intereses:', e && e.message); }
+  // La fecha limite que la app MUESTRA: la que el usuario corrigio con el extracto, si la hay; si no, la calculada.
+  const limite = db.prepare('SELECT fecha_pago FROM fechas_pago_custom WHERE tarjeta_id=? AND ciclo=?').get(tarjetaId, ciclo);
+  const corregida = limite && limite.fecha_pago ? String(limite.fecha_pago).slice(0, 10) : null;
 
   return {
     tarjeta: {
@@ -155,7 +174,9 @@ function construirMovimientos(db, tarjetaId, ciclo) {
     },
     ciclo,
     fecha_corte: calc ? calc.fechaCorte : null,
-    fecha_pago: calc ? calc.fechaPago : null,
+    fecha_pago: corregida || (calc ? calc.fechaPago : null),
+    fecha_pago_corregida: !!corregida,
+    pago_extracto_anterior: pagoExtractoAnterior(db, tarjetaId, ciclo),
     pago_minimo_app: calc ? calc.pagoMinimo : null,
     pago_total_app: calc ? calc.pagoTotal : null,
     intereses_intl: calc ? calc.interesesComprasIntl : 0,
