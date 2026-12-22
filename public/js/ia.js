@@ -9,53 +9,52 @@
 // Cada modelo es { id, label }: el `id` es el string EXACTO que acepta la API y el `label` es el
 // nombre corto que ve el usuario en el desplegable.
 //
-// Lista auditada el 3-ago-2026 contra la documentacion OFICIAL de cada proveedor. Se quitaron SEIS
-// modelos retirados que seguian ofreciendose y habrian devuelto 404 al conciliar:
-//   - claude-opus-4-1-20250805  se retira el 5-ago-2026 (dos dias despues de esta auditoria)
-//   - gemini-2.0-flash          apagado el 1-jun-2026
-//   - gemini-1.5-pro / -flash   ya ni figuran en la documentacion de Google
-//   - deepseek-chat / -reasoner apagados el 24-jul-2026; nunca fueron modelos, sino etiquetas de
-//                               enrutamiento al modo thinking / no-thinking del mismo modelo
+// Lista auditada el 21-dic-2026 contra la documentacion OFICIAL de cada proveedor (la anterior, del
+// 3-ago). Se ofrece la generacion vigente; salio lo que ya se apago o tiene fecha de apagado:
+//   - gpt-4o / gpt-4o-mini / gpt-4.1    se apagan el 14-ene-2027 (gpt-4o era el default)
+//   - claude-opus-4-5-20251101          se retira el 22-ene-2027
+//   - gemini-2.5-pro / -flash, 3.5-flash apagados: Google desvia la peticion a otro modelo
+//   - deepseek-v4-flash                 apagado: DeepSeek lo desvia a deepseek-flash
+// Quien tuviera guardado uno que ya no esta aqui lo sigue viendo en Configuracion ("no listado").
 //
-// OJO con la convencion de Anthropic: desde la generacion 4.6 los IDs van SIN fecha
-// (claude-opus-5, claude-sonnet-5, claude-sonnet-4-6) y cada uno es un snapshot fijo, no un alias.
-// Anadirles un sufijo de fecha produce un ID que no existe. Los anteriores a 4.6 si la llevan.
+// OJO con la convencion de Anthropic: desde la generacion 4.6 los IDs van SIN fecha y cada uno es un
+// snapshot fijo, no un alias. Anadirles un sufijo de fecha produce un ID que no existe.
+//
+// El defaultModel de cada proveedor tiene que ser el mismo de MODELO_DEFECTO en
+// backend/services/aiProvider.js (lo vigila R29).
 const IA_PROVIDERS = [
   { id: 'mock', label: 'Demo (sin conexión)', defaultModel: '', models: [] },
 
-  { id: 'openai', label: 'OpenAI', defaultModel: 'gpt-4o', models: [
-    { id: 'gpt-5.6-sol',   label: 'GPT-5.6 Sol' },
-    { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra' },
-    { id: 'gpt-5.4',       label: 'GPT-5.4' },
-    { id: 'gpt-5.4-mini',  label: 'GPT-5.4 Mini' },
-    { id: 'gpt-4o',        label: 'GPT-4o' },
-    { id: 'gpt-4o-mini',   label: 'GPT-4o Mini' },
-    { id: 'gpt-4.1',       label: 'GPT-4.1' },
+  { id: 'openai', label: 'OpenAI', defaultModel: 'gpt-6.2-sol', models: [
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+    { id: 'gpt-6.2-sol',   label: 'GPT-6.2 Sol' },
+    { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' },
+    { id: 'gpt-6-luna',    label: 'GPT-6 Luna' },
   ] },
 
-  // Los tres primeros estan confirmados por partida doble: la documentacion oficial Y el log de
-  // esta app (sonnet-4-6 devolvio un analisis completo; sonnet-5 respondio tras 82s; opus-5 fue
-  // aceptado sin "model not found"). El default se queda en Sonnet 4.6, el unico con una
-  // conciliacion completa observada de principio a fin.
-  { id: 'anthropic', label: 'Anthropic (Claude)', defaultModel: 'claude-sonnet-4-6', models: [
-    { id: 'claude-opus-5',              label: 'Opus 5' },
-    { id: 'claude-sonnet-5',            label: 'Sonnet 5' },
-    { id: 'claude-sonnet-4-6',          label: 'Sonnet 4.6' },
-    { id: 'claude-opus-4-5-20251101',   label: 'Opus 4.5' },
-    { id: 'claude-haiku-4-5-20251001',  label: 'Haiku 4.5' },
+  // Sonnet 5 y Sonnet 4.6 se quedan aunque haya sucesores: son los que ya respondieron a esta app
+  // (4.6, con una conciliacion completa de principio a fin). A 4.6 no lo retiran antes del 17-feb-2027.
+  { id: 'anthropic', label: 'Anthropic (Claude)', defaultModel: 'claude-sonnet-5-6', models: [
+    { id: 'claude-fable-5-2',   label: 'Fable 5.2' },
+    { id: 'claude-opus-5-6',    label: 'Opus 5.6' },
+    { id: 'claude-sonnet-5-6',  label: 'Sonnet 5.6' },
+    { id: 'claude-haiku-5-5',   label: 'Haiku 5.5' },
+    { id: 'claude-sonnet-5',    label: 'Sonnet 5' },
+    { id: 'claude-sonnet-4-6',  label: 'Sonnet 4.6' },
   ] },
 
-  { id: 'gemini', label: 'Google Gemini', defaultModel: 'gemini-2.5-pro', models: [
-    { id: 'gemini-3.6-flash',      label: 'Gemini 3.6 Flash' },
-    { id: 'gemini-3.5-flash',      label: 'Gemini 3.5 Flash' },
-    { id: 'gemini-2.5-pro',        label: 'Gemini 2.5 Pro' },
-    { id: 'gemini-2.5-flash',      label: 'Gemini 2.5 Flash' },
-    { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+  // Carbon y Neon no entran en el plan gratuito de Google; los otros tres si.
+  { id: 'gemini', label: 'Google Gemini', defaultModel: 'gemini-helium', models: [
+    { id: 'gemini-4-carbon',       label: 'Gemini Carbon' },
+    { id: 'gemini-4-neon',         label: 'Gemini Neon' },
+    { id: 'gemini-helium',         label: 'Gemini Helium' },
+    { id: 'gemini-3.8-flash',      label: 'Gemini 3.8 Flash' },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
   ] },
 
-  { id: 'deepseek', label: 'DeepSeek', defaultModel: 'deepseek-v4-flash', models: [
-    { id: 'deepseek-v4-pro',   label: 'DeepSeek V4 Pro' },
-    { id: 'deepseek-v4-flash', label: 'DeepSeek V4 Flash' },
+  { id: 'deepseek', label: 'DeepSeek', defaultModel: 'deepseek-flash', models: [
+    { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
+    { id: 'deepseek-flash',  label: 'DeepSeek V4.1 Flash' },
   ] },
 ];
 const IA_LINKS = {

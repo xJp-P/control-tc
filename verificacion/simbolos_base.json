@@ -210,7 +210,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 952,
+      "lineas": 954,
       "pieza": "js/changelog.js"
     },
     {
@@ -336,7 +336,7 @@
     {
       "nombre": "IA_PROVIDERS",
       "tipo": "const",
-      "lineas": 38,
+      "lineas": 35,
       "pieza": "js/ia.js"
     },
     {

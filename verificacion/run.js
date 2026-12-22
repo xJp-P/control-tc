@@ -35,7 +35,8 @@ const DETECTORES = []
   .concat(require('./detectores/nombres'))
   .concat(require('./detectores/orden'))
   .concat(require('./detectores/simulacion'))
-  .concat(require('./detectores/rappicard'));
+  .concat(require('./detectores/rappicard'))
+  .concat(require('./detectores/modelos_ia'));
 
 async function principal() {
   const L = console.log;

@@ -3,7 +3,19 @@
 // REST oficiales; NO instala SDKs. Devuelve { resultado, raw, modelo } donde `resultado` es
 // el JSON parseado del esquema de conciliación. Maneja errores tipados (sin_key, http, timeout).
 //
-// Proveedores: 'mock' (Demo, sin red), 'openai', 'anthropic', 'gemini'.
+// Proveedores: 'mock' (Demo, sin red), 'openai', 'anthropic', 'gemini', 'deepseek'.
+
+// Modelo cuando la peticion no trae uno. Es el mismo defaultModel de IA_PROVIDERS (public/js/ia.js).
+const MODELO_DEFECTO = {
+  openai: 'gpt-6.2-sol',
+  anthropic: 'claude-sonnet-5-6',
+  gemini: 'gemini-helium',
+  deepseek: 'deepseek-flash'
+};
+
+// NINGUNA peticion lleva temperature, top_p ni top_k. Hasta dic-2026 se enviaba temperature 0.1 a
+// OpenAI, Gemini y DeepSeek; los modelos que razonan la rechazan con un 400 (OpenAI, Anthropic) o la
+// ignoran (Gemini, DeepSeek), y los cuatro proveedores piden omitirla.
 
 // 60s se quedaron cortos en cuanto entraron dos cosas a la vez: max_tokens de 8192 y los modelos
 // que razonan antes de responder (familia Claude 5). Con ~11.000 tokens de entrada, una
@@ -57,10 +69,30 @@ function avisarNoParseable(provider, modelo, txt, bloques) {
 function errorProveedor(status, body) {
   let msg = 'Error del proveedor de IA (HTTP ' + status + ').';
   if (status === 401 || status === 403) msg = 'API key invalida o sin permisos.';
+  else if (status === 404) msg = 'Ese modelo ya no esta disponible o tu cuenta no tiene acceso. Elige otro modelo de la lista.';
   else if (status === 429) msg = 'Limite de uso alcanzado (rate limit) o sin credito disponible.';
   else if (status >= 500) msg = 'El proveedor de IA tuvo un error temporal. Intenta de nuevo en un momento.';
   const e = new Error(msg); e.tipo = 'http'; e.status = status; e.body = String(body || '').slice(0, 300);
   return e;
+}
+
+// La respuesta llego con HTTP 200 pero incompleta. Se dice por su nombre: sin esto el JSON a medias
+// acababa en un "formato inesperado" que manda a buscar el problema donde no esta.
+function errorCorte() {
+  const e = new Error('La respuesta de la IA se corto por longitud. Vuelve a intentarlo o elige otro modelo.');
+  e.tipo = 'truncado'; return e;
+}
+function errorRechazo() {
+  const e = new Error('El modelo se nego a responder a este extracto. Vuelve a intentarlo o elige otro modelo.');
+  e.tipo = 'rechazo'; return e;
+}
+
+// Texto de una respuesta con la forma de OpenAI (la comparte DeepSeek).
+function textoDeChat(data) {
+  const op = (data && data.choices && data.choices[0]) || {};
+  if (op.finish_reason === 'length') throw errorCorte();
+  if (op.finish_reason === 'content_filter') throw errorRechazo();
+  return op.message && op.message.content;
 }
 
 // Extrae el primer objeto JSON de la respuesta del modelo (tolera ```json ... ``` o texto extra).
@@ -207,15 +239,14 @@ async function analizar(args) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
         body: JSON.stringify({
-          model: model || 'gpt-4o',
+          model: model || MODELO_DEFECTO.openai,
           messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-          response_format: { type: 'json_object' },
-          temperature: 0.1
+          response_format: { type: 'json_object' }
         })
       });
       if (!res.ok) throw errorProveedor(res.status, await safeText(res));
       data = await res.json();
-      txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      txt = textoDeChat(data);
       modelo = (data && data.model) || model;
     } else if (provider === 'deepseek') {
       // DeepSeek expone una API compatible con OpenAI: mismo payload, endpoint oficial propio.
@@ -223,29 +254,30 @@ async function analizar(args) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
         body: JSON.stringify({
-          model: model || 'deepseek-v4-flash',
+          model: model || MODELO_DEFECTO.deepseek,
           messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-          response_format: { type: 'json_object' },
-          temperature: 0.1
+          response_format: { type: 'json_object' }
         })
       });
       if (!res.ok) throw errorProveedor(res.status, await safeText(res));
       data = await res.json();
-      txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      txt = textoDeChat(data);
       modelo = (data && data.model) || model;
     } else if (provider === 'anthropic') {
       res = await fetchConTimeout('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
         body: JSON.stringify({
-          model: model || 'claude-sonnet-4-6',
+          model: model || MODELO_DEFECTO.anthropic,
           // 2048 se quedaba corto y 8192 tambien: con un ciclo de 25 compras, claude-sonnet-5
           // consumio los 8192 en 82 segundos y la respuesta llego cortada. El prompt ya exigia
           // "solo JSON" por tres vias distintas, asi que ese gasto no es preambulo conversacional:
           // los modelos que razonan consumen tokens de SALIDA al pensar, y esos cuentan contra
           // max_tokens igual que el texto final. Por eso no basta con endurecer el prompt (hecho
           // igualmente, reglas 0a-0e): hay que darle espacio para pensar Y para responder.
-          max_tokens: 16384,
+          // 32000 desde dic-2026: los modelos nuevos razonan de fabrica y varios no dejan apagarlo. Solo se
+          // paga lo que el modelo escribe, y a ~100 tokens por segundo es lo que cabe en TIMEOUT_MS.
+          max_tokens: 32000,
           system: system + '\nResponde UNICAMENTE con el objeto JSON pedido, sin texto adicional ni explicaciones fuera del JSON.',
           messages: [{ role: 'user', content: user }]
         })
@@ -257,30 +289,29 @@ async function analizar(args) {
       bloques = data && data.content;
       txt = textoDeBloques(bloques);
       modelo = (data && data.model) || model;
-      // Si la respuesta se corto por longitud, el JSON llega incompleto y ningun parser puede con
-      // el. Se dice por su nombre en vez de dejar el generico "formato inesperado", que manda a
-      // buscar el problema donde no esta.
-      if (data && data.stop_reason === 'max_tokens') {
-        const e = new Error('La respuesta de la IA se corto por longitud (max_tokens). Prueba con un ciclo con menos movimientos o sube max_tokens.');
-        e.tipo = 'truncado'; throw e;
-      }
+      if (data && data.stop_reason === 'max_tokens') throw errorCorte();
+      // Un rechazo llega con HTTP 200 y puede venir sin ningun bloque de texto.
+      if (data && data.stop_reason === 'refusal') throw errorRechazo();
     } else if (provider === 'gemini') {
-      const mdl = model || 'gemini-2.5-pro';
-      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(mdl) + ':generateContent?key=' + encodeURIComponent(key);
+      const mdl = model || MODELO_DEFECTO.gemini;
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(mdl) + ':generateContent';
       res = await fetchConTimeout(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        // La clave va en la cabecera, como en la documentacion, y no en la direccion.
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
           contents: [{ role: 'user', parts: [{ text: user }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
+          generationConfig: { responseMimeType: 'application/json' }
         })
       });
       if (!res.ok) throw errorProveedor(res.status, await safeText(res));
       data = await res.json();
       // Mismo criterio que en Anthropic: Gemini marca los bloques de razonamiento con thought:true
       // y el texto puede venir repartido en varias parts.
-      bloques = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
+      const cand = (data && data.candidates && data.candidates[0]) || {};
+      if (cand.finishReason === 'MAX_TOKENS') throw errorCorte();
+      bloques = cand.content && cand.content.parts;
       txt = textoDeBloques(bloques);
       modelo = mdl;
     } else {

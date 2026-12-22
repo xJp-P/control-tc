@@ -18,6 +18,8 @@ const CHANGELOG = {
     'RappiCard a veces vuelve a contar las cuotas desde uno (una compra a 3 cuotas aparece como "1 de 2"). La app ya sabe que es la misma compra y no te propone cambiarle las cuotas.',
     'TU PAGO YA NO SE CONFUNDE CON UNA COMPRA. En el diseño nuevo, los pagos que haces a la RappiCard salen impresos sin el signo menos. El asistente los reconoce como pagos y no te propone registrarlos como una compra que faltaba.',
     'La fecha límite de pago de la RappiCard se toma de la que trae impresa el extracto. RappiCard da entre 10 y 15 días según el mes, así que conviene conciliar el extracto apenas llegue.',
+    'LOS MODELOS DE IA MÁS NUEVOS. La lista del asistente se puso al día con lo que hoy ofrecen OpenAI, Claude, Gemini y DeepSeek. Salieron los que ya se apagaron o se apagan en enero de 2027, como GPT-4o. Si usabas uno de esos, elige otro en Configuración.',
+    'Si la IA deja la respuesta a medias, se niega a responder o el modelo que elegiste ya no existe, el asistente te lo dice con esas palabras y te sugiere qué hacer.',
   ],
   '7.1.4': [
     'ANTES DE CAMBIAR LAS CUOTAS, MIRA CUÁNTO PAGARÍAS CADA MES. Al reprogramar una compra puedes comparar varios números de cuotas y ver, una por una, la fecha límite, el capital, el interés, el total y en cuánto quedaría el pago mínimo de tu tarjeta ese mes. Al final, cuánto te falta por pagar y cuánto interés te ahorras. Mirar no cambia nada: solo se aplica cuando confirmas.',

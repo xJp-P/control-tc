@@ -4513,7 +4513,7 @@ const F26 = {
     const texto = n => textoDe(n).replace(/\s+/g, ' ').trim();
     const TJ = { id: 4, nombre: 'TARJETA F26', estado: 'activa', dia_corte: 30, ciclo_vigente: '2026-11', banco: 'BANCO F26' };
     const irConfig = () => {}, activarDemo = () => {};
-    const props = (hasKey, demo) => ({ iaConfig: { provider: 'openai', model: 'gpt-5.6-sol', hasKey: hasKey }, onIaConfigChange: () => {},
+    const props = (hasKey, demo) => ({ iaConfig: { provider: 'openai', model: 'gpt-6.2-sol', hasKey: hasKey }, onIaConfigChange: () => {},
       tarjetas: [TJ], onGoConfig: irConfig, demoMode: !!demo, onActivarDemo: activarDemo, onSalirDemo: () => {}, onRefrescarTarjetas: () => {} });
     const PDF = { name: 'extracto_f26.pdf', type: 'application/pdf', size: 217088 };
     // Ranuras de IaAsistente: 0 tarjeta, 1 ciclo, 2 ciclos, 4 nombre del PDF, 5 archivo, 7 vista previa,
@@ -4524,7 +4524,7 @@ const F26 = {
       if (c.window) c.window.__addToast = (m, t) => toasts.push([m, t]);
       return { c, toasts, arbol: c.IaAsistente(p || props(true)) };
     };
-    const base = () => { const s = []; s[0] = '4'; s[1] = '2026-10'; s[2] = ['2026-11', '2026-10', '2026-09']; s[15] = 'gpt-5.6-sol'; return s; };
+    const base = () => { const s = []; s[0] = '4'; s[1] = '2026-10'; s[2] = ['2026-11', '2026-10', '2026-09']; s[15] = 'gpt-6.2-sol'; return s; };
     let m;
     try { m = montar([]); } catch (e) { return resultado(false, {}, ['FALLO renderizando IaAsistente: ' + e.message]); }
     const hk = m.c.__hooks;
@@ -5891,5 +5891,6 @@ const F37 = {
 
 module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35, F36, F37];
 module.exports.medirSimbolos = medirSimbolos;
+module.exports.cargarFrontend = cargarFrontend;
 module.exports.piezasEnOrden = piezasEnOrden;
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;
