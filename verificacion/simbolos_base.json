@@ -186,7 +186,7 @@
     {
       "nombre": "ConfirmDialog",
       "tipo": "function",
-      "lineas": 54,
+      "lineas": 55,
       "pieza": "js/avisos.js"
     },
     {
@@ -210,7 +210,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 562,
+      "lineas": 563,
       "pieza": "js/changelog.js"
     },
     {

@@ -74,7 +74,8 @@ function ConfirmDialog() {
   const valorCampo = cp ? (parseFloat(campo) || 0) : 0;
   const campoMal = !!cp && (!(valorCampo > 0) || (cp.max != null && valorCampo > cp.max));
   const aceptar = () => respond(cp ? { ok: true, valor: valorCampo } : true);
-  return e('div', { className: 'modal-overlay', onClick: (ev) => { if (ev.target === ev.currentTarget && !isInfo) respond(false); } },
+  // Regla de la app: ninguna ventana se cierra con un clic fuera ni con Esc, solo con sus botones (F40).
+  return e('div', { className: 'modal-overlay' },
     e('div', { className: 'modal v7 modal-chico', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
       e('div', { className: 'modal-cab' },
         e('div', { className: 'modal-cab-txt' },

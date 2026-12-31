@@ -36,6 +36,10 @@ La lista de modelos se actualizó con lo que hoy ofrecen OpenAI, Claude, Gemini 
 
 Si la IA deja la respuesta a medias, se niega a responder o el modelo que elegiste ya no existe, el asistente lo dice y sugiere qué hacer.
 
+### Ventanas que no se cierran solas
+
+Las preguntas de confirmación ya no se cierran al hacer clic afuera, ni al seleccionar un texto y soltar el ratón fuera de la ventana. Como las demás ventanas, solo las cierran sus botones.
+
 ## 7.1.4
 
 ### Compara antes de reprogramar

@@ -6133,7 +6133,130 @@ const F39 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35, F36, F37, F38, F39];
+// ─── F40: las ventanas solo las cierran sus botones ──────────────────────────
+//
+// POR QUE EXISTE: regla del director (31-dic-2026): ninguna ventana se cierra con un clic fuera ni con
+// Esc. El modal base ya lo cumplia, pero ConfirmDialog no: un clic fuera respondia "no" a la pregunta, y
+// tambien soltar el raton fuera despues de seleccionar el monto de un reverso. Como cada capa nueva puede
+// traer su propio cierre, no basta con mirar las de hoy:
+//   [A] dibuja las ventanas y exige que solo sus botones y campos reaccionen
+//   [B] toda capa que tape la pantalla esta en la lista, y su etiqueta no lleva eventos
+//   [C] nadie escucha Esc ni clics en el documento, ni usa <dialog> (que se cierra solo con Esc)
+const F40 = {
+  id: 'F40',
+  nombre: 'Ninguna ventana se cierra con un clic fuera ni con Esc: solo con sus botones',
+  medir(raiz) {
+    const notas = [], cifras = {};
+    let total = 0, ok = 0;
+    const chk = (n, cond, detalle) => { total++; if (cond) ok++; else notas.push('FALLO [' + n + ']: ' + detalle); };
+    const eventos = n => Object.keys(n.props || {}).filter(k => /^on[A-Z]/.test(k) && typeof n.props[k] === 'function');
+    const CONTROL = /^(button|input|select|textarea)$/;
+    const CAPAS = ['modal-overlay', 'av-reinicio', 'nv-fondo'];
+    const clases = n => String((n.props && n.props.className) || '').split(/\s+/);
+    // De la capa hacia dentro: ningun nodo que no sea un control puede llevar un evento.
+    const revisar = (nombre, arbol, clase) => {
+      const capa = arbol && buscarNodo(arbol, n => clases(n).indexOf(clase) !== -1);
+      if (!capa) { chk(nombre, false, 'no se dibujo la ventana (sanidad)'); return null; }
+      const malos = [];
+      recorrerArbol(capa, n => { if (typeof n.type === 'string' && !CONTROL.test(n.type) && eventos(n).length) malos.push((n.props.className || n.type) + ' ' + eventos(n).join('/')); });
+      chk(nombre, !malos.length, 'reacciona fuera de sus botones: ' + malos.slice(0, 3).join(', '));
+      return capa;
+    };
+
+    // ── [A] Las ventanas, dibujadas ──
+    try {
+      let cierres = 0;
+      const cerrar = () => { cierres++; };
+      const base = montarConEstado(raiz, []).Modal({ show: true, onClose: cerrar, title: 'VENTANA F40', children: 'x' });
+      const capaB = revisar('A modal base', base, 'modal-overlay');
+      const x = capaB && buscarNodo(capaB, n => n.type === 'button' && clases(n).indexOf('modal-close-btn') !== -1);
+      chk('A la X', !!x && x.props.onClick === cerrar, 'la X del modal base debe cerrarlo');
+
+      const FORMAS = {
+        borrar: { title: 'F40', confirmText: 'Eliminar' },
+        decidir: { title: 'F40', danger: false, cancelText: 'Dejarlo' },
+        monto: { title: 'F40', campo: { etiqueta: 'Monto', valor: 1000, max: 1000 } },
+        aviso: { mode: 'info', title: 'F40' },
+      };
+      Object.keys(FORMAS).forEach(k => {
+        const dadas = [];
+        const c = montarConEstado(raiz, [{ message: 'MENSAJE F40', resolve: v => dadas.push(v), opts: FORMAS[k] }, '1000']);
+        const capa = revisar('A pregunta: ' + k, c.ConfirmDialog(), 'modal-overlay');
+        if (!capa) return;
+        const bs = []; recorrerArbol(capa, n => { if (n.type === 'button') bs.push(n); });
+        bs.forEach(b => b.props.onClick());
+        const esperadas = k === 'aviso' ? 2 : 3;
+        chk('A responde: ' + k, bs.length === esperadas && dadas.length === esperadas, 'cada boton debe responder: ' + bs.length + ' botones, ' + dadas.length + ' respuestas de ' + esperadas);
+      });
+      revisar('A novedades', montarConEstado(raiz, []).NovedadesModal({ desde: '1.0.0', changelogs: { '1.0.0': [['Uno', 'Dos.']] }, onClose: cerrar }), 'nv-fondo');
+
+      // Las dos de la raiz: Bancolombia por configurar y reinicio pendiente.
+      const sonda = montarConEstado(raiz, []); sonda.App();
+      const h = sonda.__hooks;
+      let iBc = -1, iUpd = -1;
+      for (let i = 0; i < h.length - 2; i++) if (iBc < 0 && Array.isArray(h[i]) && !h[i].length && h[i + 1] && typeof h[i + 1] === 'object' && !Array.isArray(h[i + 1]) && !Object.keys(h[i + 1]).length && h[i + 2] === false) iBc = i;
+      for (let i = 0; i < h.length - 3; i++) if (iUpd < 0 && h[i] === null && h[i + 1] === false && h[i + 2] === null && h[i + 3] === '') iUpd = i;
+      if (iBc < 0 || iUpd < 0) notas.push('FALLO de sanidad [A]: cambiaron las ranuras de App (pendientes de Bancolombia o reinicio)');
+      else {
+        const s = []; s[iBc] = [{ id: 1, nombre: 'TJ F40', banco: 'Bancolombia', franquicia: 'Visa', color: '#123456' }]; s[iBc + 1] = {};
+        const capaBc = revisar('A Bancolombia', montarConEstado(raiz, s).App(), 'av-bloqueo');
+        chk('A Bancolombia sin X', !!capaBc && !buscarNodo(capaBc, n => clases(n).indexOf('modal-close-btn') !== -1), 'es obligatoria: no lleva X');
+        const r = []; r[iUpd + 1] = { motivo: 'mover', ruta: 'X:\\F40\\data.db' };
+        revisar('A reinicio', montarConEstado(raiz, r).App(), 'av-reinicio');
+      }
+    } catch (e) { notas.push('FALLO dibujando: ' + e.message); }
+
+    // ── [B] Las capas que tapan la pantalla ──
+    const css = leer(INDEX(raiz)).replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
+    const enCss = [];
+    css.replace(/([^{}]+)\{([^{}]*)\}/g, (_, sel, cuerpo) => { if (/position:\s*fixed/.test(cuerpo) && /inset:\s*0|top:\s*0[^;]*;[^}]*bottom:\s*0/.test(cuerpo)) enCss.push(sel.trim().split('\n').pop().trim().replace(/^\./, '')); return ''; });
+    const nuevas = enCss.filter(c => CAPAS.indexOf(c) === -1);
+    chk('B capas', !nuevas.length && CAPAS.every(c => enCss.indexOf(c) !== -1), 'las capas de pantalla completa cambiaron (' + enCss.join(', ') + '): agrega la nueva a CAPAS y dibujala en [A]');
+    const archivos = fs.readdirSync(path.join(raiz, 'public', 'js')).filter(f => f.endsWith('.js') && f !== 'changelog.js');
+    const conEvento = [], enLinea = [], oyentes = [], esc = [], nativo = [];
+    let etiquetas = 0, ventanas = 0;
+    archivos.forEach(f => {
+      const src = leer(path.join(raiz, 'public', 'js', f)).replace(/\r\n/g, '\n').replace(/^\s*\/\/.*$/gm, '');
+      const linea = i => f + ':' + src.slice(0, i).split('\n').length;
+      let m;
+      const re = new RegExp("className:\\s*['\"](?:[^'\"]*\\s)?(?:" + CAPAS.join('|') + ")(?=[\\s'\"])", 'g');
+      while ((m = re.exec(src))) {
+        etiquetas++;
+        // Las propiedades de ese elemento: desde su llave de apertura hasta la que la cierra.
+        let a = src.lastIndexOf('{', m.index), prof = 0, b = a;
+        for (; b < src.length; b++) { if (src[b] === '{') prof++; else if (src[b] === '}' && --prof === 0) break; }
+        if (/\bon[A-Z]\w*\s*:/.test(src.slice(a, b))) conEvento.push(linea(m.index));
+      }
+      ventanas += (src.match(/\be\(Modal,/g) || []).length;
+      const r1 = /position:\s*['"]fixed['"]/g; while ((m = r1.exec(src))) enLinea.push(linea(m.index));
+      const r2 = /\b(?:document|window|document\.body)\.addEventListener\(\s*['"](\w+)['"]|\b(?:document|window)\.on(\w+)\s*=/g;
+      while ((m = r2.exec(src))) { const t = m[1] || m[2]; if (/^(key|click|dblclick|mouse|pointer|touch|focus|blur)/.test(t) && f !== 'novedades.js') oyentes.push(linea(m.index) + ' ' + t); }
+      const r3 = /['"]Esc(?:ape)?['"]|keyCode\s*===?\s*27/g; while ((m = r3.exec(src))) if (f !== 'novedades.js') esc.push(linea(m.index));
+      const r4 = /\be\(\s*['"]dialog['"]|\.showModal\(|\bpopover\s*:/g; while ((m = r4.exec(src))) nativo.push(linea(m.index));
+    });
+    cifras.capas = etiquetas; cifras.ventanas = ventanas;
+    chk('B sin eventos', !conEvento.length && etiquetas >= 5, etiquetas + ' capas en el codigo; con eventos: ' + conEvento.join(', '));
+    chk('B en linea', !enLinea.length, 'una capa fija escrita en linea se escapa de esta vigilancia: ' + enLinea.join(', '));
+    chk('B modal base', ventanas >= 15, 'se esperaban al menos 15 ventanas sobre el modal base y hay ' + ventanas);
+
+    // ── [C] Esc y clics en todo el documento ──
+    chk('C Esc', !esc.length, 'codigo que reacciona a Esc: ' + esc.join(', '));
+    chk('C oyentes', !oyentes.length, 'un oyente global puede cerrar la ventana sin tocarla: ' + oyentes.join(', '));
+    chk('C dialog', !nativo.length, '<dialog> y popover se cierran solos con Esc: ' + nativo.join(', '));
+
+    cifras.comprobaciones = ok + '/' + total;
+    if (total < 20) notas.push('FALLO: solo corrieron ' + total + ' comprobaciones de 20');
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'un clic fuera de una pregunta la responde con "no" (el defecto que habia hasta la v7.1.4)',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'avisos.js'), s = leer(p), a = "return e('div', { className: 'modal-overlay' },";
+    if (s.split(a).length !== 2) throw new Error('aguja no unica: ' + a);
+    fs.writeFileSync(p, s.replace(a, "return e('div', { className: 'modal-overlay', onClick: (ev) => { if (ev.target === ev.currentTarget && !isInfo) respond(false); } },"), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35, F36, F37, F38, F39, F40];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.cargarFrontend = cargarFrontend;
 module.exports.piezasEnOrden = piezasEnOrden;
