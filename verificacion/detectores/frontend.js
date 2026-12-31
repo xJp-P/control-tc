@@ -1,7 +1,7 @@
 'use strict';
 // verificacion/detectores/frontend.js — F1..F8
 //
-// El frontend son 19 archivos clasicos sin build, sin JSX y sin modulos ES, que comparten un unico
+// El frontend son archivos clasicos sin build, sin JSX y sin modulos ES, que comparten un unico
 // ambito global. Se verifica con angulos distintos porque cada uno se queda ciego de una forma:
 //   F1 parsea cada pieza por separado  -> no ve colisiones entre piezas.
 //   F2 parsea la concatenacion         -> ve las colisiones, no ve el orden de evaluacion.
@@ -4635,11 +4635,11 @@ const F26 = {
 // y casi todos viven en la raiz (App) o en globales que ningun otro detector dibuja. Lo que se mide son
 // las decisiones aprobadas: el error se puede cerrar y dura mas que un exito; toda confirmacion lleva
 // titulo propio y la X real; la pantalla de reinicio dice POR QUE y donde queda la base; el modal de
-// Bancolombia no deja guardar hasta que TODAS las tarjetas tienen su eleccion; y las novedades sacan
-// el titulo en negrita de la entrada del changelog.
+// Bancolombia no deja guardar hasta que TODAS las tarjetas tienen su eleccion. La ventana de novedades
+// tiene su propio detector (F39).
 const F27 = {
   id: 'F27',
-  nombre: 'Avisos y dialogos v7: toasts, confirmaciones con titulo, reinicio con motivo, Bancolombia y novedades',
+  nombre: 'Avisos y dialogos v7: toasts, confirmaciones con titulo, reinicio con motivo y Bancolombia',
   async medir(raiz) {
     const notas = [];
     const cifras = {};
@@ -4717,7 +4717,7 @@ const F27 = {
     if (llamadas < 15) F('[C]: se esperaban al menos 15 confirmaciones en la app y se hallaron ' + llamadas + ' (cambio el patron de la busqueda)');
     if (sinTitulo.length) F('[C]: ' + sinTitulo.length + ' confirmacion(es) sin titulo propio: ' + sinTitulo.slice(0, 3).join(' | '));
 
-    // ── [D] La raiz: reinicio con motivo, franja de descarga, novedades y Bancolombia ──
+    // ── [D] La raiz: reinicio con motivo, franja de descarga y Bancolombia ──
     try {
       const sonda = montarConEstado(raiz, []);
       sonda.App();
@@ -4731,7 +4731,6 @@ const F27 = {
         const PEND = [{ id: 1, nombre: 'TJ F27 A', banco: 'Bancolombia', franquicia: 'Visa', color: '#123456' }, { id: 2, nombre: 'TJ F27 B', banco: 'Bancolombia', franquicia: 'Mastercard', color: '#654321' }];
         const sem = (selecciones, extra) => { const s = []; s[iBc] = PEND; s[iBc + 1] = selecciones; Object.assign(s, extra || {}); return s; };
         const ex = {}; ex[iUpd] = { status: 'downloading', version: '9.9.9', percent: 42 }; ex[iUpd + 1] = { motivo: 'mover', ruta: 'X:\\F27\\data.db' };
-        ex[iUpd + 2] = { version: '9.9.9', items: ['EL ASISTENTE DE IA, RENOVADO. Texto F27.', 'Una entrada sin titulo.'] };
         const cA = montarConEstado(raiz, sem({ 1: 0 }, ex));
         const app = cA.App();
         const rein = nodosConClase(app, 'av-reinicio')[0];
@@ -4741,13 +4740,6 @@ const F27 = {
         if (!reinR || texto(reinR).indexOf('copia de seguridad') === -1) F('[D]: el reinicio tras restaurar una copia debe decirlo, no "ruta actualizada"');
         const barra = buscarNodo(app, n => n.props && n.props.role === 'progressbar' && /\bbarra\b/.test(n.props.className || ''));
         if (!barra || barra.props['aria-valuenow'] !== 42) F('[D]: la franja de descarga debe llevar su progreso (42 %)');
-        const nov = buscarNodo(app, n => n.type === cA.Modal && /Novedades de la versión 9\.9\.9/.test(String(n.props.title)));
-        if (!nov) F('[D]: las novedades deben usar el modal base con su titulo');
-        else {
-          const bs = []; recorrerArbol(nov, n => { if (n.type === 'b') bs.push(texto(n)); });
-          cifras.novedad = bs[0];
-          if (bs.length !== 1 || bs[0] !== 'El asistente de IA, renovado.') F('[D]: el titulo en negrita sale de la entrada en mayusculas, en tipo oracion y con las siglas: ' + JSON.stringify(bs));
-        }
         if (nodosConClase(app, 'modal-handle').length) F('[D]: volvio el asa decorativa');
         // Bancolombia: con una tarjeta sin elegir, guardar esta bloqueado y dice cuantas faltan.
         const bloq = nodosConClase(app, 'av-bloqueo')[0];
@@ -5953,7 +5945,195 @@ const F38 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35, F36, F37, F38];
+// ─── F39: la pildora de la version y la ventana "Novedades" ──────────────────
+//
+// POR QUE EXISTE: los textos se escriben a mano en cada version y nadie mas los mira, asi que lo que se
+// olvida no se nota hasta que un usuario actualiza: una version sin novedades, un parrafo demasiado
+// largo, un CHANGELOG.md que se quedo atras. Y la ventana tiene un trato distinto al resto de los
+// dialogos (se cierra SOLO con el boton, sale sola una vez, no enseña versiones por venir) que un
+// arreglo bienintencionado puede deshacer.
+//   [A] los textos: la version que corre tiene los suyos, el orden y los limites
+//   [B] CHANGELOG.md dice lo mismo
+//   [C] la logica: por numero (1.10 despues de 1.9), sin versiones mas nuevas, una sola vez
+//   [D] la ventana: un solo control, y el teclado
+//   [E] la app: la pildora en todas las secciones y cuando se abre sola
+//   [F] el CSS que evita que la cabecera se corte
+const F39 = {
+  id: 'F39',
+  nombre: 'Novedades: textos y CHANGELOG.md al dia, pildora de la version y ventana que solo cierra el boton',
+  medir(raiz) {
+    const notas = [], cifras = {};
+    let total = 0, ok = 0;
+    const chk = (n, cond, detalle) => { total++; if (cond) ok++; else notas.push('FALLO [' + n + ']: ' + detalle); };
+    const version = JSON.parse(leer(path.join(raiz, 'package.json'))).version;
+    const { leerNovedades, textoChangelog } = require(path.join(raiz, 'verificacion', 'generar_changelog.js'));
+    const mayor = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
+
+    // ── [A] Los textos ──
+    let cl = {};
+    try { cl = leerNovedades(raiz); } catch (e) { return resultado(false, {}, ['FALLO leyendo changelog.js: ' + e.message]); }
+    const versiones = Object.keys(cl);
+    cifras.version = version; cifras.versiones = versiones.length;
+    chk('A version', versiones[0] === version, 'la version que corre es la ' + version + ' y la primera con novedades es la ' + versiones[0] + ': escribelas en public/js/changelog.js');
+    const desorden = versiones.filter((v, i) => !/^\d+\.\d+\.\d+$/.test(v) || (i > 0 && !mayor(versiones[i - 1], v)));
+    chk('A orden', !desorden.length, 'fuera de orden (de la mas nueva a la primera, por numero): ' + desorden.slice(0, 5).join(', '));
+    const malos = [];
+    for (const v of versiones) {
+      const secs = cl[v];
+      if (!Array.isArray(secs) || !secs.length) { malos.push(v + ' no tiene secciones'); continue; }
+      for (const s of secs) {
+        if (!Array.isArray(s) || s.length < 2 || s.some(t => typeof t !== 'string' || !t.trim() || t !== t.trim())) { malos.push(v + ': una seccion no es [subtitulo, parrafo...]'); continue; }
+        if (s[0].length > 32) malos.push(v + ': subtitulo de ' + s[0].length + ' caracteres "' + s[0] + '"');
+        s.slice(1).forEach(p => { if (p.length > 300) malos.push(v + ': parrafo de ' + p.length + ' caracteres "' + p.slice(0, 40) + '..."'); });
+        s.forEach(t => {
+          if (/[!¡]|\p{Extended_Pictographic}/u.test(t)) malos.push(v + ': exclamacion o emoji en "' + t.slice(0, 40) + '"');
+          const tec = /\b(backend|frontend|endpoint|modal|badge|refactor|schema|upsert|commit|bug|fix)\b/i.exec(t);
+          if (tec) malos.push(v + ': tecnicismo "' + tec[0] + '"');
+        });
+      }
+    }
+    chk('A limites', !malos.length, malos.length + ' texto(s) fuera de las reglas: ' + malos.slice(0, 4).join(' | '));
+
+    // ── [B] CHANGELOG.md: mismas versiones, mismo orden, mismos textos ──
+    const rutaMd = path.join(raiz, 'CHANGELOG.md');
+    const md = fs.existsSync(rutaMd) ? leer(rutaMd).replace(/\r\n/g, '\n') : '';
+    const enMd = (md.match(/^## .+$/gm) || []).map(l => l.slice(3).trim());
+    chk('B versiones', enMd.join() === versiones.join(), 'CHANGELOG.md lleva ' + enMd.length + ' versiones y la app ' + versiones.length + ' (o en otro orden): node verificacion/generar_changelog.js');
+    chk('B textos', md === textoChangelog(cl), 'CHANGELOG.md no lleva los mismos textos que la ventana: node verificacion/generar_changelog.js');
+
+    try {
+      // ── [C] La logica ──
+      const c = montarConEstado(raiz, []);
+      const FALSO = { '1.11.0': [['Por venir', 'A medio escribir.']], '1.9.0': [['Nueve', 'Uno.', 'Dos.']], '1.2.0': [['Dos', 'Uno.']], '1.10.0': [['Diez', 'Uno.']] };
+      const hist = c.historialDeNovedades('1.10.0', FALSO).map(v => v.version).join();
+      cifras.historial = hist;
+      chk('C orden', hist === '1.10.0,1.9.0,1.2.0', 'desde la 1.10.0 se ve ' + hist + ' (la 1.10 va antes que la 1.9 y la 1.11 no sale)');
+      const toca = (v, vista) => c.novedadesAMostrar(v, vista, FALSO);
+      chk('C una vez', toca('1.10.0', '1.9.0') === '1.10.0' && toca('1.10.0', null) === '1.10.0' && toca('1.10.0', '1.10.0') === null, 'sale tras actualizar y en el primer arranque, y no se repite');
+      chk('C sin textos', toca('9.9.9', '1.9.0') === null && toca('', null) === null, 'sin textos o sin version no se abre');
+
+      // ── [D] La ventana ──
+      let cerradas = 0;
+      const cerrar = () => { cerradas++; };
+      const d = montarConEstado(raiz, []);
+      const arbol = d.NovedadesModal({ desde: '1.10.0', changelogs: FALSO, onClose: cerrar });
+      const conEventos = [];
+      recorrerArbol(arbol, n => { if (Object.keys(n.props).some(k => /^on[A-Z]/.test(k))) conEventos.push(n); });
+      chk('D solo el boton', conEventos.length === 1 && conEventos[0].props.className === 'nv-x' && conEventos[0].props.onClick === cerrar && Object.keys(conEventos[0].props).filter(k => /^on[A-Z]/.test(k)).length === 1,
+        'solo el boton de cerrar puede reaccionar a un clic; hay ' + conEventos.length + ' nodos con eventos (' + conEventos.map(n => n.props.className).join(', ') + ')');
+      const dib = { botones: 0, svg: 0, h3: [], h4: [], p: 0 };
+      recorrerArbol(arbol, n => { if (n.type === 'button') dib.botones++; if (n.type === 'svg' || typeof n.type === 'function') dib.svg++; if (n.type === 'h3') dib.h3.push(textoDe(n).trim()); if (n.type === 'h4') dib.h4.push(textoDe(n).trim()); if (n.type === 'p') dib.p++; });
+      chk('D contenido', dib.h3.join() === '1.10.0,1.9.0,1.2.0' && dib.h4.join() === 'Diez,Nueve,Dos' && dib.p === 4, 'versiones ' + dib.h3.join() + ', subtitulos ' + dib.h4.join() + ', ' + dib.p + ' parrafos');
+      chk('D sobria', dib.botones === 1 && dib.svg === 1, 'un solo boton y ningun icono aparte del suyo: ' + dib.botones + ' botones, ' + dib.svg + ' iconos');
+      const dialogo = buscarNodo(arbol, n => n.props.role === 'dialog');
+      chk('D accesible', !!dialogo && dialogo.props['aria-modal'] === true && dialogo.props['aria-labelledby'] === 'nv-titulo', 'el dialogo no se anuncia como tal');
+      // El teclado: el efecto corre contra un documento de mentira que sabe quien tiene el foco.
+      const doc = d.document, oyentes = [];
+      const foco = (nombre) => { const x = { nombre, focus: () => { doc.activeElement = x; } }; return x; };
+      const pildora = foco('pildora');
+      d.__refs[0].current = foco('texto'); d.__refs[1].current = foco('boton');
+      doc.body = {}; doc.activeElement = pildora; doc.contains = () => true;
+      doc.addEventListener = (tipo, fn, captura) => oyentes.push({ tipo, fn, captura });
+      doc.removeEventListener = (tipo, fn) => { const i = oyentes.findIndex(o => o.fn === fn); if (i !== -1) oyentes.splice(i, 1); };
+      const limpiar = d.__efectos[0].fn();
+      chk('D foco al abrir', doc.activeElement.nombre === 'texto', 'al abrir, el foco debe quedar en el texto para que las flechas lo desplacen; quedo en ' + doc.activeElement.nombre);
+      const teclear = (key) => { const ev = { key, parado: false, evitado: false, stopPropagation() { this.parado = true; }, preventDefault() { this.evitado = true; } }; oyentes.filter(o => o.tipo === 'keydown' && o.captura === true).forEach(o => o.fn(ev)); return ev; };
+      const esc = teclear('Escape');
+      chk('D Esc', cerradas === 0 && esc.parado, 'Esc no la cierra ni llega a lo que hay detras (cierres: ' + cerradas + ', frenado: ' + esc.parado + ')');
+      const recorrido = [1, 2].map(() => { const ev = teclear('Tab'); return doc.activeElement.nombre + (ev.evitado ? '' : ' (sin frenar)'); }).join();
+      chk('D Tab', recorrido === 'boton,texto', 'Tab alterna entre el boton y el texto: ' + recorrido);
+      const flecha = teclear('ArrowDown');
+      chk('D flechas', !flecha.evitado && !flecha.parado, 'las flechas deben seguir desplazando el texto');
+      limpiar();
+      chk('D foco al cerrar', doc.activeElement === pildora && oyentes.length === 0, 'al cerrar, el foco vuelve a donde estaba y no queda ningun oyente (' + oyentes.length + ')');
+
+      // ── [E] La app ──
+      const sonda = montarConEstado(raiz, []);
+      const sinVersion = sonda.App();
+      const h = sonda.__hooks;
+      let iNov = -1, iBc = -1;
+      for (let i = 0; i < h.length - 3; i++) if (iNov < 0 && h[i] === null && h[i + 1] === false && h[i + 2] === null && h[i + 3] === '') iNov = i + 2;
+      for (let i = 0; i < h.length - 2; i++) if (iBc < 0 && Array.isArray(h[i]) && !h[i].length && h[i + 1] && typeof h[i + 1] === 'object' && !Array.isArray(h[i + 1]) && !Object.keys(h[i + 1]).length && h[i + 2] === false) iBc = i;
+      const fin = h.slice(-3);
+      if (iNov < 0 || iBc < 0 || fin.join() !== 'false,false,false') { notas.push('FALLO de sanidad [E]: cambiaron las ranuras de App (novedades, pendientes de Bancolombia o los tres avisos de "la app ya cargo")'); }
+      else {
+        const deApp = (n) => typeof n.type === 'function' && n.type.name === 'NovedadesModal';
+        const pildoras = (a) => { const l = []; recorrerArbol(a, n => { if (n.type === 'button' && /\bcab-version\b/.test(n.props.className || '')) l.push(n); }); return l; };
+        chk('E sin version', !pildoras(sinVersion).length, 'sin version conocida no se inventa una');
+        const montar = (o) => {
+          const s = []; s[iNov] = o.abierta || null; s[iNov + 1] = o.version === undefined ? '9.9.9' : o.version; s[0] = o.vista || 'dashboard';
+          if (o.pendientes) s[iBc] = [{ id: 1, nombre: 'TJ F39', banco: 'Bancolombia', color: '#123456' }];
+          s[iNov - 1] = o.reinicio || false;
+          (o.listos || [true, true, true]).forEach((v, i) => { s[h.length - 3 + i] = v; });
+          const ctx = montarConEstado(raiz, s);
+          ctx.window.location = { search: o.buscar || '' };
+          if (o.vio) ctx.localStorage.setItem('control-tc.ultima-version-vista', o.vio);
+          return { ctx, arbol: ctx.App() };
+        };
+        const sinPildora = ['dashboard', 'compras', 'card', 'calculadora', 'historial', 'ia', 'config'].filter(v => {
+          const a = montar({ vista: v }).arbol, l = pildoras(a);
+          const acc = nodosConClase(a, 'header-actions')[0];
+          const hijos = acc ? [].concat.apply([], acc.hijos).filter(Boolean).map(n => n.props.className) : [];
+          return !(l.length === 1 && textoDe(l[0]).trim() === 'v9.9.9' && hijos.indexOf('cab-version') === hijos.indexOf('theme-switch') - 1 && hijos.indexOf('cab-version') !== -1);
+        });
+        chk('E pildora', !sinPildora.length, 'falta, sobra o no va justo antes del tema en: ' + sinPildora.join(', '));
+        const m = montar({});
+        pildoras(m.arbol)[0].props.onClick();
+        const ult = m.ctx.__setState.filter(x => x.ranura === iNov).pop();
+        chk('E clic', !!ult && ult.valor === '9.9.9', 'la pildora debe abrir la ventana desde la version que corre');
+        const ab = montar({ abierta: '9.9.9' });
+        const vent = []; recorrerArbol(ab.arbol, n => { if (deApp(n)) vent.push(n); });
+        chk('E una ventana', vent.length === 1 && vent[0].props.desde === '9.9.9' && Object.keys(vent[0].props.changelogs || {}).length === versiones.length, 'debe haber una sola ventana de novedades, con todos los textos');
+        if (vent[0]) { vent[0].props.onClose(); const z = ab.ctx.__setState.filter(x => x.ranura === iNov).pop(); chk('E cerrar', !!z && z.valor === null, 'cerrar la ventana debe cerrarla'); }
+        // Cuando sale sola: el efecto que depende de "la app ya cargo".
+        const arrancar = (o) => {
+          const x = montar(Object.assign({ version }, o));
+          const efs = x.ctx.__efectos.filter(f => f.deps && f.deps.length === 1 && typeof f.deps[0] === 'boolean');
+          if (efs.length !== 1) throw new Error('se esperaba un solo efecto atado a "la app ya cargo" y hay ' + efs.length);
+          efs[0].fn();
+          const s = x.ctx.__setState.filter(z => z.ranura === iNov).pop();
+          return (s ? s.valor : 'no') + '/' + (x.ctx.localStorage.getItem('control-tc.ultima-version-vista') || '-');
+        };
+        const casos = {
+          'primer arranque': [arrancar({}), version + '/' + version],
+          'tras actualizar': [arrancar({ vio: '1.0.0' }), version + '/' + version],
+          'al reabrir': [arrancar({ vio: version }), 'no/' + version],
+          'con ?novedades': [arrancar({ vio: version, buscar: '?novedades' }), version + '/' + version],
+          'Bancolombia por configurar': [arrancar({ pendientes: true }), 'no/-'],
+          'reinicio pendiente': [arrancar({ reinicio: { motivo: 'mover' } }), 'no/-'],
+          'tarjetas o avisos sin cargar': [arrancar({ listos: [true, false, true] }), 'no/-'],
+          'configuracion sin responder': [arrancar({ listos: [true, true, false] }), 'no/-'],
+        };
+        Object.keys(casos).forEach(k => chk('E ' + k, casos[k][0] === casos[k][1], 'esperado ' + casos[k][1] + ', dio ' + casos[k][0] + ' (abre/version guardada)'));
+      }
+      // La version nunca se escribe a mano en la app.
+      const aMano = [];
+      fs.readdirSync(path.join(raiz, 'public', 'js')).filter(f => f.endsWith('.js') && f !== 'changelog.js').forEach(f => {
+        leer(path.join(raiz, 'public', 'js', f)).split('\n').forEach((l, i) => { if (/['"`]v?\d+\.\d+\.\d+['"`]/.test(l.replace(/\/\/.*$/, ''))) aMano.push(f + ':' + (i + 1)); });
+      });
+      chk('E a mano', !aMano.length, 'version escrita a mano en ' + aMano.join(', '));
+    } catch (e) { notas.push('FALLO dibujando: ' + e.message); }
+
+    // ── [F] Lo que un arbol no ve ──
+    const css = leer(INDEX(raiz)).replace(/\r\n/g, '\n');
+    const regla = (sel) => { const m = new RegExp('^' + sel.replace(/[.]/g, '\\.') + ' \\{([^}]*)\\}', 'm').exec(css); return m ? m[1] : ''; };
+    chk('F fecha', /white-space: nowrap/.test(regla('.header-sub')) && /text-overflow: ellipsis/.test(regla('.header-sub')) && /overflow: hidden/.test(regla('.header-sub')), 'cuando falta sitio se acorta la fecha de la cabecera');
+    chk('F pildora', /flex: none/.test(regla('.cab-version')) && /white-space: nowrap/.test(regla('.cab-version')), 'la pildora no se encoge ni se parte');
+    chk('F quietos', /overflow: hidden/.test(regla('.nv')) && /overflow-y: auto/.test(regla('.nv-cuerpo')) && /flex-shrink: 0/.test(regla('.nv-cab')), 'solo se desplaza el texto');
+
+    cifras.comprobaciones = ok + '/' + total;
+    if (total < 34) notas.push('FALLO: solo corrieron ' + total + ' comprobaciones de 34');
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'un clic fuera cierra la ventana de novedades',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'novedades.js'), s = leer(p), a = "e('div', { className: 'nv-fondo' },";
+    if (s.split(a).length !== 2) throw new Error('aguja no unica: ' + a);
+    fs.writeFileSync(p, s.replace(a, "e('div', { className: 'nv-fondo', onClick: onClose },"), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35, F36, F37, F38, F39];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.cargarFrontend = cargarFrontend;
 module.exports.piezasEnOrden = piezasEnOrden;

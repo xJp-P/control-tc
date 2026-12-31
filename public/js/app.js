@@ -110,7 +110,8 @@ function App() {
   const [showNewCardModal, setShowNewCardModal] = useState(false);
   const [updateStatus, setUpdateStatus] = useState(null);
   const [needsRestart, setNeedsRestart] = useState(false);
-  const [changelogDlg, setChangelogDlg] = useState(null);
+  // La version desde la que se ven las novedades, o null si la ventana esta cerrada.
+  const [novedades, setNovedades] = useState(null);
   const [appVersion, setAppVersion] = useState('');
   // Estado de la config de IA (provider/model/hasKey). Reactivo: Configuracion lo
   // recarga al guardar/borrar y se refleja al instante en la seccion IA Asistente.
@@ -129,15 +130,6 @@ function App() {
   // Expose restart setter globally so Configuracion can trigger it. Recibe el MOTIVO para decir lo
   // correcto en cada caso: { motivo: 'mover' | 'restaurar' | 'original', ruta }. Con true, un texto general.
   window.__setNeedsRestart = setNeedsRestart;
-  // Una entrada del changelog que empieza con un titulo en MAYUSCULAS ("EL HISTORIAL, RENOVADO. ...")
-  // se muestra con ese titulo en negrita y en tipo oracion; las siglas se respetan.
-  const SIGLAS = { IA: 'IA', PDF: 'PDF', USD: 'USD', COP: 'COP', TRM: 'TRM', API: 'API', BD: 'BD', URL: 'URL', URLS: 'URLs' };
-  const partirNovedad = (item) => {
-    const m = /^([A-ZÁÉÍÓÚÑÜ0-9][A-ZÁÉÍÓÚÑÜ0-9 ,"«»¿?¡!()'-]{3,}?)\.\s+(.+)$/.exec(String(item));
-    if (!m || m[1].split(' ').length < 2) return { titulo: null, texto: String(item) };
-    const t = m[1].toLowerCase().split(' ').map(w => { const k = w.replace(/[^a-záéíóúñü]/g, '').toUpperCase(); return SIGLAS[k] ? w.replace(new RegExp(k, 'i'), SIGLAS[k]) : w; }).join(' ');
-    return { titulo: t.charAt(0).toUpperCase() + t.slice(1) + '.', texto: m[2] };
-  };
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -146,18 +138,9 @@ function App() {
     if (window.electronAPI && window.electronAPI.guardarTema) window.electronAPI.guardarTema(theme);
   }, [theme]);
 
-  // Get app version + show changelog if updated
+  // La version que corre sale del proyecto (package.json, via Electron); nunca se escribe a mano.
   useEffect(() => {
-    if (window.electronAPI && window.electronAPI.getVersion) {
-      window.electronAPI.getVersion().then(v => {
-        setAppVersion(v);
-        const lastSeen = localStorage.getItem('lastSeenVersion');
-        if (lastSeen && lastSeen !== v) {
-          setChangelogDlg({ version: v, items: CHANGELOG[v] || ['Mejoras y correcciones generales'] });
-        }
-        localStorage.setItem('lastSeenVersion', v);
-      });
-    }
+    if (window.electronAPI && window.electronAPI.getVersion) window.electronAPI.getVersion().then(setAppVersion);
   }, []);
 
   // Auto-update listeners
@@ -180,7 +163,7 @@ function App() {
     }
   }, []);
 
-  const loadTarjetas = useCallback(() => { api('/tarjetas').then(setTarjetas); }, []);
+  const loadTarjetas = useCallback(() => { api('/tarjetas').then(l => { setTarjetas(l); setTarjetasCargadas(true); }); }, []);
   useEffect(() => { loadTarjetas(); }, [loadTarjetas]);
 
   // Load saved bank URLs into global presets
@@ -202,17 +185,18 @@ function App() {
   // One-time notice: ask Bancolombia users to set franquicia
   const franquiciaCheckRef = useRef(false);
   useEffect(() => {
-    if (franquiciaCheckRef.current || !tarjetas.length) return;
+    if (franquiciaCheckRef.current || !tarjetasCargadas) return;
+    if (!tarjetas.length) { setAvisosListos(true); return; }
     franquiciaCheckRef.current = true;
     const sinFranquicia = tarjetas.filter(t => t.banco === 'Bancolombia' && !t.franquicia);
-    if (sinFranquicia.length === 0) return;
     const already = localStorage.getItem('franquicia_notice_shown');
-    if (already) return;
+    if (sinFranquicia.length === 0 || already) { setAvisosListos(true); return; }
     localStorage.setItem('franquicia_notice_shown', '1');
     const nombres = sinFranquicia.map(t => '· ' + t.nombre).join('\n');
     const n = sinFranquicia.length;
     confirmDialog('Para calcular bien estas tarjetas la app necesita saber si son Visa, Mastercard o American Express: cada franquicia maneja distinto las compras internacionales. Edita cada una y elige su franquicia.\n\n' + nombres,
-      { mode: 'info', title: 'Faltan datos en ' + n + (n === 1 ? ' tarjeta' : ' tarjetas'), subtitulo: n === 1 ? 'Tarjeta Bancolombia sin franquicia' : 'Tarjetas Bancolombia sin franquicia' });
+      { mode: 'info', title: 'Faltan datos en ' + n + (n === 1 ? ' tarjeta' : ' tarjetas'), subtitulo: n === 1 ? 'Tarjeta Bancolombia sin franquicia' : 'Tarjetas Bancolombia sin franquicia' })
+      .then(() => setAvisosListos(true));
   }, [tarjetas]);
 
   // Data sync on startup
@@ -235,6 +219,7 @@ function App() {
   useEffect(() => {
     api('/tarjetas/pendientes-config').then(list => {
       if (Array.isArray(list)) setBancolombiaPendientes(list);
+      setPendientesListos(true);
     });
   }, [tarjetas]);
   function selectBancolombia(id, value) {
@@ -295,6 +280,24 @@ function App() {
   }, [tarjetas]);
 
   const [initialTab, setInitialTab] = useState(null);
+
+  // Novedades: se abren solas UNA vez por version, cuando ya no hay nada delante (las tarjetas cargaron y
+  // no queda un aviso, la configuracion obligatoria de Bancolombia ni un reinicio pendiente).
+  const [tarjetasCargadas, setTarjetasCargadas] = useState(false);
+  const [avisosListos, setAvisosListos] = useState(false);
+  const [pendientesListos, setPendientesListos] = useState(false);
+  const lista = !!appVersion && avisosListos && pendientesListos && bancolombiaPendientes.length === 0 && !needsRestart;
+  useEffect(() => {
+    if (!lista) return;
+    let vista = null;
+    try { vista = localStorage.getItem(CLAVE_VISTA); } catch (_) { /* sin almacenamiento */ }
+    // Para revisar textos: `npm start -- --novedades` agrega ?novedades y se abre aunque ya se haya visto.
+    const forzar = /[?&]novedades(&|$)/.test(window.location.search);
+    const mostrar = forzar ? appVersion : novedadesAMostrar(appVersion, vista, CHANGELOG);
+    if (mostrar) setNovedades(mostrar);
+    try { localStorage.setItem(CLAVE_VISTA, appVersion); } catch (_) { /* sin almacenamiento */ }
+  }, [lista]);
+
   function selectCard(id, tab) { setSelectedCardId(id); setInitialTab(tab || null); setView('card'); }
   function goToDashboard() { setView('dashboard'); setSelectedCardId(null); loadTarjetas(); }
   function irAMisCompras() { setView('compras'); setSelectedCardId(null); loadTarjetas(); }
@@ -385,8 +388,7 @@ function App() {
         e('div', { className: 'nav-item' + (view === 'config' ? ' active' : ''), onClick: () => { setView('config'); setSelectedCardId(null); } },
           e(Ico, { name: 'settings', size: 18 }), 'Configuración'
         )
-      ),
-      e('div', { className: 'sidebar-footer' }, appVersion ? 'v' + appVersion : 'v1.0.1')
+      )
     ),
 
     // Main
@@ -395,9 +397,12 @@ function App() {
         e('button', { className: 'hamburger', onClick: () => setSidebarOpen(s => !s), title: sidebarOpen ? 'Ocultar menú' : 'Mostrar menú', 'aria-label': 'Menú' }, e(Ico, { name: 'menu', size: 18 })),
         e('div', { className: 'header-title' },
           headerTitle && e('div', { className: 'header-title-main' }, headerTitle),
-          e('div', { className: 'header-sub' }, fechaHeader)
+          e('div', { className: 'header-sub', title: fechaHeader }, fechaHeader)
         ),
         e('div', { className: 'header-actions' },
+          // La version que corre: abre la misma ventana de novedades que sale sola tras actualizar.
+          appVersion && e('button', { type: 'button', className: 'cab-version', onClick: () => setNovedades(appVersion),
+            'aria-haspopup': 'dialog', 'aria-label': 'Versión ' + appVersion + ': ver las novedades', title: 'Novedades de cada versión' }, 'v' + appVersion),
           // Switch de tema v7: dos opciones visibles en vez de un icono que alterna.
           e('div', { className: 'theme-switch', role: 'group', 'aria-label': 'Tema' },
             e('span', { className: 'theme-switch-thumb', 'aria-hidden': 'true' }),
@@ -493,13 +498,8 @@ function App() {
           t[1] && e('p', { className: 'nota' }, t[1])));
     })(),
 
-    // Novedades de la version (v7): el modal base, sin asa ni check verde gigante.
-    changelogDlg && e(Modal, { show: true, onClose: () => setChangelogDlg(null), title: 'Novedades de la versión ' + changelogDlg.version, subtitulo: 'Ya está instalada' },
-      e('ul', { className: 'av-novedades' }, changelogDlg.items.map((item, i) => {
-        const nv = partirNovedad(item);
-        return e('li', { key: i }, e(Ico, { name: 'check', size: 16 }), e('span', null, nv.titulo && e('b', null, nv.titulo), nv.texto));
-      })),
-      e('div', { className: 'modal-actions' }, e('button', { type: 'button', className: 'btn btn-primary', onClick: () => setChangelogDlg(null) }, 'Entendido'))),
+    // Novedades: sola tras actualizar o desde la pildora de la cabecera; siempre la misma ventana.
+    novedades ? e(NovedadesModal, { desde: novedades, changelogs: CHANGELOG, onClose: () => setNovedades(null) }) : null,
 
     e(ToastContainer),
     e(ConfirmDialog),

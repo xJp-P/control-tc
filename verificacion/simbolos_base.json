@@ -1,7 +1,7 @@
 {
   "generado": "2026-08-01",
   "nota": "Inventario de simbolos de nivel superior del frontend. F4 comprueba que existen; F5, que conservan su tamano. NO regenerar sin una razon aprobada.",
-  "total": 71,
+  "total": 76,
   "simbolos": [
     {
       "nombre": "e",
@@ -210,8 +210,38 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 957,
+      "lineas": 562,
       "pieza": "js/changelog.js"
+    },
+    {
+      "nombre": "CLAVE_VISTA",
+      "tipo": "const",
+      "lineas": 1,
+      "pieza": "js/novedades.js"
+    },
+    {
+      "nombre": "compararVersiones",
+      "tipo": "function",
+      "lineas": 6,
+      "pieza": "js/novedades.js"
+    },
+    {
+      "nombre": "historialDeNovedades",
+      "tipo": "function",
+      "lineas": 5,
+      "pieza": "js/novedades.js"
+    },
+    {
+      "nombre": "novedadesAMostrar",
+      "tipo": "function",
+      "lineas": 3,
+      "pieza": "js/novedades.js"
+    },
+    {
+      "nombre": "NovedadesModal",
+      "tipo": "function",
+      "lineas": 35,
+      "pieza": "js/novedades.js"
     },
     {
       "nombre": "GlobalDashboard",

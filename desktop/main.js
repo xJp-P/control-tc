@@ -96,7 +96,8 @@ function createWindow() {
     show: false   // se muestra explícitamente desde whenReady DESPUÉS de cerrar el splash
   });
 
-  mainWindow.loadURL(`http://127.0.0.1:${PORT}`);
+  // `npm start -- --novedades` abre la ventana de novedades aunque ya se haya visto (para revisar textos).
+  mainWindow.loadURL(`http://127.0.0.1:${PORT}` + (process.argv.includes('--novedades') ? '/?novedades' : ''));
 
   if (process.env.NODE_ENV === 'development') {
     mainWindow.webContents.openDevTools();

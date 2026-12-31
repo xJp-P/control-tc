@@ -47,10 +47,12 @@ module.exports = {
   // 70 desde v7.1.1: "Crear compra" de la conciliacion decide el ciclo por la fecha con
   // `cicloCompraConciliada` y su ventana `DIAS_DESFASE_CORTE` (los dos en public/js/ia.js).
   // 71 desde v7.1.2: `atajosFecha` (public/js/formularios.js), los atajos Hoy/Ayer/Anteayer.
-  EXACTO_SIMBOLOS: 71,
+  // 76 desde v7.2.0: la ventana "Novedades" (public/js/novedades.js) suma cinco: `CLAVE_VISTA`,
+  // `compararVersiones`, `historialDeNovedades`, `novedadesAMostrar` y `NovedadesModal`.
+  EXACTO_SIMBOLOS: 76,
   // Lo que cuenta F6: declaraciones de nivel superior halladas en el arbol, sin el bootstrap (que
   // es una sentencia, no una declaracion; a ese lo cubre F3 EJECUTANDO la carga).
-  EXACTO_DECLARACIONES: 70,
+  EXACTO_DECLARACIONES: 75,
 
   // Tolerancia de tamano POR SIMBOLO. Un refactor que solo MUEVE cumple esto por definicion;
   // un stub, un borrado o una "mejora" colada, no. Son 2 lineas para absorber el ajuste de

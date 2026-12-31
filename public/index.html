@@ -33,6 +33,10 @@
   --font: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --r-lg: 18px;
   --ease: cubic-bezier(.2, .7, .2, 1);
+  /* La pildora de la version y la ventana "Novedades": apuntan a los colores de cada tema. La tarjeta
+     tiene que ser un color OPACO: el texto se desvanece contra ella. */
+  --nv-tarjeta: var(--surface); --nv-borde: var(--line-strong); --nv-boton: var(--surface-3); --nv-boton2: var(--line-strong);
+  --nv-texto: var(--text); --nv-texto2: var(--text-2); --nv-foco: var(--accent);
 }
 [data-theme="dark"] {
   color-scheme: dark;
@@ -86,7 +90,7 @@ a { color: var(--accent); text-decoration: none; }
 .sidebar-header { padding: 24px 24px 20px; display: flex; align-items: center; gap: 11px; }
 .brand-mark { width: 30px; height: 30px; border-radius: 9px; flex-shrink: 0; background: var(--inverse-bg); color: var(--inverse-text); display: grid; place-items: center; font-weight: 700; font-size: 12px; letter-spacing: -0.02em; }
 .sidebar-logo { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
-.sidebar-nav { flex: 1; padding: 4px 14px 8px; overflow-y: auto; }
+.sidebar-nav { flex: 1; padding: 4px 14px 18px; overflow-y: auto; }
 .nav-section-title { font-size: 11.5px; font-weight: 500; color: var(--text-3); padding: 20px 10px 8px; }
 .nav-item { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 0 10px; border-radius: 10px; cursor: pointer; color: var(--text-2); transition: background-color var(--transition), color var(--transition); font-size: 13.5px; font-weight: 500; margin-bottom: 1px; user-select: none; }
 .nav-item:hover { background: var(--surface-2); color: var(--text); }
@@ -95,7 +99,6 @@ a { color: var(--accent); text-decoration: none; }
 .nav-card-badge { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .nav-add-btn { color: var(--text-3); }
 .nav-add-btn:hover { color: var(--text); }
-.sidebar-footer { padding: 14px 24px 18px; font-size: 11.5px; color: var(--text-3); }
 /* Tarjetas archivadas: un titulo plegable con su cuenta y las filas atenuadas. */
 .nav-section-title.plegable { cursor: pointer; display: flex; align-items: center; gap: 4px; user-select: none; }
 .nav-section-title .cuenta { margin-left: auto; opacity: .6; }
@@ -110,8 +113,9 @@ a { color: var(--accent); text-decoration: none; }
 .hamburger:hover { background: var(--surface-2); }
 .header-title { flex: 1; min-width: 0; }
 .header-title-main { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; display: flex; align-items: center; gap: 10px; }
-.header-sub { font-size: 13px; color: var(--text-3); margin-top: 3px; }
-.header-actions { display: flex; gap: 12px; align-items: center; }
+/* Si falta sitio se acorta la fecha (con puntos suspensivos), nunca la version ni los botones. */
+.header-sub { font-size: 13px; color: var(--text-3); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.header-actions { display: flex; gap: 12px; align-items: center; flex: none; }
 .content { flex: 1; overflow-y: auto; padding: 8px 44px 56px; }
 
 /* TABLES */
@@ -139,6 +143,11 @@ tbody tr:last-child td { border-bottom: none; }
   .content { padding: 6px 16px 48px; }
   .theme-switch button { width: 38px; }
   .theme-switch .lbl { display: none; }
+}
+/* Con el zoom de la app muy alto: "Nueva tarjeta" se queda en su icono y la version sigue entera. */
+@media (max-width: 700px) {
+  .header-actions .btn-v7 .lbl { display: none; }
+  .header-actions .btn-v7 { width: 38px; padding: 0; justify-content: center; }
 }
 @media (max-width: 600px) {
   .header-sub { display: none; }
@@ -1533,11 +1542,36 @@ select.ia-input option { background: var(--surface); color: var(--text); }
 .modal .btn.av-deshacer { height: 28px; padding: 0 10px; border-color: transparent; color: var(--text-2); }
 .modal .btn.av-deshacer:hover { background: var(--surface-3); color: var(--text); }
 
-/* Novedades de la version: el titulo en negrita y el resto debajo. */
-.av-novedades { margin: 0; padding: 0; list-style: none; display: grid; gap: 16px; }
-.av-novedades li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; font-size: 13.5px; color: var(--text-2); line-height: 1.55; }
-.av-novedades li > svg { margin-top: 2px; color: var(--text-3); }
-.av-novedades b { display: block; font-weight: 600; color: var(--text); }
+/* La pildora de la version, en la cabecera. */
+.cab-version { flex: none; padding: 4px 11px; border: none; border-radius: 99px; background: var(--nv-boton); color: var(--nv-texto2); font: inherit; font-size: 12.5px; line-height: 1.4; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; }
+.cab-version:hover { background: var(--nv-boton2); color: var(--nv-texto); }
+.cab-version:focus-visible, .nv-x:focus-visible { outline: 2px solid var(--nv-foco); outline-offset: 1px; }
+
+/* La ventana "Novedades": el titulo y el boton quedan quietos, solo se desplaza el texto. */
+@keyframes nv-aparece { from { opacity: 0; } to { opacity: 1; } }
+@keyframes nv-sube { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.nv-fondo { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .7); backdrop-filter: blur(4px); animation: nv-aparece .2s ease; }
+.nv, .nv * { box-sizing: border-box; margin: 0; }
+.nv { position: relative; display: flex; flex-direction: column; width: 92%; max-width: 600px; max-height: min(740px, 86vh); overflow: hidden; background: var(--nv-tarjeta); color: var(--nv-texto); border: 1px solid var(--nv-borde); border-radius: 20px; box-shadow: 0 8px 32px rgba(0, 0, 0, .4); animation: nv-sube .25s cubic-bezier(.32,.72,0,1); }
+.nv-cab { position: relative; z-index: 1; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 26px 26px 12px 32px; }
+.nv-cab h2 { font-size: 22px; font-weight: 700; line-height: 1.3; }
+.nv-x { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 50%; background: var(--nv-boton); color: var(--nv-texto2); cursor: pointer; }
+.nv-x:hover { background: var(--nv-boton2); color: var(--nv-texto); }
+.nv-cuerpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 32px 34px; outline: none; }
+.nv-cuerpo::-webkit-scrollbar { width: 6px; }
+.nv-cuerpo::-webkit-scrollbar-track { background: transparent; }
+.nv-cuerpo::-webkit-scrollbar-thumb { background: var(--nv-boton2); border-radius: 99px; }
+/* El texto se desvanece en los dos bordes; la barra de desplazamiento queda libre. */
+.nv-cab::after, .nv::after { content: ""; position: absolute; left: 0; right: 12px; pointer-events: none; }
+.nv-cab::after { top: 100%; height: 12px; background: linear-gradient(var(--nv-tarjeta), transparent); }
+.nv::after { bottom: 0; height: 28px; background: linear-gradient(transparent, var(--nv-tarjeta)); }
+.nv-version + .nv-version { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--nv-borde); }
+.nv-version h3 { font-size: 17px; font-weight: 700; line-height: 1.4; }
+.nv-seccion { margin-top: 16px; }
+.nv-seccion h4 { font-size: 14px; font-weight: 600; line-height: 1.5; }
+.nv-seccion p { font-size: 14px; line-height: 1.55; color: var(--nv-texto2); }
+.nv-seccion p + p { margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) { .nv-fondo, .nv { animation-duration: .01s; } }
 </style>
 </head>
 <body>
@@ -1549,6 +1583,7 @@ select.ia-input option { background: var(--surface); color: var(--text); }
 <script src="js/ui.js"></script>
 <script src="js/avisos.js"></script>
 <script src="js/changelog.js"></script>
+<script src="js/novedades.js"></script>
 <script src="js/dashboard.js"></script>
 <script src="js/tarjetas.js"></script>
 <script src="js/resumen.js"></script>

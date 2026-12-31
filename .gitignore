@@ -20,7 +20,7 @@ scripts/
 .DS_Store
 Thumbs.db
 
-# Documentos internos del proyecto (NO publicar — solo README.md es publico)
+# Documentos internos del proyecto (NO publicar — solo README.md y CHANGELOG.md son publicos)
 CLAUDE.md
 ESTADO_DEL_PROYECTO.md
 
