@@ -6142,6 +6142,7 @@ const F39 = {
 //   [A] dibuja las ventanas y exige que solo sus botones y campos reaccionen
 //   [B] toda capa que tape la pantalla esta en la lista, y su etiqueta no lleva eventos
 //   [C] nadie escucha Esc ni clics en el documento, ni usa <dialog> (que se cierra solo con Esc)
+//   [D] el teclado no sale de la ventana: el foco entra al abrirla, Tab da la vuelta y al cerrar regresa
 const F40 = {
   id: 'F40',
   nombre: 'Ninguna ventana se cierra con un clic fuera ni con Esc: solo con sus botones',
@@ -6160,6 +6161,8 @@ const F40 = {
       const malos = [];
       recorrerArbol(capa, n => { if (typeof n.type === 'string' && !CONTROL.test(n.type) && eventos(n).length) malos.push((n.props.className || n.type) + ' ' + eventos(n).join('/')); });
       chk(nombre, !malos.length, 'reacciona fuera de sus botones: ' + malos.slice(0, 3).join(', '));
+      // La de Novedades trae su propio cuidado del foco (F39); las demas usan la pieza comun ([D]).
+      if (clase !== 'nv-fondo') chk(nombre + ': foco', capa.hijos.some(h => h && typeof h.type === 'function' && h.type.name === 'FocoEnVentana'), 'la capa no lleva FocoEnVentana: el teclado podria salirse de la ventana');
       return capa;
     };
 
@@ -6230,7 +6233,7 @@ const F40 = {
       ventanas += (src.match(/\be\(Modal,/g) || []).length;
       const r1 = /position:\s*['"]fixed['"]/g; while ((m = r1.exec(src))) enLinea.push(linea(m.index));
       const r2 = /\b(?:document|window|document\.body)\.addEventListener\(\s*['"](\w+)['"]|\b(?:document|window)\.on(\w+)\s*=/g;
-      while ((m = r2.exec(src))) { const t = m[1] || m[2]; if (/^(key|click|dblclick|mouse|pointer|touch|focus|blur)/.test(t) && f !== 'novedades.js') oyentes.push(linea(m.index) + ' ' + t); }
+      while ((m = r2.exec(src))) { const t = m[1] || m[2]; if (/^(key|click|dblclick|mouse|pointer|touch|focus|blur)/.test(t) && f !== 'novedades.js') oyentes.push(linea(m.index) + ' ' + t + src.slice(m.index).slice(0, 60).replace(/^[^,]*/, '').split('\n')[0]); }
       const r3 = /['"]Esc(?:ape)?['"]|keyCode\s*===?\s*27/g; while ((m = r3.exec(src))) if (f !== 'novedades.js') esc.push(linea(m.index));
       const r4 = /\be\(\s*['"]dialog['"]|\.showModal\(|\bpopover\s*:/g; while ((m = r4.exec(src))) nativo.push(linea(m.index));
     });
@@ -6241,11 +6244,76 @@ const F40 = {
 
     // ── [C] Esc y clics en todo el documento ──
     chk('C Esc', !esc.length, 'codigo que reacciona a Esc: ' + esc.join(', '));
-    chk('C oyentes', !oyentes.length, 'un oyente global puede cerrar la ventana sin tocarla: ' + oyentes.join(', '));
+    // El unico permitido es el de FocoEnVentana, que [D] prueba tecla por tecla.
+    const ajenos = oyentes.filter(o => !/^ui\.js:\d+ keydown, tecla, true\);$/.test(o));
+    chk('C oyentes', !ajenos.length && oyentes.length === 1, 'un oyente global puede cerrar la ventana sin tocarla (' + oyentes.length + '): ' + ajenos.join(' | '));
     chk('C dialog', !nativo.length, '<dialog> y popover se cierran solos con Esc: ' + nativo.join(', '));
 
+    // ── [D] El teclado tampoco saca de la ventana: FocoEnVentana, con un documento de mentira ──
+    // Hasta aqui se sabe que ninguna capa se cierra; pero con el foco DETRAS, Mayus+Tab llegaba a las
+    // pestañas de la tarjeta y Enter las cambiaba: la ventana desaparecia sin tocar sus botones.
+    try {
+      const c = montarConEstado(raiz, []), doc = c.document;
+      const oy = [];
+      doc.addEventListener = (tipo, fn, captura) => oy.push({ tipo, fn, captura });
+      doc.removeEventListener = (tipo, fn) => { const i = oy.findIndex(o => o.fn === fn); if (i !== -1) oy.splice(i, 1); };
+      const nodo = (nombre, extra) => Object.assign({ nombre, tabIndex: 0, disabled: false, checkVisibility: () => true, focus() { doc.activeElement = this; } }, extra || {});
+      // Una ventana: [X] [oculto] [campo] [apagado] [Guardar]. Las paradas buenas son tres.
+      const ventana = nombre => {
+        const v = { nombre, caja: nodo(nombre + ':caja', { tabIndex: -1 }), hijos: [nodo(nombre + ':x'), nodo(nombre + ':oculto', { checkVisibility: () => false }), nodo(nombre + ':campo'), nodo(nombre + ':apagado', { disabled: true }), nodo(nombre + ':guardar')] };
+        v.contains = n => n === v.caja || v.hijos.indexOf(n) !== -1; v.querySelector = () => v.caja; v.querySelectorAll = () => v.hijos;
+        return v;
+      };
+      const cuerpo = nodo('pagina'), abridor = nodo('abridor'), A = ventana('A'), B = ventana('B');
+      let abiertas = [], reinicio = null;
+      doc.body = cuerpo;
+      doc.querySelectorAll = () => abiertas;
+      doc.querySelector = () => reinicio;
+      doc.contains = n => n === abridor || abiertas.concat(reinicio || []).some(v => v.contains(n));
+      const montar = capa => { const r = c.__refs.length, f = c.__efectos.length; const arbol = c.FocoEnVentana(); c.__refs[r].current = { parentNode: capa }; chk('D ancla', arbol && arbol.props.hidden === true && arbol.props.ref === c.__refs[r], 'no debe dibujar nada visible'); return c.__efectos[f].fn(); };
+      const pulsar = (key, shiftKey) => { const ev = { key, shiftKey: !!shiftKey, evitado: false, frenado: false, preventDefault() { this.evitado = true; }, stopPropagation() { this.frenado = true; } }; oy.slice().forEach(o => { if (o.tipo === 'keydown') o.fn(ev); }); return ev; };
+      const en = () => doc.activeElement && doc.activeElement.nombre;
+      const desde = (n, key, mayus) => { doc.activeElement = n; const ev = pulsar(key, mayus); return en() + (ev.evitado ? '!' : ''); };
+
+      doc.activeElement = abridor; abiertas = [A];
+      const cerrarA = montar(A);
+      chk('D al abrir', en() === 'A:caja', 'el foco debe pasar a la ventana (y no a un boton, que quedaria listo para el Enter): ' + en());
+      chk('D captura', oy.length === 1 && oy[0].captura === true, 'un oyente por ventana y en captura: ' + oy.length);
+      const vuelta = [desde(A.hijos[4], 'Tab'), desde(A.hijos[0], 'Tab', true), desde(abridor, 'Tab'), desde(abridor, 'Tab', true), desde(A.caja, 'Tab'), desde(A.caja, 'Tab', true)].join();
+      chk('D vuelta', vuelta === 'A:x!,A:guardar!,A:x!,A:guardar!,A:x!,A:guardar!', 'en los extremos, o con el foco fuera, vuelve a la ventana: ' + vuelta);
+      const medio = [desde(A.hijos[2], 'Tab'), desde(A.hijos[2], 'Tab', true), desde(A.hijos[4], 'Tab', true)].join();
+      chk('D en medio', medio === 'A:campo,A:campo,A:guardar', 'en medio manda el orden normal del navegador: ' + medio);
+      // Desde el ultimo boton, que es donde un descuido frenaria el Enter de "Guardar".
+      const otras = ['Escape', 'Enter', ' ', 'a'].map(k => desde(A.hijos[4], k)).join();
+      chk('D otras teclas', otras === 'A:guardar,A:guardar,A:guardar,A:guardar', 'solo le incumbe el Tab: ' + otras);
+
+      // Una pregunta encima: manda ella; la de abajo no compite y al cerrarse recupera su foco.
+      doc.activeElement = A.hijos[4]; abiertas = [A, B];
+      const cerrarB = montar(B);
+      chk('D encima', en() === 'B:caja' && desde(B.hijos[4], 'Tab') === 'B:x!' && desde(abridor, 'Tab') === 'B:x!', 'con dos ventanas manda la de arriba: ' + en());
+      doc.activeElement = B.hijos[4]; abiertas = [A]; cerrarB();
+      chk('D vuelve a la de abajo', en() === 'A:guardar' && oy.length === 1, 'al cerrar la pregunta, el foco vuelve al boton que la abrio: ' + en());
+      // Si se cierra la de ABAJO y queda otra abierta, el foco no puede irse a la pagina.
+      abiertas = [A, B]; doc.activeElement = cuerpo; const cerrarB2 = montar(B);
+      doc.activeElement = cuerpo; abiertas = [B]; cerrarA();
+      chk('D no va a la pagina', en() === 'B:caja', 'queda una ventana abierta y el foco se fue a: ' + en());
+      doc.activeElement = B.hijos[0]; abiertas = []; cerrarB2();
+      // Y al cerrar la ultima, al boton que la abrio.
+      doc.activeElement = abridor; abiertas = [A]; const cerrarA2 = montar(A); doc.activeElement = A.hijos[0]; abiertas = []; cerrarA2();
+      chk('D al cerrar', en() === 'abridor' && oy.length === 0, 'el foco vuelve a quien la abrio y no quedan oyentes (' + oy.length + '): ' + en());
+      // El reinicio pendiente tapa a todas.
+      reinicio = ventana('R'); abiertas = [A]; doc.activeElement = cuerpo; montar(reinicio); montar(A);
+      chk('D reinicio', en() === 'R:caja' && desde(cuerpo, 'Tab') === 'R:x!', 'el reinicio queda encima de cualquier ventana: ' + en());
+    } catch (e) { notas.push('FALLO probando el foco: ' + e.message); }
+
+    // La pregunta se dibuja DESPUES que cualquier otra ventana: con el mismo z-index, si no, queda tapada.
+    const app = leer(path.join(raiz, 'public', 'js', 'app.js')).replace(/\r\n/g, '\n');
+    const raizApp = app.slice(app.indexOf('\nfunction App('));
+    const iPreg = raizApp.lastIndexOf('e(ConfirmDialog)'), ultima = Math.max(raizApp.lastIndexOf('e(Modal,'), raizApp.lastIndexOf("'modal-overlay"));
+    chk('D pregunta encima', iPreg > 0 && ultima > 0 && iPreg > ultima, 'ConfirmDialog debe ir despues de todas las ventanas de App');
+
     cifras.comprobaciones = ok + '/' + total;
-    if (total < 20) notas.push('FALLO: solo corrieron ' + total + ' comprobaciones de 20');
+    if (total < 45) notas.push('FALLO: solo corrieron ' + total + ' comprobaciones de 45');
     return resultado(notas.length === 0, cifras, notas);
   },
   defecto: 'un clic fuera de una pregunta la responde con "no" (el defecto que habia hasta la v7.1.4)',

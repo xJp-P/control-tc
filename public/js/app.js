@@ -451,7 +451,7 @@ function App() {
     // a la 2, 0 = cobra desde la cuota 1: los mismos valores de siempre en difiere_intereses_cuota1).
     bancolombiaPendientes.length > 0 && (function () {
       const faltan = bancolombiaPendientes.filter(t => bancolombiaSelections[t.id] !== 0 && bancolombiaSelections[t.id] !== 1).length;
-      return e('div', { className: 'modal-overlay av-bloqueo' },
+      return e('div', { className: 'modal-overlay av-bloqueo' }, e(FocoEnVentana),
         e('div', { className: 'modal v7', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Configura tus tarjetas Bancolombia' },
           e('div', { className: 'modal-cab' }, e('div', { className: 'modal-cab-txt' },
             e('div', { className: 'modal-title' }, 'Configura tus tarjetas Bancolombia'),
@@ -487,7 +487,7 @@ function App() {
         original: ['La base de datos vuelve a su ubicación original. La app tiene que reiniciarse para empezar a usarla.', null],
       };
       const t = TEXTO[m.motivo] || ['La app tiene que reiniciarse para aplicar los cambios.', null];
-      return e('div', { className: 'av-reinicio', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'av-reinicio-t' },
+      return e('div', { className: 'av-reinicio', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'av-reinicio-t' }, e(FocoEnVentana),
         e('div', { className: 'av-reinicio-caja' },
           e('div', { className: 'circ' }, e(Ico, { name: 'refresh', size: 24 })),
           e('h2', { id: 'av-reinicio-t' }, 'Reinicia para terminar'),
@@ -501,12 +501,13 @@ function App() {
     // Novedades: sola tras actualizar o desde la pildora de la cabecera; siempre la misma ventana.
     novedades ? e(NovedadesModal, { desde: novedades, changelogs: CHANGELOG, onClose: () => setNovedades(null) }) : null,
 
-    e(ToastContainer),
-    e(ConfirmDialog),
-
     // New card modal
     e(Modal, { show: showNewCardModal, onClose: () => setShowNewCardModal(false), title: 'Nueva tarjeta de crédito', large: true },
       e(TarjetaForm, { item: null, onSave: saveNewCard, onCancel: () => setShowNewCardModal(false) })
-    )
+    ),
+
+    // Al final: una pregunta sale siempre encima de la ventana que la hizo.
+    e(ToastContainer),
+    e(ConfirmDialog)
   );
 }

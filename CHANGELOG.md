@@ -40,6 +40,8 @@ Si la IA deja la respuesta a medias, se niega a responder o el modelo que elegis
 
 Las preguntas de confirmación ya no se cierran al hacer clic afuera, ni al seleccionar un texto y soltar el ratón fuera de la ventana. Como las demás ventanas, solo las cierran sus botones.
 
+Con el teclado tampoco se sale de una ventana abierta: el tabulador recorre solo lo que hay dentro. Y al crear una tarjeta, los avisos ya no quedan tapados por el formulario.
+
 ## 7.1.4
 
 ### Compara antes de reprogramar

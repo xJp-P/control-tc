@@ -1,7 +1,7 @@
 {
   "generado": "2026-08-01",
   "nota": "Inventario de simbolos de nivel superior del frontend. F4 comprueba que existen; F5, que conservan su tamano. NO regenerar sin una razon aprobada.",
-  "total": 76,
+  "total": 77,
   "simbolos": [
     {
       "nombre": "e",
@@ -151,6 +151,12 @@
       "nombre": "CicloPicker",
       "tipo": "function",
       "lineas": 13,
+      "pieza": "js/ui.js"
+    },
+    {
+      "nombre": "FocoEnVentana",
+      "tipo": "function",
+      "lineas": 32,
       "pieza": "js/ui.js"
     },
     {
@@ -450,7 +456,7 @@
     {
       "nombre": "App",
       "tipo": "function",
-      "lineas": 410,
+      "lineas": 411,
       "pieza": "js/app.js"
     },
     {

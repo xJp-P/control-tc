@@ -1486,6 +1486,8 @@ select.ia-input option { background: var(--surface); color: var(--text); }
 /* Reinicio: pantalla neutra con el motivo, la ruta y un solo boton. */
 .av-reinicio { position: fixed; inset: 0; z-index: 1005; display: flex; align-items: center; justify-content: center; padding: 32px; background: color-mix(in srgb, var(--bg-primary) 94%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .av-reinicio-caja { max-width: 460px; text-align: center; }
+/* La caja recibe el foco al abrirse (FocoEnVentana): el anillo se queda para sus botones y campos. */
+.modal:focus, .av-reinicio-caja:focus { outline: none; }
 .av-reinicio .circ { width: 56px; height: 56px; margin: 0 auto 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-3); color: var(--text-2); }
 .av-reinicio h2 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
 .av-reinicio p { font-size: 14px; color: var(--text-2); line-height: 1.55; margin-top: 10px; }

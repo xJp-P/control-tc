@@ -49,10 +49,10 @@ module.exports = {
   // 71 desde v7.1.2: `atajosFecha` (public/js/formularios.js), los atajos Hoy/Ayer/Anteayer.
   // 76 desde v7.2.0: la ventana "Novedades" (public/js/novedades.js) suma cinco: `CLAVE_VISTA`,
   // `compararVersiones`, `historialDeNovedades`, `novedadesAMostrar` y `NovedadesModal`.
-  EXACTO_SIMBOLOS: 76,
+  EXACTO_SIMBOLOS: 77,
   // Lo que cuenta F6: declaraciones de nivel superior halladas en el arbol, sin el bootstrap (que
   // es una sentencia, no una declaracion; a ese lo cubre F3 EJECUTANDO la carga).
-  EXACTO_DECLARACIONES: 75,
+  EXACTO_DECLARACIONES: 76,
 
   // Tolerancia de tamano POR SIMBOLO. Un refactor que solo MUEVE cumple esto por definicion;
   // un stub, un borrado o una "mejora" colada, no. Son 2 lineas para absorber el ajuste de

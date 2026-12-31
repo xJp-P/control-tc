@@ -86,11 +86,47 @@ function CicloPicker({ value, onChange, max }) {
 // ═══════════════════════════════════════════════════════════════════
 // MODAL COMPONENT
 // ═══════════════════════════════════════════════════════════════════
+// Con el teclado tampoco se sale de una ventana abierta. El foco se quedaba en el boton que la abrio, DETRAS
+// del velo: Enter lo volvia a pulsar y con Mayus+Tab se llegaba a las pestañas de la tarjeta, que al cambiar
+// se llevaban la ventana. Va dentro de cada capa (.modal-overlay y .av-reinicio); la de Novedades trae el suyo.
+function FocoEnVentana() {
+  const ancla = useRef(null);
+  useEffect(() => {
+    const capa = ancla.current.parentNode, antes = document.activeElement;
+    // Con dos ventanas a la vez manda la que se ve encima: el reinicio y, si no, la ultima del documento.
+    const arriba = () => { const c = document.querySelectorAll('.modal-overlay'); return document.querySelector('.av-reinicio') || c[c.length - 1] || null; };
+    const ir = el => el.focus({ preventScroll: true });
+    // La ventana, no su primer boton: al abrirla no debe quedar nada listo para el Enter.
+    const irALaCaja = c => { const caja = c.querySelector('.modal, .av-reinicio-caja'); caja.tabIndex = -1; ir(caja); };
+    function tecla(ev) {
+      if (ev.key !== 'Tab' || capa !== arriba()) return;
+      const paradas = Array.from(capa.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]'))
+        .filter(x => x.tabIndex >= 0 && !x.disabled && x.checkVisibility({ visibilityProperty: true }));
+      const foco = document.activeElement, i = paradas.indexOf(foco), fin = paradas.length - 1;
+      // Solo se interviene en los extremos o si el foco no esta en ninguna parada: en medio, el orden normal.
+      if (i !== -1 && i !== (ev.shiftKey ? 0 : fin)) return;
+      ev.preventDefault();
+      if (paradas.length) ir(paradas[ev.shiftKey ? fin : 0]);
+    }
+    document.addEventListener('keydown', tecla, true);
+    if (capa === arriba() && !capa.contains(antes)) irALaCaja(capa);
+    return () => {
+      document.removeEventListener('keydown', tecla, true);
+      // Al cerrar, de vuelta a donde estaba; si queda otra ventana abierta, a esa y nunca a la pagina.
+      const queda = arriba(), vive = antes && antes !== document.body && document.contains(antes);
+      if (queda && queda.contains(document.activeElement)) return;
+      if (vive && (!queda || queda.contains(antes))) ir(antes);
+      else if (queda) irALaCaja(queda);
+    };
+  }, []);
+  return e('span', { ref: ancla, hidden: true });
+}
+
 // Modal base v7: velo con desenfoque, cabecera (titulo, contexto y cerrar), cuerpo que se desplaza y
 // pie fijo: las .modal-actions de cada formulario quedan pegadas abajo mientras el cuerpo se mueve.
 function Modal({ show, onClose, title, subtitulo, large, children }) {
   if (!show) return null;
-  return e('div', { className: 'modal-overlay' },
+  return e('div', { className: 'modal-overlay' }, e(FocoEnVentana),
     e('div', { className: 'modal v7' + (large ? ' modal-lg' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof title === 'string' ? title : undefined },
       e('div', { className: 'modal-cab' },
         e('div', { className: 'modal-cab-txt' },
