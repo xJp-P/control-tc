@@ -123,19 +123,26 @@ const R30 = crear('R30', 'IA: los intereses partidos no se cuentan dos veces, la
     const k = (await con([], disenoNuevo().replace('02 abr 2029 20 mar 2029', '02 abr 2029 19 mar 2029'))).r;
     chk('11 corte corrido', (k.discrepancias.find(q => q.tipo === 'corte_desfasado') || {}).impacto_pago_minimo === 15000 && Math.abs(suma(k) - (144539 - 130144.74)) <= 2, tipos(k) + ' suma ' + suma(k));
 
-    // [12] La Visa: su papel no reparte los intereses, asi que lo que dijo la IA se conserva dentro del renglon.
+    // [12] La Visa: su papel no reparte los intereses. Los cuenta el renglon de la app y nadie mas: la explicacion de
+    // la IA conserva lo demas (y la mora, que es otro cargo), sin intereses ni un "sin explicar" que lo contradiga.
     const V = sembrarTarjeta(raiz, db, 'R30 VISA', 'Bancolombia', 'Visa', 1, 0.02);
     sembrarDiferida(db, V, 'R30 PLAN', 300000, 0.02, 3, '2029-01-15', '2029-01-30');
     const { construirMovimientos } = require(path.join(raiz, 'backend', 'services', 'movimientos.js'));
     const mv = construirMovimientos(db, V, '2029-03'), cobra = mv.desglose_intereses.total_app + 5000;
     const partes = [info('Interés de la cuota facturada: ocho días más.', -3000), info('Interés del periodo: un día más.', -2000)];
+    const dijo = ['El banco pide más que la app.', 'Intereses: el banco cobra $3.800 más. Se debe a ocho días de la cuota.', 'Falta la compra de MUEBLES ($900). Los intereses suman $3.800 más.',
+      'Los INTERESES CORRIENTES explican casi todo; quedan $1.200.', 'Residual sin explicar: $1.200.', 'Hay $275 de intereses de mora.', null];
     const v = (await analizarCon(raiz, db, V, 'EXTRACTO DE PRUEBA\n+ Intereses corrientes $ ' + cobra.toLocaleString('es-CO') + ',00',
-      { discrepancias: partes, conciliacion_pago_minimo: { pago_minimo_extracto: mv.pago_minimo_app + 5000, pago_minimo_app: mv.pago_minimo_app, diferencia: 5000, explicacion: [], residual_no_explicado: 0 } }, '2029-03')).r;
+      { discrepancias: partes, conciliacion_pago_minimo: { pago_minimo_extracto: mv.pago_minimo_app + 5000, pago_minimo_app: mv.pago_minimo_app, diferencia: 5000, explicacion: dijo, residual_no_explicado: 1200 } }, '2029-03')).r;
     const iv = interes(v);
     cifras.visa = suma(v);
     chk('12 la Visa tampoco repite', suma(v) === -5000 && !v.discrepancias.some(q => q.tipo === 'otro'), tipos(v) + ' suma ' + suma(v));
-    chk('12 y conserva el reparto', Array.isArray(iv.detalle_ia) && iv.detalle_ia.length === 2 && /ocho días más/.test(iv.detalle_ia[0]), JSON.stringify(iv.detalle_ia));
-    chk('12 en la RappiCard no hace falta', !interes(a).detalle_ia, 'repite lo que ya explica el papel');
+    chk('12 una sola voz', !iv.detalle_ia && v.conciliacion_pago_minimo.explicacion.join(' | ') === 'El banco pide más que la app. | Falta la compra de MUEBLES ($900). | Hay $275 de intereses de mora.'
+      && v.intereses_conciliados.explicaciones_ia === 4, JSON.stringify([iv.detalle_ia, v.conciliacion_pago_minimo.explicacion, v.intereses_conciliados.explicaciones_ia]));
+    const libre = { conciliacion_pago_minimo: { explicacion: dijo.slice(0, 3) }, discrepancias: [] };
+    conciliarIntereses(libre, { desglose_intereses: null }, 5000);
+    chk('12 sin renglon de la app habla la IA', libre.conciliacion_pago_minimo.explicacion.length === 3 && /ocho días/.test(libre.conciliacion_pago_minimo.explicacion[1]), JSON.stringify(libre));
+    chk('12 el prompt lo pide', /NUNCA en \\?"explicacion\\?" ni como discrepancias aparte/.test(p.prompt), 'la regla 2i no lo dice');
     const { marcarDentroDeIntereses } = require(path.join(raiz, 'backend', 'routes', 'ia', '_detectores.js'));
     const mal = { discrepancias: [{ tipo: 'clasificacion_incorrecta', impacto_pago_minimo: 300 }, { tipo: 'compra_omitida', impacto_pago_minimo: -9 }] };
     chk('12 una mal clasificada ya va en los intereses', marcarDentroDeIntereses(mal) === 1 && mal.discrepancias[0].dentro_de_intereses === true && !mal.discrepancias[1].dentro_de_intereses, JSON.stringify(mal));

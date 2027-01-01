@@ -475,6 +475,24 @@ function marcarDentroDeIntereses(resu, mv) {
   });
   return n;
 }
+// Los intereses los explica UNA sola voz: el renglon de la app, con las cifras del papel y las suyas (v7.2.0). En el
+// extracto de diciembre la IA conto otra cuenta en su resumen (una parte explicada y un resto sin causa) encima de
+// un renglon que decia otra cosa. De su explicacion salen los intereses y el "sin explicar": lo que explica la lista
+// lo suma la pantalla. La mora es otro cargo y se queda.
+const DE_INTERESES = /inter[eé]s(?:es)?\b(?!\s+(?:de\s+mora|moratori))/i, SIN_EXPLICAR = /residual|sin explicar|no explicad|por explicar|sin causa/i;
+function unaSolaVozDeIntereses(resu) {
+  const c = resu && resu.conciliacion_pago_minimo;
+  if (!c || !Array.isArray(c.explicacion)) return 0;
+  let n = 0;
+  c.explicacion = c.explicacion.map(x => {
+    const frases = String(x == null ? '' : x).split(/(?<=\.)\s+(?=[A-ZÁÉÍÓÚÑ¿])|(?<=;)\s+/);
+    const i = frases.findIndex(f => DE_INTERESES.test(f) || SIN_EXPLICAR.test(f));
+    if (i === -1) return x;
+    n++;
+    return frases.slice(0, i).join(' ').replace(/;\s*$/, '.').trim();      // lo que sigue continua esa cuenta
+  }).filter(x => String(x || '').trim());
+  return n;
+}
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const mesDe = (ciclo) => MESES[Number(String(ciclo).slice(5, 7)) - 1];
 const enLetras = (f) => Number(String(f).slice(8, 10)) + ' de ' + mesDe(f);
@@ -530,8 +548,8 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco, porCompra) 
   const intlDe = dg.intl_compras && dg.intl_compras.hechas_en;
   const partes = [
     ['periodo', c.periodo], ['cuota facturada hasta el pago' + (fp && fp.devenga_hasta ? ' (' + fp.devenga_hasta + ')' : ''), c.cuota_facturada_hasta_pago],
-    ['interes diferido de cuotas 1', c.interes_cuota1_diferido], ['arrastre de reprogramaciones', c.arrastre_reprogramacion],
-    ['ultima cuota de planes terminados', c.cola_ultima_cuota], ['compras internacionales' + (intlDe ? ' de ' + mesDe(intlDe) : ''), c.intl_compras_1_1],
+    ['interés diferido de cuotas 1', c.interes_cuota1_diferido], ['arrastre de reprogramaciones', c.arrastre_reprogramacion],
+    ['última cuota de planes terminados', c.cola_ultima_cuota], ['compras internacionales' + (intlDe ? ' de ' + mesDe(intlDe) : ''), c.intl_compras_1_1],
   ].filter(p => Math.round(Number(p[1]) || 0) !== 0).map(p => p[0] + ' ' + fmt(p[1]));
   // 1) Dias de periodo: si el banco corto otro dia, su periodo tiene otros dias que la app no cuenta.
   const dias = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
@@ -540,7 +558,7 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco, porCompra) 
     const diasApp = dias(dg.corte_anterior, dg.corte), extra = dias(dg.corte, fechaCorteBanco);
     if (diasApp > 0 && extra && Math.abs(extra) <= 5) {
       ajusteCorte = (Number(c.periodo) || 0) * extra / diasApp;
-      textoCorte = 'El banco corto el ' + fechaCorteBanco + ' (' + Math.abs(extra) + ' dia(s) ' + (extra > 0 ? 'despues' : 'antes') + ' que la app): eso '
+      textoCorte = 'El banco cortó el ' + fechaCorteBanco + ' (' + Math.abs(extra) + (Math.abs(extra) === 1 ? ' día ' : ' días ') + (extra > 0 ? 'después' : 'antes') + ' que la app): eso '
         + (extra > 0 ? 'suma' : 'resta') + ' unos ' + fmt(Math.abs(ajusteCorte)) + ' de periodo que la app no cuenta. ';
     }
   }
@@ -554,14 +572,14 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco, porCompra) 
       + (anterior >= 1 ? ' y ' + fmt(anterior) + ' los generó la cuota del mes pasado entre su corte y el día en que la pagaste. La app aún no cuenta esa segunda parte' + (comparado ? ' y en la primera ' + comparado : '')
         : comparado ? '. La app ' + comparado : '') + '. No es un cobro equivocado del banco.';
   } else
-  if (Math.abs(resto) < UMBRAL_SEVERIDAD_MEDIA) lectura += (textoCorte ? 'Descontado eso, la' : 'La') + ' diferencia (' + fmt(Math.abs(resto)) + ') esta dentro del margen del modelo.';
+  if (Math.abs(resto) < UMBRAL_SEVERIDAD_MEDIA) lectura += (textoCorte ? 'Descontado eso, la' : 'La') + ' diferencia (' + fmt(Math.abs(resto)) + ') está dentro del margen del cálculo.';
   else {
     const abonos = (fp && Array.isArray(fp.abonos_al_extracto_anterior)) ? fp.abonos_al_extracto_anterior.filter(a => fp.devenga_hasta && a.fecha < fp.devenga_hasta) : [];
-    const base = (textoCorte ? 'Descontado eso, quedan ' : 'Quedan ') + fmt(Math.abs(resto)) + (resto > 0 ? ' que el banco cobra de mas' : ' que el banco cobra de menos');
+    const base = (textoCorte ? 'Descontado eso, quedan ' : 'Quedan ') + fmt(Math.abs(resto)) + (resto > 0 ? ' que el banco cobra de más' : ' que el banco cobra de menos');
     if (abonos.length && resto < 0) {
       // Medido en oct-2026 (investigacion/interes_bancolombia/veredicto_interes.js): un abono parcial
       // SI apaga parte de la cuota facturada, pero no toda; el orden exacto aun no se identifica.
-      lectura += base + ': el extracto anterior tuvo abonos antes del ' + fp.devenga_hasta + ', y el banco descuenta parte de la cuota facturada con cada abono (medido, la app aun no lo modela).';
+      lectura += base + ': el extracto anterior tuvo abonos antes del ' + fp.devenga_hasta + ', y el banco descuenta parte de la cuota facturada con cada abono (la app aún no lo calcula).';
     } else {
       lectura += base + ' sin causa identificada por la app.';
     }
@@ -573,10 +591,9 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco, porCompra) 
     severidad: severidadPorMonto(impacto), compra_id: null, desglose: c,
     accion_sugerida: { operacion: 'ninguna', parametros: {} },
   };
-  // Donde el papel no reparte los intereses, el reparto de la IA es lo unico que hay: se conserva como texto.
-  if (partesIa.length && impreso == null) item.detalle_ia = partesIa.map(d => String(d.descripcion || '').trim()).filter(Boolean).slice(0, 5);
   resu.discrepancias.push(item);
-  return { extracto: banco, app, diferencia: Math.round(banco - app), ajuste_corte: Math.round(ajusteCorte), resto, reemplazo_ia: reemplazadas, partes_ia: partesIa.length };
+  const calladas = unaSolaVozDeIntereses(resu);
+  return { extracto: banco, app, diferencia: Math.round(banco - app), ajuste_corte: Math.round(ajusteCorte), resto, reemplazo_ia: reemplazadas, partes_ia: partesIa.length, explicaciones_ia: calladas };
 }
 
 // ── Compras con la FECHA CORRIDA junto al corte ─────────────────────────────────────────────────────

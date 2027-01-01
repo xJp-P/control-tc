@@ -714,10 +714,6 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
             : 'No hay compras en la ventana por ahora. Aplica el corte para que las próximas entren al ciclo correcto.'));
       }
     }
-    if (dd.tipo === 'intereses_corrientes' && Array.isArray(dd.detalle_ia) && dd.detalle_ia.length) {
-      out.push('Cómo los reparte la IA:');
-      dd.detalle_ia.forEach(t => out.push('· ' + t));
-    }
     if (dd.tipo === 'tasa_intl_incorrecta') {
       const grupos = Array.isArray(dd.grupos) ? dd.grupos : (Array.isArray(dd.compras_afectadas) ? [{ tasa_intl: dd.tasa_extracto, meses: [], compras_afectadas: dd.compras_afectadas }] : []);
       grupos.forEach(g => {

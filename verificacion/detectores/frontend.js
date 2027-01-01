@@ -5967,7 +5967,7 @@ const F38 = {
       chk('demo', pintar([fila(-1)], { demo: true }).suma === '', 'el modo demo juzga cifras inventadas');
       chk('lista vacia', /no encontró nada que corregir/.test(pintar([]).sub), 'la lista vacia no lo dice');
       const j = pintar([Object.assign({}, interes, { detalle_ia: ['Quince dias de la cuota anterior.'] })]);
-      chk('reparto de la IA', /Cómo los reparte la IA:.*Quince dias de la cuota anterior/.test(j.todo), 'se pierde lo que dijo la IA de los intereses');
+      chk('los intereses los cuenta una sola voz', !/Quince dias de la cuota anterior/.test(j.todo), 'debajo del renglon de la app sale otra cuenta de los intereses');
     } catch (e) { notas.push('FALLO dibujando el resultado: ' + e.message); }
     cifras.comprobaciones = ok + '/' + total;
     if (total < 19) notas.push('FALLO: solo corrieron ' + total + ' comprobaciones de 19');

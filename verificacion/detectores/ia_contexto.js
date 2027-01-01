@@ -110,12 +110,12 @@ const R13 = {
       const iC = rC.discrepancias[0] || {};
       chk('con el corte del banco un dia despues, descuenta ese dia de periodo', !!cC && cC.ajuste_corte === 1000 && cC.resto === -3000,
         JSON.stringify(cC) + ' (esperado ajuste 1000 = 30000 x 1/30 y resto -3000)');
-      chk('y atribuye el resto a los abonos, no a las compras internacionales', /corto el 2026-10-31/.test(iC.descripcion || '') && /abonos/.test(iC.descripcion || '') && !/internacional/.test(String(iC.descripcion || '').split('corto el')[1] || ''),
+      chk('y atribuye el resto a los abonos, no a las compras internacionales', /cortó el 2026-10-31/.test(iC.descripcion || '') && /abonos/.test(iC.descripcion || '') && !/internacional/.test(String(iC.descripcion || '').split('corto el')[1] || ''),
         iC.descripcion);
       chk('el impacto en el pago minimo sigue siendo app - banco', iC.impacto_pago_minimo === 2000, 'impacto=' + iC.impacto_pago_minimo);
       const rC2 = { discrepancias: [] };
       const cC2 = D.conciliarIntereses(rC2, mvC, 98000, '2026-10-30');
-      chk('con el mismo corte no ajusta nada (par)', !!cC2 && cC2.ajuste_corte === 0 && !/corto el/.test(rC2.discrepancias[0].descripcion), JSON.stringify(cC2));
+      chk('con el mismo corte no ajusta nada (par)', !!cC2 && cC2.ajuste_corte === 0 && !/cortó el/.test(rC2.discrepancias[0].descripcion), JSON.stringify(cC2));
     } catch (e) { chk('severidad e intereses', false, 'excepcion: ' + e.message); }
 
     // ── (B)(C)(E) Escenario sembrado: Visa Bancolombia con TODAS las causas de interes en 2029-02 ─────

@@ -426,7 +426,7 @@
     {
       "nombre": "IaResultado",
       "tipo": "function",
-      "lineas": 838,
+      "lineas": 834,
       "pieza": "js/ia.js"
     },
     {
