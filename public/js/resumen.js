@@ -93,7 +93,6 @@ function CardResumen({ tarjeta, onDataChange }) {
   // Diferida STANDALONE cuyo plan completo se va a regenerar (via distinta de "Sellar y Renacer").
   const [planDiferida, setPlanDiferida] = useState(null);
   const [showPlanModal, setShowPlanModal] = useState(false);
-  const [showAbonoModal, setShowAbonoModal] = useState(false);
   const [movType, setMovType] = useState('compra');
   const [showAbonoCapitalModal, setShowAbonoCapitalModal] = useState(false);
   const [abonoCapitalMonto, setAbonoCapitalMonto] = useState('');
@@ -623,9 +622,6 @@ function CardResumen({ tarjeta, onDataChange }) {
   function loadDiferidaDetail(id) {
     if (selectedDiferida === id) { setSelectedDiferida(null); setDiferidaDetail(null); return; }
     setSelectedDiferida(id); api('/diferidas/' + id).then(setDiferidaDetail);
-  }
-  function saveAbono(data) {
-    api('/avances/' + selectedAvance + '/abonos', { method: 'POST', body: data }).then(() => { setShowAbonoModal(false); loadAvanceDetail(selectedAvance); refreshAll(); toast('Abono registrado'); });
   }
   async function removeAbono(id) {
     if (!await confirmDialog('El avance vuelve a deber ese monto.', { title: '¿Eliminar este abono?', confirmText: 'Eliminar abono' })) return;
@@ -1561,10 +1557,6 @@ function CardResumen({ tarjeta, onDataChange }) {
     // Plan completo de una diferida SIN compra vinculada (regenera desde el origen)
     e(Modal, { show: showPlanModal, onClose: () => { setShowPlanModal(false); setPlanDiferida(null); }, title: 'Cambiar el plan de cuotas' },
       planDiferida && e(ReprogramarPlanForm, { item: planDiferida, onSave: savePlanUniforme, onCancel: () => { setShowPlanModal(false); setPlanDiferida(null); } })
-    ),
-    // Abono a avance modal
-    e(Modal, { show: showAbonoModal, onClose: () => setShowAbonoModal(false), title: 'Registrar abono al avance' },
-      e(AbonoForm, { onSave: saveAbono, onCancel: () => setShowAbonoModal(false) })
     ),
     // Abono a Capital modal
     e(Modal, { show: showAbonoCapitalModal, onClose: closeAbonoCapital, title: 'Abono a capital' },

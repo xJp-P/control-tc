@@ -797,24 +797,6 @@ function AvanceForm({ item, tarjeta, onSave, onCancel }) {
   );
 }
 
-function AbonoForm({ onSave, onCancel }) {
-  const [fecha, setFecha] = useState(todayISO());
-  const [monto, setMonto] = useState('');
-  const [notas, setNotas] = useState('');
-  function submit(ev) { ev.preventDefault(); onSave({ fecha, monto: parseFloat(monto), notas }); }
-  return e('form', { onSubmit: submit },
-    e('div', { className: 'form-row' },
-      e('div', { className: 'form-group' }, e('label', { className: 'form-label' }, 'Fecha'), e('input', { type: 'date', className: 'form-input', value: fecha, onChange: ev => setFecha(ev.target.value), required: true })),
-      e('div', { className: 'form-group' }, e('label', { className: 'form-label' }, 'Monto'), e(MoneyInput, { value: monto, onChange: val => setMonto(val), required: true }))
-    ),
-    e('div', { className: 'form-group' }, e('label', { className: 'form-label' }, 'Notas'), e('input', { type: 'text', className: 'form-input', value: notas, onChange: ev => setNotas(ev.target.value) })),
-    e('div', { className: 'modal-actions' },
-      e('button', { type: 'button', className: 'btn', onClick: onCancel }, 'Cancelar'),
-      e('button', { type: 'submit', className: 'btn btn-primary' }, 'Registrar abono')
-    )
-  );
-}
-
 function DiferidaForm({ item, tarjeta, onSave, onCancel }) {
   const [etiqueta, setEtiqueta] = useState(item ? item.etiqueta : '');
   const [monto, setMonto] = useState(item ? item.monto : '');

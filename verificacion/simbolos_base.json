@@ -1,7 +1,7 @@
 {
   "generado": "2026-08-01",
   "nota": "Inventario de simbolos de nivel superior del frontend. F4 comprueba que existen; F5, que conservan su tamano. NO regenerar sin una razon aprobada.",
-  "total": 79,
+  "total": 78,
   "simbolos": [
     {
       "nombre": "e",
@@ -294,7 +294,7 @@
     {
       "nombre": "CardResumen",
       "tipo": "function",
-      "lineas": 1768,
+      "lineas": 1760,
       "pieza": "js/resumen.js"
     },
     {
@@ -313,12 +313,6 @@
       "nombre": "AvanceForm",
       "tipo": "function",
       "lineas": 84,
-      "pieza": "js/formularios.js"
-    },
-    {
-      "nombre": "AbonoForm",
-      "tipo": "function",
-      "lineas": 17,
       "pieza": "js/formularios.js"
     },
     {
