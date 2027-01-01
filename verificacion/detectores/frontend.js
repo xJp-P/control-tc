@@ -2216,16 +2216,17 @@ const F12 = {
             { fecha: '2029-05-31', cortes: {} },          // ultimo dia de mes
             { fecha: '2029-12-31', cortes: {} },          // cruce de año
             { fecha: '2029-06-20', cortes: mapa },        // ya paso el corte REAL adelantado (18)
+            { fecha: '2029-06-30', cortes: {}, desde: '2026-12-30' },   // Visa Bancolombia: el dia del corte ya es del siguiente
           ];
           let comprobados = 0;
           for (const caso of casos) {
-            const tj = Object.assign({}, tarjeta, { cortes_custom: caso.cortes });
+            const tj = Object.assign({}, tarjeta, { cortes_custom: caso.cortes, corte_al_siguiente_desde: caso.desde });
             const r = montar({ fecha: caso.fecha, valorCop: '50000', facturaSiguienteCorte: true }, { tarjeta: tj });
             await enviarForm(r.arbol);
             if (r.guardado.length !== 1) { notas.push('FALLO [C2]: no se guardo nada para ' + caso.fecha + ' (' + JSON.stringify(r.avisos) + ')'); continue; }
             const p = r.guardado[0];
             // ORACULO: el original del backend, no una copia de la formula en el detector.
-            const natural = cortes.cicloConCorte(caso.fecha, 30, caso.cortes);
+            const natural = cortes.cicloConCorte(caso.fecha, 30, caso.cortes, caso.desde);
             const esperado = cortes.siguienteCiclo(natural);
             if (p.ciclo !== esperado) {
               notas.push('FALLO [C2/ESPEJO]: para ' + caso.fecha + ' el formulario manda la compra a ' + p.ciclo +
@@ -2613,14 +2614,15 @@ const F13 = {
     // camino natural ese campo es el ciclo de la VISTA (el backend deriva el real de la fecha).
     {
       const diaCorte = 30;
-      const corteCanonico = (f) => cortes.corteDeCiclo(cortes.cicloConCorte(f, diaCorte, {}), diaCorte);
+      const corteCanonico = (f, desde) => cortes.corteDeCiclo(cortes.cicloConCorte(f, diaCorte, {}, desde), diaCorte);
       const responder = (url) => (url.indexOf('/diferidas') !== -1 ? { id: 1 } : {});
       let comprobadas = 0;
-      for (const f of ['2029-06-15', '2029-06-29', '2029-06-30', '2029-07-01', '2029-05-31']) {
-        const esperado = corteCanonico(f);
+      // El ultimo caso es la Visa de Bancolombia: lo del dia del corte ya es del extracto siguiente (R31).
+      for (const [f, desde] of [['2029-06-15'], ['2029-06-29'], ['2029-06-30'], ['2029-07-01'], ['2029-05-31'], ['2029-06-30', '2026-12-30']]) {
+        const esperado = corteCanonico(f, desde), conTj = { tarjeta: Object.assign({}, tarjeta, { corte_al_siguiente_desde: desde }) };
 
         const div = montar({ valorCop: '90000', dividir: true, numCuotas: 3, fecha: f,
-          splits: [{ persona_id: '7', monto: '60000' }, { persona_id: 'personal', monto: '30000' }] }, null, responder);
+          splits: [{ persona_id: '7', monto: '60000' }, { persona_id: 'personal', monto: '30000' }] }, conTj, responder);
         await enviarForm(div.arbol);
         const pDiv = div.red.peticiones.filter(x => x.url.indexOf('/diferidas') !== -1);
         const malDiv = pDiv.filter(x => x.cuerpo.fecha_primer_corte !== esperado);
@@ -2631,7 +2633,7 @@ const F13 = {
             ' -> la primera cuota no se facturaria en el extracto donde aparece la compra');
         }
 
-        const uni = montar({ valorCop: '90000', numCuotas: 3, fecha: f }, null, responder);
+        const uni = montar({ valorCop: '90000', numCuotas: 3, fecha: f }, conTj, responder);
         await enviarForm(uni.arbol);
         const pUni = uni.red.peticiones.filter(x => x.url.indexOf('/diferidas') !== -1);
         if (!pUni.length) notas.push('FALLO [C10]: la compra individual a cuotas del ' + f + ' no creo su plan');
@@ -2646,19 +2648,21 @@ const F13 = {
       const red = espiaRed(() => ({}));
       const semDf = [];
       semDf[4] = '2029-06-30';                       // fechaCompra: el dia del corte, el caso que fallaba
+      for (const desde of [undefined, '2026-12-30']) {
       const cdf = montarConEstado(raiz, semDf, { fetch: red.fetch });
-      cdf.DiferidaForm({ item: null, tarjeta: tarjeta, onSave: () => {}, onCancel: () => {} });
+      cdf.DiferidaForm({ item: null, tarjeta: Object.assign({}, tarjeta, { corte_al_siguiente_desde: desde }), onSave: () => {}, onCancel: () => {} });
       const ordenDf = cdf.__hooks || [];
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ordenDf[4])) || ordenDf[5] !== '') {
         notas.push('FALLO de sanidad: las ranuras de DiferidaForm se movieron (4=fechaCompra, 5=fechaPrimerCorte); el fixture mediria otra variable');
       } else {
         correrEfectos(cdf);
         const puesto = cdf.__setState.filter(x => x.ranura === 5).pop();
-        const esperadoDf = corteCanonico('2029-06-30');
+        const esperadoDf = corteCanonico('2029-06-30', desde);
         if (!puesto || puesto.valor !== esperadoDf) {
           notas.push('FALLO [C10/COHERENCIA]: DiferidaForm propone arrancar el plan en ' + (puesto ? puesto.valor : 'NADA') +
             ' para una compra del dia del corte, y le corresponde ' + esperadoDf);
         }
+      }
       }
       cifras.coherenciaCorte = comprobadas;
     }

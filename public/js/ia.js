@@ -97,7 +97,7 @@ const DIAS_DESFASE_CORTE = 5;
 function cicloCompraConciliada(fecha, cicloExtracto, tarjeta) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || '')) || !tarjeta) return { ciclo: cicloExtracto, fijar: true, motivo: 'sin_fecha', cicloFecha: null };
   const dc = tarjeta.dia_corte || 30, cortes = tarjeta.cortes_custom || {};
-  const cf = cicloConCorteFront(fecha, dc, cortes);
+  const cf = cicloDeFecha(tarjeta, fecha);
   if (cf === cicloExtracto) return { ciclo: cf, fijar: false, motivo: 'fecha', cicloFecha: cf };
   // Corte efectivo de un ciclo: el real si el extracto lo fijó (cortes_custom), si no el teórico. Por
   // string, sin toISOString, para no depender de la zona horaria.

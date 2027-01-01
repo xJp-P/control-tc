@@ -12,20 +12,15 @@ const { calcularAmortizacionDiferida } = require('../../engine/amortizacion');
 const { nuOptsDif } = require('../../helpers/banco');
 const { objetivoBolsilloCop } = require('../../helpers/bolsillo');
 const { interesFinalTercero } = require('../../helpers/deudaTercero');
-const { getCortesCustomMap, cicloConCorte } = require('../../helpers/cortes');
+const { cicloDeFecha } = require('../../helpers/cortes');
 const { pagoMinimoOficial } = require('../../helpers/extractoOficial');
 
 module.exports = function(db, logAction, tjNombre) {
 
-  function calcCiclo(fecha, tarjetaId) {
-    const tj = db.prepare('SELECT dia_corte FROM tarjetas WHERE id=?').get(tarjetaId);
-    const diaCorte = (tj && tj.dia_corte) || 30;
-    // Ciclo = regla normal por dia_corte global + desvío por corte ADELANTADO (cortes_custom):
-    // si el banco cortó antes del dia_corte teórico, las compras hechas después de ese corte real
-    // saltan al ciclo siguiente. cicloConCorte cae al ciclo teórico normal si no hay override
-    // (la aritmética año/mes directa de calcCicloLocal evita el desborde de día 31→mes+2).
-    return cicloConCorte(fecha, diaCorte, getCortesCustomMap(db, tarjetaId));
-  }
+  // Ciclo = regla normal por dia_corte global + desvío por corte ADELANTADO (cortes_custom): si el banco
+  // cortó antes del dia_corte teórico, las compras hechas después de ese corte real saltan al ciclo
+  // siguiente; en la Visa de Bancolombia, también las del propio día del corte (helpers/cortes).
+  function calcCiclo(fecha, tarjetaId) { return cicloDeFecha(db, tarjetaId, fecha); }
 
   // ¿El extracto de ese (tarjeta, ciclo) ya está PAGADO? ÚNICO candado de inmutabilidad desde v5.8.0.
   // Regla del Product Owner: un ciclo se sella cuando se PAGA, no cuando pasa su fecha de corte. Entre
@@ -55,14 +50,12 @@ module.exports = function(db, logAction, tjNombre) {
   // físicamente las partes de terceros y no tiene deshacer (decisión explícita del Product Owner).
   function esCicloCerrado(tarjetaId, ciclo) {
     if (!ciclo) return false;
-    const tj = db.prepare('SELECT dia_corte FROM tarjetas WHERE id=?').get(tarjetaId);
-    const diaCorte = (tj && tj.dia_corte) || 30;
     // Vigente CONSCIENTE del corte adelantado (cortes_custom): si el banco cortó antes del día
     // teórico, el ciclo en curso avanza y el anterior queda CERRADO de inmediato (su extracto ya
     // se generó). cicloConCorte sólo ADELANTA (nunca retrocede) → no sella de más; sin override en
     // cortes_custom cae al ciclo teórico, idéntico al comportamiento previo. Las compras que el
     // motor empujó al ciclo siguiente (ventana post-corte) quedan en el vigente → NO se sellan.
-    return ciclo < cicloConCorte(hoyLocal(), diaCorte, getCortesCustomMap(db, tarjetaId));
+    return ciclo < cicloDeFecha(db, tarjetaId, hoyLocal());
   }
 
   // Calcula el target máximo del bolsillo de una compra (lo que realmente costará):

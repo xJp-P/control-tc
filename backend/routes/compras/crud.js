@@ -4,9 +4,8 @@
 // Rutas movidas VERBATIM desde compras.js. Se registran sobre el MISMO router que crea el
 // archivo padre, no sobre un sub-router montado: asi el stack de Express conserva su
 // forma y su ORDEN exactos, y el contrato que se ve desde fuera no cambia ni un apice.
-const { primerCorteAvance } = require('../../helpers/dates');
 const { aplicaIntInternacional } = require('../../helpers/banco');
-const { corteDeCiclo } = require('../../helpers/cortes');
+const { corteDeCiclo, primerCorteDePlan } = require('../../helpers/cortes');
 const { tasaIntlEnFecha } = require('../../helpers/tasas');
 
 module.exports = function(router, ctx) {
@@ -157,7 +156,7 @@ module.exports = function(router, ctx) {
       // ciclo FIJADO por el usuario (corteDeCiclo(ciclo)), NO el corte natural de la fecha — así las
       // cuotas quedan alineadas con el ciclo de la compra tras editar la fecha/tarjeta. Sin ciclo manual,
       // el corte natural de la fecha (comportamiento previo, intacto).
-      const fechaPrimerCorte = cicloManual ? corteDeCiclo(ciclo, diaCorte) : primerCorteAvance(fecha, diaCorte);
+      const fechaPrimerCorte = cicloManual ? corteDeCiclo(ciclo, diaCorte) : primerCorteDePlan(db, tarjeta_id, fecha);
       db.prepare('UPDATE diferidas SET tarjeta_id=?, fecha_compra=?, fecha_primer_corte=? WHERE id=?')
         .run(tarjeta_id, fecha, fechaPrimerCorte, current.diferida_id);
       logAction('editar', tjNombre(tarjeta_id) + 'Diferida sincronizada con compra editada (fecha → ' + fecha + ', primer corte → ' + fechaPrimerCorte + ')');

@@ -1,7 +1,7 @@
 {
   "generado": "2026-08-01",
   "nota": "Inventario de simbolos de nivel superior del frontend. F4 comprueba que existen; F5, que conservan su tamano. NO regenerar sin una razon aprobada.",
-  "total": 77,
+  "total": 78,
   "simbolos": [
     {
       "nombre": "e",
@@ -113,6 +113,12 @@
     },
     {
       "nombre": "cicloConCorteFront",
+      "tipo": "function",
+      "lineas": 1,
+      "pieza": "js/ciclos.js"
+    },
+    {
+      "nombre": "cicloDeFecha",
       "tipo": "function",
       "lineas": 1,
       "pieza": "js/ciclos.js"
@@ -348,7 +354,7 @@
     {
       "nombre": "MisCompras",
       "tipo": "function",
-      "lineas": 207,
+      "lineas": 209,
       "pieza": "js/mis_compras.js"
     },
     {
@@ -420,7 +426,7 @@
     {
       "nombre": "IaResultado",
       "tipo": "function",
-      "lineas": 837,
+      "lineas": 838,
       "pieza": "js/ia.js"
     },
     {

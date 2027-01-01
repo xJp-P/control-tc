@@ -6,10 +6,10 @@
 const { calcularAmortizacionAvance } = require('../../engine/amortizacion');
 const { calcularAmortizacionDiferida } = require('../../engine/amortizacion');
 const { nuOptsDif, avanceOpts } = require('../../helpers/banco');
-const { primerCorteAvance, hoyLocal } = require('../../helpers/dates');
+const { hoyLocal } = require('../../helpers/dates');
 const { elegirCicloDestino } = require('../../helpers/creditoReverso');
 const { liberarBolsilloDiferida, liberarBolsilloAvance } = require('../../helpers/bolsillo');
-const { getCortesCustomMap, cicloConCorte, corteDeCiclo } = require('../../helpers/cortes');
+const { getCortesCustomMap, cicloDeFechaTj, corteDeCiclo, primerCorteDePlan } = require('../../helpers/cortes');
 
 // ─── Data Sync / Integrity Check ──────────────────────────────────
 function syncData(db) {
@@ -66,21 +66,20 @@ function syncData(db) {
   });
 
   // 5. Compras: recalcular ciclo basado en fecha + dia_corte de la tarjeta (+ corte adelantado).
-  const todasComprasSync = db.prepare("SELECT c.id, c.fecha, c.ciclo, c.tarjeta_id, COALESCE(c.ciclo_manual,0) as ciclo_manual, t.dia_corte FROM compras c JOIN tarjetas t ON c.tarjeta_id = t.id").all();
+  const todasComprasSync = db.prepare("SELECT c.id, c.fecha, c.ciclo, c.tarjeta_id, COALESCE(c.ciclo_manual,0) as ciclo_manual, t.dia_corte, t.banco, t.franquicia FROM compras c JOIN tarjetas t ON c.tarjeta_id = t.id").all();
   // Cache de cortes_custom por tarjeta: 1 query por tarjeta (NO por compra). Misma fuente de verdad
-  // que calcCiclo (helper compartido cicloConCorte) → syncData NUNCA pisa el desvío por corte.
+  // que calcCiclo (helper compartido cicloDeFechaTj) → syncData NUNCA pisa el desvío por corte.
   const cortesPorTarjeta = {};
   todasComprasSync.forEach(c => {
     if (!c.fecha) return;
     // ciclo_manual=1: el ciclo fue asignado a mano (ej. cuota reprogramada por el banco que
     // se paga en un ciclo distinto al de su fecha real). Prevalece SIEMPRE → NO se recalcula.
     if (c.ciclo_manual) return;
-    const diaCorte = c.dia_corte || 30;
     if (!cortesPorTarjeta[c.tarjeta_id]) cortesPorTarjeta[c.tarjeta_id] = getCortesCustomMap(db, c.tarjeta_id);
     // Mismo núcleo que calcCiclo: regla normal por dia_corte (aritmética año/mes directa, evita el
     // desborde 31-may→1-jul) + desvío por corte adelantado. Auto-heal: corrige retroactivamente
     // cualquier compra cuyo ciclo quedó mal (bug previo) o que deba moverse por un corte registrado.
-    const cicloCorrect = cicloConCorte(c.fecha, diaCorte, cortesPorTarjeta[c.tarjeta_id]);
+    const cicloCorrect = cicloDeFechaTj(c, c.fecha, cortesPorTarjeta[c.tarjeta_id]);
     if (c.ciclo !== cicloCorrect) {
       db.prepare("UPDATE compras SET ciclo=? WHERE id=?").run(cicloCorrect, c.id);
       fixes++;
@@ -377,7 +376,7 @@ function syncData(db) {
     // Con ciclo_manual (spillover / canje retrasado), el primer corte de la diferida sigue el ciclo
     // FIJADO de la compra (corteDeCiclo), no el corte natural de la fecha — mantiene las cuotas alineadas
     // con el ciclo de la compra (también auto-sana un desvío que se hubiera roto por un edit previo).
-    const nuevaFechaPrimerCorte = row.compra_ciclo_manual ? corteDeCiclo(row.compra_ciclo, diaCorte) : primerCorteAvance(row.compra_fecha, diaCorte);
+    const nuevaFechaPrimerCorte = row.compra_ciclo_manual ? corteDeCiclo(row.compra_ciclo, diaCorte) : primerCorteDePlan(db, row.compra_tarjeta_id, row.compra_fecha);
     db.prepare('UPDATE diferidas SET tarjeta_id=?, fecha_compra=?, fecha_primer_corte=? WHERE id=?')
       .run(row.compra_tarjeta_id, row.compra_fecha, nuevaFechaPrimerCorte, row.dif_id);
     fixes++;

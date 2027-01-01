@@ -5,7 +5,7 @@ const { calcularAmortizacionDiferida } = require('../engine/amortizacion');
 const { hoyLocal } = require('../helpers/dates');
 const { nuOptsDif, avanceOpts, clearBancoCache } = require('../helpers/banco');
 const { scrapeTasas } = require('../helpers/scraper');
-const { getCortesCustomMap, cicloConCorte } = require('../helpers/cortes');
+const { getCortesCustomMap, cicloDeFechaTj, corteAlSiguienteDesde } = require('../helpers/cortes');
 const { creditosDeTarjeta } = require('../helpers/creditoReverso');
 
 module.exports = function(db, { logAction }) {
@@ -74,10 +74,10 @@ module.exports = function(db, { logAction }) {
         deudaTotal: Math.round(deudaTotal),
         numAvancesActivos: avancesActivos.length,
         numDiferidasActivas: diferidasActivas.length,
-        // Ciclo vigente PURO consciente del corte adelantado (cicloConCorte): el mes en curso real
+        // Ciclo vigente PURO consciente del corte adelantado (cicloDeFechaTj): el mes en curso real
         // (avanza si el banco ya cortó). Lo usan etiquetas/agrupaciones del frontend (vista Pagos,
         // dropdown IA). NO es ciclo_sugerido (ese retrocede al ciclo impago para la navegación).
-        ciclo_vigente: cicloConCorte(hoy, t.dia_corte || 30, getCortesCustomMap(db, t.id))
+        ciclo_vigente: cicloDeFechaTj(t, hoy, getCortesCustomMap(db, t.id))
       };
     });
 
@@ -107,7 +107,7 @@ module.exports = function(db, { logAction }) {
     // antes de la fecha teórica, el ciclo vigente avanza al siguiente. Alimenta el DEFAULT de
     // navegación y, junto al mapa cortes_custom (abajo), los candados de inmutabilidad del frontend
     // (isCicloCerrado y la validación de creación), que ahora respetan el corte real igual que el backend.
-    const cicloVig = cicloConCorte(hoy, t.dia_corte || 30, getCortesCustomMap(db, t.id));
+    const cicloVig = cicloDeFechaTj(t, hoy, getCortesCustomMap(db, t.id));
     const [vy, vm] = cicloVig.split('-').map(Number);
     let py = vy, pm = vm - 1; if (pm < 1) { pm = 12; py -= 1; }
     const cicloPrev = py + '-' + String(pm).padStart(2, '0');
@@ -118,7 +118,7 @@ module.exports = function(db, { logAction }) {
     }
     // ciclo_vigente = el mes en curso PURO (consciente del corte, sin el retroceso por impago de
     // ciclo_sugerido). Para etiquetas/agrupaciones visuales que quieren "el ciclo actual real".
-    res.json({ ...t, ciclo_sugerido, ciclo_vigente: cicloVig, cortes_custom: getCortesCustomMap(db, t.id) });
+    res.json({ ...t, ciclo_sugerido, ciclo_vigente: cicloVig, cortes_custom: getCortesCustomMap(db, t.id), corte_al_siguiente_desde: corteAlSiguienteDesde(t) });
   });
 
   router.post('/', (req, res) => {

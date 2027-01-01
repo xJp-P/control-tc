@@ -5,7 +5,7 @@
 // archivo padre, no sobre un sub-router montado: asi el stack de Express conserva su
 // forma y su ORDEN exactos, y el contrato que se ve desde fuera no cambia ni un apice.
 const { hoyLocal } = require('../../helpers/dates');
-const { getCortesCustomMap, cicloConCorte } = require('../../helpers/cortes');
+const { getCortesCustomMap, cicloDeFechaTj } = require('../../helpers/cortes');
 const { elegirCicloDestino } = require('../../helpers/creditoReverso');
 const { objetivoBolsilloCop } = require('../../helpers/bolsillo');
 
@@ -116,13 +116,12 @@ module.exports = function(router, ctx) {
       // 2. Re-evaluar las compras de la tarjeta (mismo núcleo que syncData paso 5): las de la ventana
       //    saltan al ciclo siguiente; el resto queda igual. ciclo_manual prevalece (no se toca) y no se
       //    mueve nada HACIA un ciclo ya pagado (protege cierres reales).
-      const tj = db.prepare('SELECT dia_corte FROM tarjetas WHERE id=?').get(tarjeta_id);
-      const diaCorte = (tj && tj.dia_corte) || 30;
+      const tj = db.prepare('SELECT dia_corte, banco, franquicia FROM tarjetas WHERE id=?').get(tarjeta_id);
       const cortesMap = getCortesCustomMap(db, tarjeta_id);
       const compras = db.prepare("SELECT id, fecha, ciclo, COALESCE(ciclo_manual,0) as ciclo_manual FROM compras WHERE tarjeta_id=?").all(tarjeta_id);
       for (const c of compras) {
         if (!c.fecha || c.ciclo_manual) continue;
-        const nuevo = cicloConCorte(c.fecha, diaCorte, cortesMap);
+        const nuevo = cicloDeFechaTj(tj, c.fecha, cortesMap);
         if (nuevo !== c.ciclo) {
           const extDest = db.prepare("SELECT estado FROM extractos WHERE tarjeta_id=? AND ciclo=?").get(tarjeta_id, nuevo);
           if (extDest && extDest.estado === 'pagado') continue;

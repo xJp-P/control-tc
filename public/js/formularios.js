@@ -222,7 +222,7 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
     // se auto-deriva de la fecha (comportamiento normal). Se reutiliza en la validación, el payload de
     // la compra (ciclo + ciclo_manual) y el fecha_primer_corte de las diferidas (corte del ciclo destino).
     const cicloSpilloverBody = (!item && facturaSiguienteCorte && tarjeta)
-      ? cicloSiguiente(cicloConCorteFront(fecha, tarjeta.dia_corte, tarjeta.cortes_custom || {}))
+      ? cicloSiguiente(cicloDeFecha(tarjeta, fecha))
       : null;
 
     // Candado de ciclo cerrado al CREAR: si la fecha cae en un ciclo anterior al vigente, el banco
@@ -317,9 +317,9 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
         if (cicloSpilloverBody) {
           fechaPrimerCorte = corteDeCiclo(cicloSpilloverBody, diaCorte);
         } else {
-          // Punto unico: mismos helpers que el resto del frontend (calcCicloLocal usa "> diaCorte").
+          // Punto unico (cicloDeFecha): el plan arranca en el mes en que cae su compra.
           // El inline propio usaba ">=" y desalineaba el plan del ciclo de su compra el DIA del corte.
-          fechaPrimerCorte = corteDeCiclo(calcCicloLocal(fecha, diaCorte), diaCorte);
+          fechaPrimerCorte = corteDeCiclo(cicloDeFecha(tarjeta, fecha), diaCorte);
         }
 
         const allParts = splits.filter(sp => sp.persona_id && sp.persona_id !== 'personal' && parseFloat(sp.monto) > 0)
@@ -369,9 +369,9 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
       if (cicloSpilloverBody) {
         fechaPrimerCorte = corteDeCiclo(cicloSpilloverBody, diaCorte);
       } else {
-        // Punto unico: mismos helpers que el resto del frontend (calcCicloLocal usa "> diaCorte").
+        // Punto unico (cicloDeFecha): el plan arranca en el mes en que cae su compra.
         // El inline propio usaba ">=" y desalineaba el plan del ciclo de su compra el DIA del corte.
-        fechaPrimerCorte = corteDeCiclo(calcCicloLocal(fecha, diaCorte), diaCorte);
+        fechaPrimerCorte = corteDeCiclo(cicloDeFecha(tarjeta, fecha), diaCorte);
       }
       const dif = await api('/diferidas', { method: 'POST', body: {
         tarjeta_id: tarjeta.id,
@@ -468,7 +468,7 @@ function CompraForm({ item, personas, ciclo, tarjeta, onSave, onCancel }) {
   // Ciclo destino que verá una compra marcada como "canje retrasado" (spillover al corte siguiente):
   // el ciclo siguiente al natural de la fecha (consciente del corte adelantado). Solo alimenta el hint
   // del checkbox (que ya está gated a crear/1-cuota/no-dividida). null si falta la fecha o es edición.
-  const cicloSpilloverDestino = (!item && tarjeta && fecha) ? cicloSiguiente(cicloConCorteFront(fecha, tarjeta.dia_corte, tarjeta.cortes_custom || {})) : null;
+  const cicloSpilloverDestino = (!item && tarjeta && fecha) ? cicloSiguiente(cicloDeFecha(tarjeta, fecha)) : null;
 
   // ─── v7: piezas del formulario (prototipo de modales y formularios aprobado el 11-nov) ───
   // "¿De quién es?" sale de dos estados que ya existían: dividir y personaId ('' = mía). No hay estado nuevo.
@@ -830,9 +830,9 @@ function DiferidaForm({ item, tarjeta, onSave, onCancel }) {
 
   useEffect(() => {
     if (fechaCompra && !item) {
-      // Punto unico: mismos helpers que el resto del frontend (calcCicloLocal usa "> diaCorte").
+      // Punto unico (cicloDeFecha): el plan arranca en el mes en que cae su compra.
       // El inline propio usaba ">=" y desalineaba el plan del ciclo de su compra el DIA del corte.
-      setFechaPrimerCorte(corteDeCiclo(calcCicloLocal(fechaCompra, tarjeta.dia_corte), tarjeta.dia_corte));
+      setFechaPrimerCorte(corteDeCiclo(cicloDeFecha(tarjeta, fechaCompra), tarjeta.dia_corte));
     }
   }, [fechaCompra]);
 

@@ -1,5 +1,5 @@
 // backend/helpers/banco.js — Bank and franchise detection helpers
-const { cicloConCorte, getCortesCustomMap } = require('./cortes');
+const { cicloDeFecha } = require('./cortes');
 const { hoyLocal } = require('./dates');
 const { fechaPagoProyectada } = require('./fechaPago');
 
@@ -264,9 +264,8 @@ function soloCuotasCicloAbierto(db, tarjetaOrBancoOrId) {
  */
 function bloqueoCuotasCicloCerrado(db, tarjetaId, ciclo) {
   if (!ciclo || !soloCuotasCicloAbierto(db, tarjetaId)) return null;
-  const tj = db.prepare('SELECT dia_corte, banco FROM tarjetas WHERE id=?').get(tarjetaId);
-  const diaCorte = (tj && tj.dia_corte) || 30;
-  const vigente = cicloConCorte(hoyLocal(), diaCorte, getCortesCustomMap(db, tarjetaId));
+  const tj = db.prepare('SELECT banco FROM tarjetas WHERE id=?').get(tarjetaId);
+  const vigente = cicloDeFecha(db, tarjetaId, hoyLocal());
   if (ciclo >= vigente) return null;
   return (tj && tj.banco ? tj.banco : 'Esta tarjeta') + ' no permite cambiar las cuotas de un extracto ya cerrado (' + ciclo + '). Solo se pueden modificar las compras del extracto abierto (' + vigente + ').';
 }

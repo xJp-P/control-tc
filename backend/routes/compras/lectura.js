@@ -7,7 +7,7 @@
 const { hoyLocal, daysBetween } = require('../../helpers/dates');
 const { calcularAmortizacionDiferida } = require('../../engine/amortizacion');
 const { nuOptsDif, aplicaIntInternacional } = require('../../helpers/banco');
-const { cicloConCorte, getCortesCustomMap } = require('../../helpers/cortes');
+const { cicloDeFecha } = require('../../helpers/cortes');
 
 module.exports = function(router, ctx) {
   const { db, logAction, tjNombre, calcCiclo, avisoCifraOficial, esCicloPagado, esCicloCerrado, targetBolsillo } = ctx;
@@ -68,8 +68,8 @@ module.exports = function(router, ctx) {
     // Ciclo VIGENTE por tarjeta (consciente del corte adelantado), cacheado: el listado recorre
     // cientos de compras y `getCortesCustomMap` es una consulta por tarjeta, no por fila.
     const _vigCache = {};
-    const cicloVigenteDe = (tjId, diaCorte) => {
-      if (_vigCache[tjId] === undefined) _vigCache[tjId] = cicloConCorte(hoy, diaCorte, getCortesCustomMap(db, tjId));
+    const cicloVigenteDe = (tjId) => {
+      if (_vigCache[tjId] === undefined) _vigCache[tjId] = cicloDeFecha(db, tjId, hoy);
       return _vigCache[tjId];
     };
 
@@ -106,7 +106,7 @@ module.exports = function(router, ctx) {
         // USD puras ya estan excluidas antes-, pero el campo mentia, y `dif.monto` es exactamente la
         // entrada que usa reprogramar-saldo, que es lo que este campo promete replicar.
         cuotas_facturadas: calcularAmortizacionDiferida(dif.monto, dif.tasa_mv, dif.num_cuotas, dif.fecha_compra, dif.fecha_primer_corte, null, nuOptsDif(db, dif))
-          .tabla.filter(q => q.fechaCorte.slice(0, 7) < cicloVigenteDe(c.tarjeta_id, c._tj_dia_corte || 30)).length,
+          .tabla.filter(q => q.fechaCorte.slice(0, 7) < cicloVigenteDe(c.tarjeta_id)).length,
         // Marca de diferida HIJA de reprogramacion de saldo: el frontend la OCULTA de la tabla de Compras
         // (la compra renacida no es una compra real, es el saldo vivo del plan -> vive solo en Diferidas).
         sin_gracia_cuota1: dif.sin_gracia_cuota1 || 0,

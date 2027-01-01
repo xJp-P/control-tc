@@ -19,7 +19,11 @@ function cicloAnterior(ciclo) { var a = String(ciclo).split('-'); var y = Number
 // Ciclo destino de una fecha CONSCIENTE del corte adelantado: espejo de helpers/cortes.cicloConCorte.
 // Si hay corte real para el ciclo teorico de la fecha y la compra es POSTERIOR a ese corte, salta al
 // siguiente ciclo (solo ADELANTO). cortesMap: { 'YYYY-MM': 'YYYY-MM-DD' } = tarjeta.cortes_custom.
-function cicloConCorteFront(fecha, diaCorte, cortesMap) { var teorico = calcCicloLocal(fecha, diaCorte); var corte = cortesMap && cortesMap[teorico]; return (corte && fecha > corte) ? cicloSiguiente(teorico) : teorico; }
+// alSiguienteDesde = tarjeta.corte_al_siguiente_desde: donde el banco lo hace asi (Bancolombia Visa), lo comprado
+// el MISMO dia del corte sale en el extracto siguiente. null en las demas tarjetas.
+function cicloConCorteFront(fecha, diaCorte, cortesMap, alSiguienteDesde) { var teorico = calcCicloLocal(fecha, diaCorte); var corte = cortesMap && cortesMap[teorico]; if (corte && fecha > corte) return cicloSiguiente(teorico); return (alSiguienteDesde && fecha >= alSiguienteDesde && fecha >= (corte || corteDeCiclo(teorico, diaCorte || 30))) ? cicloSiguiente(teorico) : teorico; }
+// Ciclo de una fecha en una tarjeta (GET /tarjetas/:id), con todas sus reglas. Espejo de helpers/cortes.cicloDeFechaTj.
+function cicloDeFecha(tarjeta, fecha) { return cicloConCorteFront(fecha, tarjeta.dia_corte, tarjeta.cortes_custom || {}, tarjeta.corte_al_siguiente_desde); }
 // Fecha de corte 'YYYY-MM-DD' de un ciclo 'YYYY-MM' dado el dia de corte (capado al ultimo dia del mes,
 // ej. feb -> 28/29). Se usa en el spillover de diferidas: la diferida arranca en el corte del ciclo DESTINO.
 function corteDeCiclo(ciclo, diaCorte) { var p = String(ciclo).split('-'); var y = Number(p[0]), m = Number(p[1]); var lastDay = new Date(y, m, 0).getDate(); var day = Math.min(diaCorte, lastDay); return new Date(y, m - 1, day).toISOString().slice(0, 10); }

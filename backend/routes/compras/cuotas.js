@@ -9,7 +9,7 @@ const { calcularAmortizacionDiferida } = require('../../engine/amortizacion');
 const { nuOpts, nuOptsDif, bloqueoCuotasCicloCerrado } = require('../../helpers/banco');
 const { compraTerceroConReembolso } = require('../../helpers/bolsillo');
 const { tasaDelMesDeCompra } = require('../../helpers/tasas');
-const { getCortesCustomMap, cicloConCorte, corteDeCiclo } = require('../../helpers/cortes');
+const { cicloDeFecha, corteDeCiclo } = require('../../helpers/cortes');
 const { simularReprogramacion } = require('../../helpers/simulacionCuotas');
 
 // Reparte un saldo en `cuotas` conservando la CUOTA BASE del plan original y comprimiendo las
@@ -337,14 +337,13 @@ module.exports = function(router, ctx) {
 
     const tj = db.prepare('SELECT dia_corte, tasa_mv_diferidas FROM tarjetas WHERE id=?').get(c.tarjeta_id);
     const diaCorte = (tj && tj.dia_corte) || 30;
-    const cortesMap = getCortesCustomMap(db, c.tarjeta_id);
     // Ciclo VIGENTE (consciente del corte adelantado) = destino del saldo reprogramado.
     // Ciclo de REFERENCIA de la reprogramacion. Por defecto el vigente (el banco acaba de cambiar el
     // plan), pero un extracto SIEMPRE llega despues de su corte: cuando se concilia, la reprogramacion
     // que trae el papel ya fue efectiva en el ciclo FACTURADO, no en el que corre. Sin poder decirlo,
     // el endpoint sella de mas y corre la compresion un mes -medido con NETFLIX: sellaba agosto a
     // 11.525 y mandaba los 23.050 a septiembre, justo al reves que el banco-.
-    const Vauto = cicloConCorte(hoyLocal(), diaCorte, cortesMap);
+    const Vauto = cicloDeFecha(db, c.tarjeta_id, hoyLocal());
     const V = (typeof ciclo_efectivo === 'string' && /^\d{4}-\d{2}$/.test(ciclo_efectivo)) ? ciclo_efectivo : Vauto;
     if (V > Vauto) return salir(400, { error: 'El ciclo efectivo (' + V + ') no puede ser posterior al ciclo vigente (' + Vauto + ').' });
     // GUARD DE DESTINO (SIEMPRE, ni la IA lo exime): no se inyecta el saldo vivo en un ciclo cuyo

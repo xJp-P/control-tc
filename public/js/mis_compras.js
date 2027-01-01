@@ -31,7 +31,7 @@ function MisCompras({ tarjetas }) {
       api('/tarjetas/' + t.id),
     ]).then(([compras, diferidas, panel, detalle]) => {
       if (!Array.isArray(compras) || !Array.isArray(diferidas)) throw new Error('respuesta incompleta');
-      return { t, compras, diferidas, pagado: !!(panel && panel.extractoCiclo && panel.extractoCiclo.estado === 'pagado'), cortes: (detalle && detalle.cortes_custom) || {} };
+      return { t, compras, diferidas, pagado: !!(panel && panel.extractoCiclo && panel.extractoCiclo.estado === 'pagado'), cortes: (detalle && detalle.cortes_custom) || {}, alSiguiente: (detalle && detalle.corte_al_siguiente_desde) || null };
     });
     Promise.all(activas.map(deTarjeta))
       .then(filas => { if (vigente) setDatos({ clave, filas }); })
@@ -63,8 +63,10 @@ function MisCompras({ tarjetas }) {
   const sumar = (lista, k) => lista.reduce((s, f) => s + f[k], 0);
   const diaSiguiente = iso => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
-  const resumirTarjeta = ({ t, compras, diferidas, pagado, cortes }) => {
+  const resumirTarjeta = ({ t, compras, diferidas, pagado, cortes, alSiguiente }) => {
     const corteDe = c => cortes[c] || corteDeCiclo(c, t.dia_corte);
+    // Donde lo del dia del corte sale en el extracto siguiente, el mes empieza ese mismo dia.
+    const desdeDe = previo => (alSiguiente && previo >= alSiguiente) ? previo : diaSiguiente(previo);
     const corte = corteDe(ciclo);
     const nuevas = [], anteriores = [];
 
@@ -89,7 +91,7 @@ function MisCompras({ tarjetas }) {
       // Un plan anulado, o liquidado antes de pagar este ciclo, sigue listado pero el banco no cobra su cuota.
       if (!d._sellada && d.estado !== 'activo' && !(pagado && d.estado === 'liquidado')) return;
       const reprogramada = !!(d._sellada || d.sin_gracia_cuota1);
-      const hechaEnElCiclo = d._sellada ? calcCicloLocal(d.fecha_compra, t.dia_corte) === ciclo : !d.sin_gracia_cuota1 && d.ciclos[0] === ciclo;
+      const hechaEnElCiclo = d._sellada ? cicloConCorteFront(d.fecha_compra, t.dia_corte, cortes, alSiguiente) === ciclo : !d.sin_gracia_cuota1 && d.ciclos[0] === ciclo;
       const etiqueta = d._sellada
         ? (d.cuota_num_sellada || 1) + (d.reprog_total_sellada ? '/' + d.reprog_total_sellada : '')
         : badgeCuotaLabel(d.ciclos.indexOf(ciclo) + 1, d.num_cuotas, d.reprog_total);
@@ -105,7 +107,7 @@ function MisCompras({ tarjetas }) {
     nuevas.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
     anteriores.sort((a, b) => b.valor - a.valor);
     const subNuevas = sumar(nuevas, 'valor'), subAnteriores = sumar(anteriores, 'valor');
-    return { t, corte, desde: diaSiguiente(corteDe(cicloAnterior(ciclo))), nuevas, anteriores, subNuevas, subAnteriores, total: subNuevas + subAnteriores, usdNuevas: sumar(nuevas, 'usd'), usdAnteriores: sumar(anteriores, 'usd') };
+    return { t, corte, desde: desdeDe(corteDe(cicloAnterior(ciclo))), nuevas, anteriores, subNuevas, subAnteriores, total: subNuevas + subAnteriores, usdNuevas: sumar(nuevas, 'usd'), usdAnteriores: sumar(anteriores, 'usd') };
   };
 
   const porTarjeta = datos.filas.map(resumirTarjeta);

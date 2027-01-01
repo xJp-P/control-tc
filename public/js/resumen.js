@@ -675,7 +675,7 @@ function CardResumen({ tarjeta, onDataChange }) {
       // diferidas normales lo cumplen solas (tienen un unico ciclo); una sellada, en cambio, es una fila por
       // cuota con el ciclo de ESA cuota, asi que de la segunda en adelante vive unicamente en Diferidas, que
       // tambien le permite apartar bolsillo mientras siga impaga.
-      if (esSellada(c) && calcCicloLocal(c.fecha, tarjeta.dia_corte) !== c.ciclo) return;
+      if (esSellada(c) && cicloDeFecha(tarjeta, c.fecha) !== c.ciclo) return;
       if (c.grupo_id) {
         if (!grupos[c.grupo_id]) grupos[c.grupo_id] = [];
         grupos[c.grupo_id].push(c);
@@ -972,7 +972,7 @@ function CardResumen({ tarjeta, onDataChange }) {
   // ciclo lo gobierna el único selector, el de "Datos del corte".
   function seccionMovimientos() {
     const fc = DS.fechaCorta;
-    const esFuturoCiclo = ciclo > cicloVigente(tarjeta.dia_corte);
+    const esFuturoCiclo = ciclo > (tarjeta.ciclo_vigente || cicloVigente(tarjeta.dia_corte));
     // Solo Bancolombia Visa cobra intereses sobre compras intl en COP (validado con extracto real).
     // Mastercard/Amex usan extracto dual; otros bancos (RappiCard/Nu) no se han validado todavía.
     const fr = tarjeta.franquicia ? tarjeta.franquicia.toLowerCase() : '';
