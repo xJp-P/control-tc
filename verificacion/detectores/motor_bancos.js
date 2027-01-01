@@ -173,6 +173,11 @@ const R32 = {
         cifras.avance = av[0].interes + ' ' + av[1].interes;
         chk('2 avance', igual(av[0].interes, 880) && igual(av[1].interes, 1980), 'el avance cobra ' + av[0].interes + ' y ' + av[1].interes + '; deberian ser 880 (11 dias) y 1.980 (110.000 por 29 dias y 10.000 por 11, al 1,8%)');
 
+        // [2b] Febrero corta el 28 y marzo el 30: el plan que nace en febrero no se queda cortando el 28.
+        const f = tabla(plan(visa, '2029-02-10', '2029-02-28')), af = A.calcularAmortizacionAvance(120000, 0.02, 12, '2029-02-10', 30, null, 0, B.avanceOpts(db, visa)).tabla;
+        cifras.desdeFebrero = f.map(q => q.fechaCorte.slice(5)).join(' ') + ' / ' + af[1].fechaCorte.slice(5) + ' ' + af[2].fechaCorte.slice(5);
+        chk('2 nacido en febrero', cifras.desdeFebrero === '02-28 03-30 04-30 / 03-30 04-30' && f[1].dias === 30 && af[1].dias === 30 && f[2].dias === 31, cifras.desdeFebrero + ', marzo con ' + f[1].dias + ' y ' + af[1].dias + ' dias');
+
         // [3] Otra tarjeta del mismo banco: la cuenta de siempre.
         const m = tabla(plan(master, '2029-01-15', '2029-01-30'));
         chk('3 otra tarjeta', igual(m[1].interesTotal, 7666.67), 'la Mastercard cobra ' + m[1].interesTotal + ' y deberia seguir en 7.666,67 (no hay extracto suyo que diga otra cosa)');
@@ -204,7 +209,7 @@ const R32 = {
         }
       });
     } catch (e) { notas.push('FALLO montando el escenario: ' + e.message); }
-    return fin(15);
+    return fin(16);
   },
 };
 
@@ -393,3 +398,4 @@ const R34 = {
 };
 
 module.exports = [R31, R32, R33, R34];
+module.exports.ayudas = { arnes, cambiar, conFecha };      // las comparte reprogramadas.js

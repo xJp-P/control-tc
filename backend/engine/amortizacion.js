@@ -58,8 +58,9 @@ function calcularAmortizacionAvance(monto, tasaMV, plazo, fechaDesembolso, diaCo
 
   for (let i = 0; i < plazo; i++) {
     if (saldoInicio <= 0.01) break;
-    const fechaCorte = i === 0 ? primerCorte : addMonths(primerCorte, i);
-    const reglas = reglasDe(opts, cicloDeCorte(fechaCorte));
+    const corteDelDia = i === 0 ? primerCorte : addMonths(primerCorte, i);
+    const reglas = reglasDe(opts, cicloDeCorte(corteDelDia));
+    const fechaCorte = reglas && reglas.corteDe ? reglas.corteDe(cicloDeCorte(corteDelDia)) : corteDelDia;
     const tasa = reglas ? reglas.tasaEn(cicloDeCorte(fechaCorte), tasaMV) : tasaMV;
     const diaCompra = reglas && i === 0 ? reglas.diaCompra : 0;
     const dias = daysBetween(fechaAnterior, fechaCorte) + diaCompra;
@@ -186,7 +187,8 @@ function calcularAmortizacionDiferida(monto, tasaMV, numCuotas, fechaCompra, fec
     const aplazada = !!(esBancolombia && i === 0);
     const reglas = reglasDe(opts, aplazada ? cicloDeCorte(addMonths(corteDelDia, 1)) : ciclo);
     const tasa = reglas && !aplazada ? reglas.tasaEn(ciclo, tasaMV) : tasaMV;
-    // Donde el banco adelanta el corte, los dias van de corte a corte DE VERDAD. La fila 0 cuenta desde la compra,
+    // Donde las reglas del banco estan medidas, los dias van de corte a corte DE VERDAD: el adelantado de RappiCard,
+    // o el 30 de marzo de un plan que empezo el 28 de febrero (addMonths lo dejaba en el 28 para siempre). La fila 0 cuenta desde la compra,
     // salvo la de una reprogramacion, que nace de un corte (por eso no trae dia de compra).
     const corteDe = (reglas && reglas.corteDe) || null;
     const fechaCorte = corteDe ? corteDe(ciclo) : corteDelDia;

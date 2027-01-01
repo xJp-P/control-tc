@@ -21,7 +21,7 @@ const REGLAS_DESDE = '2026-12';
 
 const { hoyLocal } = require('./dates');
 const { esBancolombiaVisa, esRappiCard, RAPPICARD_DESDE } = require('./fechaPago');
-const { corteDelCiclo } = require('./cortes');
+const { corteDelCiclo, corteDeCiclo } = require('./cortes');
 const { parseDetallesTasa, PREFIJO_SCRAPE } = require('./tasas');
 
 // Tasa publicada cada mes: la última lectura del mes que guardó el historial. Se recuerda por conexión
@@ -55,7 +55,7 @@ function tasasPublicadas(db, nombre) {
 //   tasaEn    (ciclo que cobra, tasa propia) -> la que aplica ese mes
 //   diaCompra días que se suman a los que van de la compra al corte
 //   diaPago   días que se suman a los que van del corte al pago
-//   corteDe   (ciclo) -> su corte, donde no cae siempre el mismo día (RappiCard)
+//   corteDe   (ciclo) -> su corte de verdad: el adelantado de RappiCard, o el 30 que sigue a un 28 de febrero
 //   tasaDelMesFacturado  la cuota del mes anterior devenga a la tasa de aquel mes y no a la de este
 function reglasInteresDe(db, tarjetaId) {
   const tj = db.prepare('SELECT id, nombre, banco, franquicia, dia_corte, dia_pago, tasa_mv_avances FROM tarjetas WHERE id=?').get(tarjetaId);
@@ -73,7 +73,12 @@ function reglasInteresDe(db, tarjetaId) {
     },
     diaCompra: 1,
     diaPago: rappi ? 0 : -1,
-    ...(rappi ? { corteDe: ciclo => corteDelCiclo(db, tj, ciclo), tasaDelMesFacturado: true } : {}),
+    corteDe: ciclo => {
+      // Cada cuota pertenece al mes de su corte: uno guardado en otro mes la sacaría de su extracto.
+      const corte = corteDelCiclo(db, tj, ciclo);
+      return corte.slice(0, 7) === ciclo ? corte : corteDeCiclo(ciclo, tj.dia_corte);
+    },
+    ...(rappi ? { tasaDelMesFacturado: true } : {}),
   };
 }
 
