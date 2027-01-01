@@ -12,6 +12,8 @@ const TOLERANCIA_PAGO_COP = 2000;
 const { calcularAmortizacionAvance, calcularAmortizacionDiferida } = require('../../engine/amortizacion');
 const { nuOptsDif, avanceOpts } = require('../../helpers/banco');
 const { calcExtracto } = require('../../engine/extracto');
+const { siguienteCiclo } = require('../../helpers/cortes');
+const { REGLAS_DESDE } = require('../../helpers/reglasInteres');
 
 module.exports = function(router, ctx) {
   const { db, logAction, tjNombre, pagarExtracto } = ctx;
@@ -23,6 +25,12 @@ module.exports = function(router, ctx) {
     const extractos = db.prepare('SELECT * FROM extractos WHERE tarjeta_id=? ORDER BY ciclo DESC').all(tarjeta_id);
     const hoy = new Date();
     const ciclosConDeuda = new Set();
+    // El mes que solo cobra intereses de lo que terminó en el anterior: una compra internacional o la última
+    // cuota de un plan. Sin él, ese pago mínimo no saldría en la lista.
+    const soloIntereses = new Set();
+    const termina = (tabla) => { if (tabla.length) soloIntereses.add(siguienteCiclo(tabla[tabla.length - 1].fechaCorte.slice(0, 7))); };
+    db.prepare('SELECT DISTINCT ciclo FROM compras WHERE tarjeta_id=? AND es_internacional=1 AND ciclo IS NOT NULL').all(tarjeta_id)
+      .forEach(c => soloIntereses.add(siguienteCiclo(c.ciclo)));
 
     const comprasCiclos = db.prepare("SELECT DISTINCT ciclo FROM compras WHERE tarjeta_id=? AND estado NOT IN ('pagado','diferida') AND ciclo IS NOT NULL").all(tarjeta_id);
     comprasCiclos.forEach(c => ciclosConDeuda.add(c.ciclo));
@@ -32,6 +40,7 @@ module.exports = function(router, ctx) {
       const abonos = db.prepare('SELECT * FROM abonos_avance WHERE avance_id=? ORDER BY fecha').all(av.id);
       const amort = calcularAmortizacionAvance(av.monto, av.tasa_mv, av.plazo, av.fecha_desembolso, av.dia_corte, abonos, av.comision, avanceOpts(db, av.tarjeta_id));
       amort.tabla.forEach(r => ciclosConDeuda.add(r.fechaCorte.slice(0, 7)));
+      termina(amort.tabla);
     });
 
     const diferidasAll = db.prepare("SELECT * FROM diferidas WHERE tarjeta_id=? AND estado='activo'").all(tarjeta_id);
@@ -39,15 +48,20 @@ module.exports = function(router, ctx) {
       const amort = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte,
         db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id), nuOptsDif(db, d));
       amort.tabla.forEach(r => ciclosConDeuda.add(r.fechaCorte.slice(0, 7)));
+      termina(amort.tabla);
     });
 
     ciclosConDeuda.add(hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0'));
+
+    // Los que ya estaban en la lista entran como siempre; los demás, solo si cobran algo.
+    ciclosConDeuda.forEach(ciclo => soloIntereses.delete(ciclo));
+    soloIntereses.forEach(ciclo => { if (ciclo >= REGLAS_DESDE) ciclosConDeuda.add(ciclo); });
 
     ciclosConDeuda.forEach(ciclo => {
       const exists = db.prepare('SELECT id FROM extractos WHERE tarjeta_id=? AND ciclo=?').get(tarjeta_id, ciclo);
       if (!exists) {
         const calc = calcExtracto(db, tarjeta_id, ciclo);
-        if (calc && (calc.pagoTotal > 0 || calc.pagoMinimo > 0)) {
+        if (calc && (calc.pagoMinimo > 0 || (calc.pagoTotal > 0 && !soloIntereses.has(ciclo)))) {
           db.prepare('INSERT OR IGNORE INTO extractos (tarjeta_id, ciclo, fecha_corte, fecha_pago, pago_minimo, pago_total, intereses_intl) VALUES (?,?,?,?,?,?,?)')
             .run(tarjeta_id, ciclo, calc.fechaCorte, calc.fechaPago, calc.pagoMinimo, calc.pagoTotal, calc.interesesComprasIntl || 0);
         }
@@ -93,6 +107,10 @@ module.exports = function(router, ctx) {
         ext.diferidas_total = calc.diferidasTotal;
         ext.detalle_avances = calc.detalleAvances;
         ext.detalle_diferidas = calc.detalleDiferidas;
+        // Intereses de compras y planes de meses anteriores que este extracto cobra: no son de ninguna fila suya.
+        ext.detalle_intl_anterior = calc.detalleIntlAnterior;
+        ext.detalle_cuotas_finales = calc.detalleInteresCuotasFinales;
+        ext.interes_cuotas_finales = Math.round(calc.interesCuotasFinales || 0);
         ext.dual_extracto = calc.dualExtracto || false;
         ext.compras_usd = calc.comprasUsd || 0;
         ext.intereses_compras_usd = calc.interesesComprasUsd || 0;

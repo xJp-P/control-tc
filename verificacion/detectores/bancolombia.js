@@ -58,33 +58,33 @@ const R11 = {
         // ── (1) Cuota facturada hasta el pago. 300.000 a 3 cuotas, cuota 1 al corte del 30-ene-2029. ──
         const dB = sembrarDiferida(db, tjB, 'R11 PLAN', 300000, 0.02, 3, '2029-01-15', '2029-01-30');
         const dO = sembrarDiferida(db, tjO, 'R11 PLAN', 300000, 0.02, 3, '2029-01-15', '2029-01-30');
-        // El extracto de enero se PAGO el 11-feb: 12 dias despues del corte (como septiembre-2026).
+        // El extracto de enero se PAGO el 11-feb: 12 dias despues del corte. El dia del pago no cuenta: son 11.
         const insExt = db.prepare("INSERT INTO extractos (tarjeta_id, ciclo, fecha_corte, fecha_pago, pago_minimo, pago_total, estado, monto_pagado, fecha_pagado) VALUES (?,?,?,?,1,1,'pagado',1,?)");
         insExt.run(tjB, '2029-01', '2029-01-30', '2029-02-16', '2029-02-11');
         insExt.run(tjO, '2029-01', '2029-01-30', '2029-02-16', '2029-02-11');
         const tB = tabla(raiz, db, dB), tO = tabla(raiz, db, dO);
-        // Cuota 2: 100.000 facturados el 30-ene, pagados el 11-feb -> 100.000 x 2% x 12/30 = 800.
-        const esp2 = r2(100000 * 0.02 * 12 / 30);
+        // Cuota 2: 100.000 facturados el 30-ene, pagados el 11-feb -> 100.000 x 2% x 11/30 = 733,33.
+        const esp2 = r2(100000 * 0.02 * 11 / 30);
         cifras.cuota2 = (tB[1] && tB[1].interesCuotaFacturada) + ' (esperado ' + esp2 + ')';
         A(tO[1] && tO[1].interesCuotaFacturada === 0, '[PAR]: un banco que NO es Bancolombia tambien cobra la cuota facturada hasta el pago (' + (tO[1] && tO[1].interesCuotaFacturada) + ') -> la regla se escapo de su alcance');
-        A(tB[1] && casi(tB[1].interesCuotaFacturada, esp2), '[PAGADO]: la cuota 2 cobra ' + (tB[1] && tB[1].interesCuotaFacturada) + ' por la cuota 1 facturada; esperado ' + esp2 + ' (100.000 x 2% x 12 dias hasta el pago REAL)');
+        A(tB[1] && casi(tB[1].interesCuotaFacturada, esp2), '[PAGADO]: la cuota 2 cobra ' + (tB[1] && tB[1].interesCuotaFacturada) + ' por la cuota 1 facturada; esperado ' + esp2 + ' (100.000 x 2% x 11 dias hasta el pago REAL)');
         // Total de la cuota 2 = su periodo (200.000 x 29 dias) + la cuota facturada + el diferido de la
-        // cuota 1 (300.000 x 15 dias). Formula explicita: el par de otro banco no sirve aqui porque ese
+        // cuota 1 (300.000 x 16 dias: el de la compra cuenta). Formula explicita: el par de otro banco no sirve aqui porque ese
         // banco tampoco difiere la cuota 1, asi que la resta mezclaria las dos reglas.
-        const espTot2 = r2(200000 * 0.02 * 29 / 30 + esp2 + 300000 * 0.02 * 15 / 30);
+        const espTot2 = r2(200000 * 0.02 * 29 / 30 + esp2 + 300000 * 0.02 * 16 / 30);
         A(tB[1] && casi(tB[1].interesTotal, espTot2), '[TOTAL]: la cuota 2 cobra ' + (tB[1] && tB[1].interesTotal) + ' de interes; esperado ' + espTot2 + ' (periodo + cuota facturada + diferido de la cuota 1)');
         // Cuota 3: el extracto de febrero NO esta pagado -> fecha limite proyectada. Corte 28-feb + 17 =
-        // 17-mar (sabado); 19-mar es San Jose (lunes festivo) -> martes 20-mar: 20 dias.
-        const esp3 = r2(100000 * 0.02 * 20 / 30);
-        A(tB[2] && casi(tB[2].interesCuotaFacturada, esp3), '[PROYECTADO]: con el extracto sin pagar, la cuota 3 cobra ' + (tB[2] && tB[2].interesCuotaFacturada) + '; esperado ' + esp3 + ' (20 dias hasta el 20-mar-2029: sabado, domingo y San Jose)');
+        // 17-mar (sabado); 19-mar es San Jose (lunes festivo) -> martes 20-mar: 19 dias sin contar ese.
+        const esp3 = r2(100000 * 0.02 * 19 / 30);
+        A(tB[2] && casi(tB[2].interesCuotaFacturada, esp3), '[PROYECTADO]: con el extracto sin pagar, la cuota 3 cobra ' + (tB[2] && tB[2].interesCuotaFacturada) + '; esperado ' + esp3 + ' (19 dias antes del 20-mar-2029: sabado, domingo y San Jose)');
 
         // ── (2) Cola: la ULTIMA cuota (marzo) devenga hasta el 16-abr y lo cobra el extracto de ABRIL. ──
         const { calcExtracto } = require(path.join(raiz, 'backend', 'engine', 'extracto.js'));
-        const espCola = r2(100000 * 0.02 * 17 / 30);
+        const espCola = r2(100000 * 0.02 * 16 / 30);
         const eB = calcExtracto(db, tjB, '2029-04', false), eO = calcExtracto(db, tjO, '2029-04', false);
         cifras.cola = (eB && eB.interesCuotasFinales) + ' (esperado ' + espCola + ')';
         A(eO && !(eO.interesCuotasFinales > 0), '[COLA/PAR]: un banco que no es Bancolombia cobra cola (' + (eO && eO.interesCuotasFinales) + ')');
-        A(eB && casi(eB.interesCuotasFinales, espCola), '[COLA]: el extracto de abril cobra ' + (eB && eB.interesCuotasFinales) + ' por la ultima cuota del plan; esperado ' + espCola + ' (100.000 x 2% x 17 dias)');
+        A(eB && casi(eB.interesCuotasFinales, espCola), '[COLA]: el extracto de abril cobra ' + (eB && eB.interesCuotasFinales) + ' por la ultima cuota del plan; esperado ' + espCola + ' (100.000 x 2% x 16 dias)');
         const dash = (await pedir(port, 'GET', '/api/dashboard?tarjeta_id=' + tjB + '&ciclo=2029-04')).j || {};
         A(eB && casi(dash.interesesMesCuotasFinales, eB.interesCuotasFinales), '[COLA/PARIDAD]: la card de intereses del dashboard dice ' + dash.interesesMesCuotasFinales + ' y el extracto ' + (eB && eB.interesCuotasFinales) + ' -> las dos vistas cuentan distinto');
 
@@ -104,6 +104,7 @@ const R11 = {
         if (hija) {
           const th = tabla(raiz, db, hija.id);
           // Cuota 1 de la hija = su periodo (45.000 x 31 dias) + el diferido + la cuota sellada hasta el
+          // (agosto de 2026: todavia con la cuenta de antes, que contaba el dia del pago y no el de la compra)
           // pago proyectado del extracto de julio (30-jul + 17 = 16-ago domingo, 17-ago festivo -> 18-ago).
           const esp = r2(45000 * 0.021285 * 31 / 30 + diferido + 15000 * 0.021285 * 19 / 30);
           cifras.cuota1Hija = (th[0] && th[0].interesTotal) + ' (esperado ' + esp + ')';

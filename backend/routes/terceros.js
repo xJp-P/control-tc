@@ -2,6 +2,9 @@
 const { Router } = require('express');
 const { hoyLocal } = require('../helpers/dates');
 const { deudaDiferidaTercero } = require('../helpers/deudaTercero');
+const { costoIntlDeCompra } = require('../helpers/interesIntl');
+const { objetivoBolsilloCop } = require('../helpers/bolsillo');
+const { REGLAS_DESDE } = require('../helpers/reglasInteres');
 
 module.exports = function(db, { logAction, tjNombre }) {
   const router = Router();
@@ -50,6 +53,9 @@ module.exports = function(db, { logAction, tjNombre }) {
                    -- CAPITAL se ocultaría de Terceros aunque el tercero aún deba su interés.
                    (c.estado != 'diferida'
                     AND c.valor_cop > 0
+                    -- Una internacional cuyo interés cobra el mes siguiente puede tener cubierto el valor y
+                    -- no el interés: se decide después del SQL, con lo que de verdad debe.
+                    AND NOT (c.tercero_pagado = 0 AND c.es_internacional = 1 AND c.ciclo >= '${REGLAS_DESDE}')
                     AND (c.tercero_pagado = 1 OR COALESCE(c.monto_bolsillo, 0) + COALESCE(c.monto_reversado, 0) >= c.valor_cop + COALESCE(c.interes_sellado, 0))
                     AND EXISTS (SELECT 1 FROM extractos ext
                                  WHERE ext.tarjeta_id = c.tarjeta_id AND ext.ciclo = c.ciclo
@@ -80,9 +86,16 @@ module.exports = function(db, { logAction, tjNombre }) {
     const compras = db.prepare(sql).all(...params);
     const hoy = hoyLocal();
 
+    const cicloPagado = (c) => !!db.prepare("SELECT 1 FROM extractos WHERE tarjeta_id=? AND ciclo=? AND estado='pagado'").get(c.tarjeta_id, c.ciclo);
     const result = [];
     compras.forEach(c => {
-      if (c.estado !== 'diferida') { result.push(c); return; }
+      if (c.estado !== 'diferida') {
+        const intl = costoIntlDeCompra(db, c);
+        if (!c.tercero_pagado && c.es_internacional && c.ciclo >= REGLAS_DESDE && c.valor_cop > 0
+          && c.monto_bolsillo >= objetivoBolsilloCop(db, c) && cicloPagado(c)) return;
+        result.push({ ...c, interes_intl: intl.interes, interes_intl_ciclo: intl.interes > 0 ? intl.ciclo : null });
+        return;
+      }
       const deuda = deudaDiferidaTercero(db, c, { hoy, conCicloPagado: true });
       if (!deuda) { result.push(c); return; }
       // Plan liquidado con el banco y sin deuda del tercero (ni en pesos ni en dólares): ya no hay

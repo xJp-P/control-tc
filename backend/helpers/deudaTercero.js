@@ -32,7 +32,7 @@ const INTERES_FINAL_DESDE = '2027-01';
 function interesFinalTercero(db, dif, tabla) {
   if (!dif || dif.estado === 'anulado' || !tabla || !tabla.length) return null;
   const opts = nuOptsDif(db, dif);
-  const fin = interesFinalDeTabla(tabla, dif.tasa_mv, opts && opts.fechaPagoDe);
+  const fin = interesFinalDeTabla(tabla, dif.tasa_mv, opts);
   if (!fin || fin.ciclo < INTERES_FINAL_DESDE) return null;
   const total = Math.round(fin.interes);
   if (!(total > 0)) return null;

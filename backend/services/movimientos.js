@@ -4,9 +4,10 @@
 const path = require('path');
 const fs = require('fs');
 const { calcExtracto } = require('../engine/extracto');
-const { calcularAmortizacionDiferida, calcularAmortizacionAvance } = require('../engine/amortizacion');
+const { calcularAmortizacionDiferida, calcularAmortizacionAvance, reglasDe } = require('../engine/amortizacion');
 const { interesColaCuotasFinales } = require('../engine/colaCuotaFacturada');
 const { nuOptsDif, avanceOpts } = require('../helpers/banco');
+const { interesesIntlDelCiclo } = require('../helpers/interesIntl');
 
 // Mapea banco + franquicia (texto libre en la BD) al archivo docs/bancos/{Banco}_{Franquicia}.md
 // Archivos existentes: Bancolombia_{Visa,Mastercard,Amex}, Nu_Mastercard, RappiCard_Visa.
@@ -48,6 +49,13 @@ function desgloseIntereses(db, tarjetaId, ciclo, calc) {
   let aplazadoACuota2 = 0;
   let periodoApp = null;      // el periodo con que el MOTOR cuenta los dias, que no siempre es el corte del banco
 
+  // La tasa que el banco aplica ESTE mes, si no es la del plan: cobra la menor entre la de origen y la que
+  // publica (helpers/reglasInteres.js). Es la que imprime su linea.
+  const tasaCobrada = (opts, propia) => {
+    const r = reglasDe(opts, ciclo), t = r ? r.tasaEn(ciclo, propia) : propia;
+    return t !== propia ? { tasa_cobrada: t } : {};
+  };
+
   db.prepare("SELECT * FROM diferidas WHERE tarjeta_id=? AND estado='activo'").all(T).forEach(d => {
     const opts = nuOptsDif(db, d);
     const abonos = db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id);
@@ -72,7 +80,7 @@ function desgloseIntereses(db, tarjetaId, ciclo, calc) {
     const plan = {
       tipo: 'diferida', etiqueta: d.etiqueta, fecha: d.fecha_compra,
       cuota: (f.numCuota + selladas) + '/' + (d.reprog_total || d.num_cuotas),
-      capital: r2(f.cuotaCapital), tasa_mv: d.tasa_mv,
+      capital: r2(f.cuotaCapital), tasa_mv: d.tasa_mv, ...tasaCobrada(opts, d.tasa_mv),
       interes: { periodo: r2(periodo), cuota_facturada_hasta_pago: r2(cuotaFact), cuota1_diferido: r2(diferido1), arrastre: r2(arrastre), total: r2(f.interesTotal) },
     };
     // Calendario IRREGULAR del banco (reprogramaciones): se manda tal cual, para que la IA describa el
@@ -89,7 +97,7 @@ function desgloseIntereses(db, tarjetaId, ciclo, calc) {
     const cuotaFact = f.interesCuotaFacturada || 0;
     comp.periodo += f.interes - cuotaFact; comp.cuota_facturada_hasta_pago += cuotaFact;
     planes.push({ tipo: 'avance', etiqueta: av.etiqueta, fecha: av.fecha_desembolso, cuota: f.numCuota + '/' + av.plazo,
-      capital: r2(f.cuotaCapital), tasa_mv: av.tasa_mv,
+      capital: r2(f.cuotaCapital), tasa_mv: av.tasa_mv, ...tasaCobrada(avanceOpts(db, av.tarjeta_id), av.tasa_mv),
       interes: { periodo: r2(f.interes - cuotaFact), cuota_facturada_hasta_pago: r2(cuotaFact), total: r2(f.interes) } });
   });
 
@@ -97,13 +105,10 @@ function desgloseIntereses(db, tarjetaId, ciclo, calc) {
   comp.cola_ultima_cuota = cola.total;
   const intlCiclo = calc ? (calc.interesesComprasIntl || 0) : 0;
 
-  // El intl de las compras 1/1 del ciclo ANTERIOR: el banco puede cobrarlo en este (docs/bancos/
-  // Bancolombia_Visa.md §4.4). Sin medir al peso; se manda para acotar ese desfase, no para restarlo.
+  // De que mes son las compras internacionales que cobra este extracto, una por una.
+  const intl = interesesIntlDelCiclo(db, T, ciclo);
   const previo = cicloAnterior(ciclo);
-  const extPrevio = db.prepare('SELECT estado, fecha_pagado, intereses_intl FROM extractos WHERE tarjeta_id=? AND ciclo=?').get(T, previo);
-  let intlPrevio = 0;
-  if (extPrevio && extPrevio.estado === 'pagado' && extPrevio.intereses_intl != null) intlPrevio = extPrevio.intereses_intl;
-  else { try { const cp = calcExtracto(db, T, previo, false); intlPrevio = cp ? (cp.interesesComprasIntl || 0) : 0; } catch (e) { intlPrevio = 0; } }
+  const extPrevio = db.prepare('SELECT estado, fecha_pagado FROM extractos WHERE tarjeta_id=? AND ciclo=?').get(T, previo);
 
   // Hasta que dia supone la app que devengo la cuota facturada del extracto anterior, y de donde sale.
   let fechaPago = null, origen = null;
@@ -130,8 +135,10 @@ function desgloseIntereses(db, tarjetaId, ciclo, calc) {
     corte: calc ? calc.fechaCorte : null,
     corte_anterior: ePrev ? ePrev.fechaCorte : null,
     periodo_app: periodoApp,
-    intl_desfase: { de_este_ciclo_segun_app: r2(intlCiclo), del_ciclo_anterior: r2(intlPrevio),
-      nota: 'La app cobra el interes intl de una compra 1/1 en su mismo ciclo; el banco puede cobrarlo en el siguiente. Una diferencia de ese tamano puede ser solo ese desfase.' },
+    intl_compras: { hechas_en: intl.origen, detalle: intl.detalle.map(d => ({ id: d.id, fecha: d.fecha, descripcion: d.descripcion, interes: d.interes })),
+      nota: intl.origen === ciclo
+        ? 'Interes de las compras internacionales de una cuota de este mismo ciclo.'
+        : 'El interes de una compra internacional de una cuota lo cobra el extracto SIGUIENTE al de la compra, hasta el dia en que se pago: las de este ciclo no suman nada aqui.' },
     aplazado_a_la_cuota_2: r2(aplazadoACuota2),
     cuota_facturada: fechaPago ? { devenga_hasta: fechaPago, segun: origen, abonos_al_extracto_anterior: pagosPrevio } : null,
     planes,

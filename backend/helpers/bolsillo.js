@@ -13,12 +13,13 @@
 // (la vista Terceros y la card "Me Deben" calculan la deuda como valor_cop - monto_bolsillo).
 // Vaciarlo borraría ese libro de deuda → jamás se toca.
 
-const { daysBetween } = require('./dates');
-const { aplicaIntInternacional } = require('./banco');
+const { costoIntlDeCompra } = require('./interesIntl');
 
 // Objetivo de bolsillo (COP) de una compra de 1 CUOTA = valor_cop + interés intl atribuido.
 // Es el "costo real" de la compra: una internacional (Bancolombia Visa) no queda cubierta hasta
-// apartar/reembolsar también su interés. Espejo EXACTO del branch COP de targetBolsillo (compras.js);
+// apartar/reembolsar también su interés. Si ese interés lo cobra el extracto SIGUIENTE (v7.2.0), a un
+// tercero se le cobra junto con su compra, pero la plata propia de este mes no lo incluye: se aparta con
+// el mes que lo cobra. Espejo EXACTO del branch COP de targetBolsillo (compras.js);
 // se centraliza aquí para que el cruce de saldo a favor (saldosFavor.js) y el cap de /bolsillo usen
 // el MISMO objetivo (evita el drift del interés intl que documenta CLAUDE.md). Nacional → valor_cop.
 // NO resta monto_abonado: eso lo hace cada llamador según su contexto (saldo restante).
@@ -33,18 +34,8 @@ function objetivoBolsilloCop(db, c) {
   // capital y un tercero NO puede registrar su reembolso completo (el modal lo capa) → su deuda por esa
   // cuota nunca se salda. NULL en toda compra no sellada → COALESCE a 0 → cero regresión.
   tgt += Math.round(c.interes_sellado || 0);
-  if (c.es_internacional && c.ciclo) {
-    const tj = db.prepare('SELECT banco, franquicia, tasa_mv_avances, dia_corte FROM tarjetas WHERE id=?').get(c.tarjeta_id);
-    if (tj && aplicaIntInternacional(tj.banco, tj.franquicia)) {
-      const tasaIntl = (c.tasa_intl != null ? c.tasa_intl : (tj.tasa_mv_avances || 0.01911));
-      const diaCorte = tj.dia_corte || 30;
-      const [yr, mo] = c.ciclo.split('-').map(Number);
-      const lastDay = new Date(yr, mo, 0).getDate();
-      const fCorte = new Date(yr, mo - 1, Math.min(diaCorte, lastDay)).toISOString().slice(0, 10);
-      const dias = daysBetween(c.fecha, fCorte);
-      if (dias > 0) tgt += Math.round((c.valor_cop || 0) * tasaIntl * (dias / 30));
-    }
-  }
+  const intl = costoIntlDeCompra(db, c);
+  if (c.persona_id || intl.ciclo === c.ciclo) tgt += intl.interes;
   return tgt;
 }
 

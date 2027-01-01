@@ -105,47 +105,28 @@ Ejemplos:
 
 Y en la sección "Detalle del pago mínimo" aparece el mismo monto bajo la línea `+ Intereses corrientes`.
 
-### 4.2 Modelo subyacente del banco
+### 4.2 Cómo lo cobra el banco (medido en 10 extractos seguidos, mar–dic 2026)
 
-Bancolombia usa **Capitalización Diaria sobre Saldo Diario Pendiente** (igual que para Mastercard). El interés diario de cada deuda se calcula:
+Una compra internacional de una cuota entra **completa y sin interés** en el extracto de su mes. Su interés lo cobra el extracto **SIGUIENTE**, y corre desde la compra hasta el día en que se pagó ese extracto:
 
 ```
-interés_diario(día) = saldo_pendiente_de_esa_deuda(día) × (tasaMV / 30)
+interés = valor × tasa_de_la_compra × (días de la compra a su corte, CONTANDO el día de la compra) / 30
+        + valor × tasa_cobrada      × (días del corte al pago, SIN contar el día del pago) / 30
 ```
 
-Y al cierre del ciclo se suman todos los interés_diario de todas las deudas (avances + diferidas + intl). Como el banco tiene el log día-por-día y nosotros no, replicarlo al peso es imposible sin esa información.
+Ejemplo inventado: una compra de $300.000 al 2% hecha 9 días antes del corte y pagada 15 días después cuesta `300.000 × 0,02 × 10/30 + 300.000 × 0,02 × 14/30 = $4.800`, y los cobra el extracto siguiente.
 
-### 4.3 Cómo lo implementa el motor (aproximación itemizada)
+- `tasa_cobrada` es la menor entre la tasa de la compra y la vigente del mes que la cobra (§6.5).
+- Que la compra ya esté **pagada** no borra ese interés: se generó antes del pago.
+- **Al conciliar**: una compra internacional de ESTE extracto no explica ninguna diferencia de intereses de ESTE extracto. Si la app la tiene mal clasificada o con otra tasa, lo que cambia es el mínimo del mes que viene.
 
-**Archivo:** `backend/routes/extractos.js` y `backend/routes/dashboard.js`
+### 4.3 Cómo lo implementa la app
 
-Cada compra marcada con `es_internacional = 1` (o con `valor_usd > 0`) genera un interés calculado individualmente:
+**Archivo:** `backend/helpers/interesIntl.js` — es la única cuenta de este interés: la leen el extracto, el dashboard, el bolsillo, Terceros, la tabla de Compras y el asistente.
 
-```js
-interés_compra = saldo_compra × tasaMV × (días_compra_a_corte / 30)
-```
+### 4.4 Desde cuándo
 
-Donde:
-- `saldo_compra = valor_cop - monto_abonado`
-- `días_compra_a_corte` = días entre la fecha de la compra y la fecha de corte del ciclo
-- `tasaMV` = `tarjeta.tasa_mv_avances` (sí, usamos la tasa de avances, porque en Visa Bancolombia es la misma que la de intl, ver §2)
-
-La **suma de todos los `interés_compra`** del ciclo se persiste en `extractos.intereses_intl` y se presenta en la app como una línea independiente "Intereses Internacionales" en el desglose.
-
-### 4.4 Ajuste de presentación: ciclo de aparición
-
-⚠️ **Detalle importante a tener en cuenta:**
-
-- El **banco** factura el cargo `INTERESES CORRIENTES` en el ciclo **siguiente** a aquel donde apareció la compra (porque su capitalización es sobre saldos día-a-día).
-- **Nuestro motor** muestra el `interés_intl` ya en el **mismo ciclo** de la compra (lo presenta de forma anticipada como parte del Pago Mínimo del ciclo de la compra).
-
-Esto provoca que cuando un usuario compara la app contra el extracto del banco para un ciclo X:
-- El **Pago Mínimo total** del ciclo X tiende a coincidir, porque incluye lo que se acumuló.
-- Pero la **etiqueta** del cargo difiere: en el banco aparece como "Intereses corrientes" del ciclo X+1, mientras que en la app aparece como "Intereses Internacionales" del ciclo X.
-
-Es una decisión arquitectónica deliberada: el usuario ve en el ciclo presente cuánto le va a costar el interés, antes de que el banco lo muestre como cargo.
-
-**Al conciliar** el cargo `INTERESES CORRIENTES` contra la app, este desfase es una de las causas que hay que nombrar con su cifra (§4.6). No está medido al peso: en los meses contrastados movió el resultado del orden de cientos de pesos.
+La app aplica esta regla en los extractos de **diciembre de 2026 en adelante**. Hasta noviembre de 2026 cobraba el interés en el mismo mes de la compra y solo hasta el corte; esos meses ya se pagaron con la cifra del banco y se quedan como estaban.
 
 ### 4.5 Compras intl personales vs compras de terceros
 
@@ -166,11 +147,12 @@ Hasta septiembre de 2026 esta sección decía que el cargo `INTERESES CORRIENTES
 2. **La última cuota de un plan** devenga igual y la cobra el extracto siguiente, cuando el plan ya no tiene cuotas ("cola", §6.4).
 3. **Al reprogramar** ("Sellar y Renacer", §5.4), el interés de la cuota 1 que el plan original difería **no se condona**: lo cobra la cuota 1 del plan nuevo.
 
-**Cómo se concilia hoy** el cargo del banco contra la app: la app entrega su interés **separado por causa** (periodo, cuota facturada hasta el pago, interés diferido de cuotas 1, arrastre de reprogramaciones, cola e intl de compras 1/1) y la conciliación compara el total con la línea del extracto. Con esas causas, lo que queda es del orden de **decenas de pesos** en un mes limpio. Lo que puede moverlo más, y hay que nombrarlo con su cifra:
+**Cómo se concilia hoy** el cargo del banco contra la app: la app entrega su interés **separado por causa** (periodo, cuota facturada hasta el pago, interés diferido de cuotas 1, arrastre de reprogramaciones, cola y compras internacionales del mes anterior) y la conciliación compara el total con la línea del extracto. Con esas causas y las reglas de §6.5, lo que queda es de **menos de cien pesos** si las fechas de la app son las del banco. Lo que puede moverlo más, y hay que nombrarlo con su cifra:
 
-- **El día real del pago** del extracto anterior: si se pagó en una fecha distinta a la que supuso la app, la parte "cuota facturada" cambia en proporción a los días. Con **abonos parciales** antes de la fecha límite, todavía no está medido si el banco descuenta la cuota facturada el día de cada abono (hipótesis en prueba).
-- **El ciclo del intl de las compras 1/1** (§4.4): la app lo cobra en el mismo ciclo y el banco puede cobrarlo en el siguiente; en los meses medidos el desfase fue del orden de cientos de pesos, en uno y otro sentido, así que no está fijado al peso.
-- **Una fecha corrida** de una compra internacional o una cuota reprogramada que la app aún no refleja.
+- **El día real del pago** del extracto anterior: si se pagó en una fecha distinta a la que supuso la app, la parte "cuota facturada" cambia en proporción a los días. Con **abonos parciales**, cada abono apaga la parte de la cuota que alcanza a cubrir; la app todavía supone que todo se pagó el día en que se completó el mínimo.
+- **Una fecha corrida**: el banco cuenta desde la fecha que imprime en la línea. Unos días de diferencia en una compra internacional o en un plan nuevo mueven el interés del extracto **siguiente**.
+- **El corte impreso**: algún mes el banco corta el 31 y no el 30; ese día de más (o de menos) cuenta en todo el saldo.
+- **Una cuota reprogramada** que la app aún no refleja.
 
 Una diferencia de **miles o decenas de miles de pesos ya no es ruido**: es una causa que falta (y su severidad se califica por el monto). La palabra "revolving" no explica nada en este modelo.
 
@@ -264,7 +246,7 @@ Avance ejemplo: `100002 - 10/03 AVANCE SUCURSAL VIRTUAL $18.000.000 a 24 cuotas`
 
 `$18.000.000 ÷ 24 = $750.000,00` — la **cuota mostrada en el detalle es CAPITAL puro** (igual que en Mastercard).
 
-**Tasa fija desde el desembolso:** la tasa MV asociada al avance queda fija a la del ciclo en que se desembolsó. Aunque el banco actualice su política de tasas en ciclos posteriores, los avances vivos siguen amortizando con su tasa original. Por eso en el extracto 3 se ve la cuota 2/24 del avance con `1,9110%` (la del ciclo 2) y no `1,9915%` (la del ciclo 3).
+**Tasa:** el avance conserva la tasa con que nació mientras la vigente sea mayor; si la vigente baja de ahí, el banco cobra la vigente (§6.5).
 
 ### 6.2 Implementación en el motor
 
@@ -292,15 +274,27 @@ interés = saldo_sin_facturar × tasaMV × (días_del_periodo / 30)          ←
 El banco liquida sobre el **saldo diario**: una cuota que se factura en el corte **no deja de devengar el día del corte**, sino el día en que se paga el extracto que la trajo. Ese interés aparece en el cargo agregado `INTERESES CORRIENTES` del **extracto siguiente**.
 
 ```
-interés_cuota_facturada = capital_de_la_cuota × tasaMV × (días entre su corte y el pago) / 30
+interés_cuota_facturada = capital_de_la_cuota × tasaMV × (días entre su corte y el pago, sin contar el día del pago) / 30
 ```
 
-Ejemplo sintético: una cuota de $100.000 facturada el 30 a 2% MV y pagada 12 días después aporta `100.000 × 0,02 × 12/30 = $800` al interés del mes siguiente; pagada a los 16 días aportaría $1.066,67. Pagar antes **sí** baja el interés.
+Ejemplo sintético: una cuota de $100.000 facturada el 30 a 2% MV y pagada 13 días después aporta `100.000 × 0,02 × 12/30 = $800` al interés del mes siguiente; pagada a los 17 días aportaría $1.066,67. Pagar antes **sí** baja el interés.
 
 - **Fecha del pago:** la real si el extracto ya se pagó; si no, la fecha límite (§7.5), suponiendo pago a tiempo.
 - **La última cuota de un plan** también devenga hasta el pago, pero ese interés llega en el extracto siguiente, cuando el plan ya no tiene cuotas. El motor lo suma como "cola" del plan (`backend/engine/colaCuotaFacturada.js`), y lo comparten el pago mínimo y la card de intereses del dashboard.
 - **Validación:** contrastado contra tres extractos consecutivos de la Visa Infinite; sin este término el motor se quedaba corto en el orden del 3% del interés del mes, y el término se encogió en la misma proporción en que se acortó el tiempo entre corte y pago.
-- **Alcance:** solo tarjetas Bancolombia (se inyecta por `nuOptsDif`/`avanceOpts`); RappiCard y Nu calculan como siempre.
+- **Alcance:** solo tarjetas Bancolombia (se inyecta por `nuOptsDif`/`avanceOpts`).
+
+### 6.5 Las reglas que cuadran 10 extractos seguidos (mar–dic 2026)
+
+Con estas reglas, el interés calculado queda a menos de $25 del impreso en los diez meses:
+
+1. **Días de calendario** entre cortes impresos, sobre 30.
+2. **El día de la compra (o del avance) cuenta; el día del pago no.**
+3. **La tasa cobrada es la MENOR** entre la tasa con que nació el plan y la vigente del mes en que corta el extracto. Es la que el banco imprime en cada línea.
+4. **El interés del primer periodo** de una compra a cuotas o de una internacional de una cuota lo cobra el extracto siguiente; el de un avance, el mismo.
+5. **La cuota facturada** devenga hasta el pago, también la última de un plan y las internacionales de una cuota.
+
+**Archivo:** `backend/helpers/reglasInteres.js`. Solo Visa, y solo en los extractos de diciembre de 2026 en adelante: los anteriores ya se pagaron con la cifra del banco.
 
 ---
 
@@ -345,7 +339,7 @@ const pagoMinimo = Math.round(comprasCiclo.total + cuotasTotal + interesesCompra
 Donde:
 - `comprasCiclo.total` = SUM(valor_cop − monto_abonado) WHERE estado NOT IN ('pagado','diferida')
 - `cuotasTotal` = sum(`cuota.totalExtracto` de avances) + sum(`cuota.totalPagar` de diferidas) — incluye los intereses calculados con los modelos de §5 y §6
-- `interesesComprasIntl` = sum de los intereses de compras intl COP
+- `interesesComprasIntl` = interés de las compras internacionales que cobra este extracto: las del mes ANTERIOR (§4.2)
 
 ### 7.4 Pago Total
 
@@ -378,10 +372,10 @@ Festivos: fijos, los trasladables al lunes (Ley Emiliani) y los que dependen de 
 | Compras 1/1 generan intereses si se pagan al vencimiento | ❌ Solo si NO se pagan |
 | Cuota 1 de diferidas/avances cobra intereses | ❌ No (se difieren a cuota 2) |
 | Cuota 2 cobra intereses doblados | ✅ Sí (período 1 + período 2) |
-| Avances: modelo de cálculo | "Saldo facturado": `(saldoInicio + cuotaCapital) × tasaMV` desde cuota 2 |
-| Avances: tasa | Fija desde el desembolso |
+| Avances: modelo de cálculo | Saldo sin facturar por los días del periodo + cuota facturada hasta el pago (§6.2) |
+| Tasa cobrada (avances y planes) | La menor entre la de origen y la vigente del mes (§6.5) |
 | Avances: comisión | Separada, una sola vez al desembolso (~$6.840 observado) |
-| Cargo `INT INTL` | ✅ Sí — tasa MV × días/30 sobre cada compra intl |
+| Interés de una compra intl de una cuota | ✅ Sí — lo cobra el extracto siguiente, de la compra al pago (§4.2) |
 | Tasa MV cambia ciclo a ciclo | ✅ Sí (1,8895% – 1,9915% en los ciclos vistos) |
 
 ---

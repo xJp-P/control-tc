@@ -2,6 +2,7 @@
 const { cicloDeFecha } = require('./cortes');
 const { hoyLocal } = require('./dates');
 const { fechaPagoProyectada } = require('./fechaPago');
+const { reglasInteresDe } = require('./reglasInteres');
 
 // Cache: tarjeta_id → { esNu, esBancolombia, difiereInteresesCuota1 }
 // Module-level cache survives for the lifetime of the process.
@@ -146,6 +147,7 @@ function fechaPagoDeTarjeta(db, tarjetaId) {
 //                         "Sellar y Renacer" cobra en su cuota 1 (si no, se perdia al reprogramar).
 //   capitalFacturadoPrevio (solo Bancolombia) -> la ultima cuota SELLADA de esa reprogramacion, que
 //                         devenga hasta el pago y lo cobra la cuota 1 de la hija.
+//   reglas             -> como liquida ese banco el interes (helpers/reglasInteres.js), si se midio.
 // null = nada que inyectar (toda tarjeta que no es Bancolombia y no tiene arrastre).
 function extrasDif(db, dif) {
   if (!db || !dif || typeof dif !== 'object') return null;
@@ -169,6 +171,9 @@ function extrasDif(db, dif) {
     }
   }
   if (Number(arrastrado) > 0) out.interesArrastrado = Number(arrastrado);
+  const reglas = tarjetaId != null ? reglasInteresDe(db, Number(tarjetaId)) : null;
+  // La hija de una reprogramacion no nace de una compra sino de un corte: no hay dia de compra que sumar.
+  if (reglas) out.reglas = dif.sin_gracia_cuota1 ? Object.assign({}, reglas, { diaCompra: 0 }) : reglas;
   return Object.keys(out).length ? out : null;
 }
 
@@ -201,8 +206,9 @@ function avanceOpts(db, tarjetaOrId) {
   const info = _bancoInfo(db, tarjetaOrId);
   if (!info.esBancolombia) return undefined;
   // La cuota facturada de un avance tambien devenga hasta el pago (fue la mitad del termino medido).
-  const f = (typeof tarjetaOrId === 'number') ? fechaPagoDeTarjeta(db, tarjetaOrId) : null;
-  return f ? { esBancolombia: true, fechaPagoDe: f } : { esBancolombia: true };
+  if (typeof tarjetaOrId !== 'number') return { esBancolombia: true };
+  const f = fechaPagoDeTarjeta(db, tarjetaOrId), reglas = reglasInteresDe(db, tarjetaOrId);
+  return Object.assign({ esBancolombia: true }, f ? { fechaPagoDe: f } : {}, reglas ? { reglas } : {});
 }
 
 /**

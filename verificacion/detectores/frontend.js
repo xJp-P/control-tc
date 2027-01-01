@@ -1406,7 +1406,8 @@ const F10 = {
 // afirmacion de F11 depende del motor de amortizacion ni de las reglas por banco.
 const F11_CICLO = '2029-06';              // lejano: sin extracto, asi que la visibilidad no oculta nada
 const F11_DIA_CORTE = 30;
-const F11_FECHA = '2029-05-31';           // 30 dias EXACTOS antes del corte -> intl = valor x tasa x 1
+const F11_FECHA = '2029-05-31';           // 31 dias hasta el corte, contando el de la compra
+const F11_PAGO = '2029-07-30';            // y 29 del corte al pago, sin contar ese -> intl = valor x tasa x 2
 
 // Bancolombia + Visa es la unica combinacion donde aplicaIntl es true, que es la condicion de E2.
 const TARJETA_F11 = { nombre: 'F11 TARJETA', banco: 'Bancolombia', franquicia: 'Visa',
@@ -1416,6 +1417,7 @@ function sembrarTerceros(db) {
   const tj = db.prepare("INSERT INTO tarjetas (nombre, banco, franquicia, dia_corte, cupo_total, tasa_mv_avances, estado) VALUES (?,?,?,?,?,?, 'activa')")
     .run(TARJETA_F11.nombre, TARJETA_F11.banco, TARJETA_F11.franquicia, F11_DIA_CORTE, 10000000, 0.02).lastInsertRowid;
   const per = db.prepare("INSERT INTO personas (nombre, color) VALUES ('F11 DEUDOR', '#888888')").run().lastInsertRowid;
+  db.prepare('INSERT INTO fechas_pago_custom (tarjeta_id, ciclo, fecha_pago) VALUES (?,?,?)').run(tj, F11_CICLO, F11_PAGO);
 
   // E1 — diferida de tercero con UNA cuota reembolsada del todo y otra a MEDIAS. Las dos ramas del
   // agregado (cubierta / no cubierta) quedan ejercitadas, y las dos cifras del encabezado salen > 0
@@ -1655,11 +1657,11 @@ const F11 = {
       if (!fIntl || !fParc || !fTot) {
         notas.push('FALLO de sanidad: no se dibujaron las tres filas simples sembradas');
       } else {
-        // E2 — el cruce cubre el capital pero NO el recargo intl (100.000 de 101.000).
+        // E2 — el cruce cubre el capital pero NO el recargo intl (100.000 de 102.000).
         const dIntl = textoDe(celdaDinero(fIntl));
         if (/Recibido/.test(dIntl)) notas.push('FALLO [E2]: la compra internacional se lee "Recibido" con el cruce cubriendo solo el capital -> el recargo intl desaparece de la deuda (defecto de v4.8.2)');
         const faltaIntl = montoTras(dIntl, 'Falta');
-        if (faltaIntl !== 1000) notas.push('FALLO [E2]: deberia faltar el recargo intl ($1.000) y declara ' + (faltaIntl === null ? 'NADA' : '$' + faltaIntl) +
+        if (faltaIntl !== 2000) notas.push('FALLO [E2]: deberia faltar el recargo intl ($2.000) y declara ' + (faltaIntl === null ? 'NADA' : '$' + faltaIntl) +
           ' -> el objetivo del tercero no esta sumando el interes');
         const bIntl = botonesConEstilo(celdaDinero(fIntl));
         if (bIntl.length !== 1 || bIntl[0].atenuado) notas.push('FALLO [E2]: el boton queda atenuado con el cruce incompleto -> no hay forma de poner el resto en efectivo (' + JSON.stringify(bIntl) + ')');
@@ -1960,7 +1962,7 @@ const F11 = {
     // de completarla. F1/F5 no lo ven -es una expresion valida y el simbolo casi no cambia de tamaño-
     // y F8 tampoco, porque siembra su propio `data` y no dibuja esta pestaña.
     // v7.1.0: objetivoTerceroCop resta lo que el banco devolvio; el defecto sigue siendo el capital pelado.
-    const aguja = 'return (c.valor_cop || 0) - rev + Math.round(c.interes_sellado || 0) + calcInteresIntlTercero(c);';
+    const aguja = 'return (c.valor_cop || 0) - rev + Math.round(c.interes_sellado || 0) + interesIntlTercero(c);';
     if (!mutarEnAlgunaPieza(raiz, aguja, 'return (c.valor_cop || 0);')) {
       throw new Error('no se encontro objetivoTerceroCop en la pestaña Terceros');
     }
@@ -3380,6 +3382,22 @@ const F18 = {
       if (otros.length !== 1) F('[D]: solo la cuota que cobra por encima de su periodo lleva interes diferido; hay ' + otros.length + ' celdas llenas');
       if (nodosConClase(det[0], 'ds-seg').length !== 3) F('[D]: el avance del plan deberia tener un segmento por cuota');
     }
+    // [E] El interes de una compra internacional lo cobra el extracto siguiente: se ve en su fila y dice
+    // cuando, pero no suma en este corte. La que cobra este mismo mes (la cuenta de antes) si suma.
+    const intl = (id, desc, x) => Object.assign({ id, fecha: '2026-08-10', descripcion: desc, valor_cop: 100000, estado: 'pendiente', ciclo: '2026-08', notas: null, es_internacional: 1, tasa_intl: 0.02, monto_abonado: 0, monto_bolsillo: 0, persona_id: null }, x);
+    const e2 = dibujarCardResumen(raiz, { diferidas: [], compras: [intl(931, 'INTL DESPUES F18', { interes_intl: 7777, interes_intl_ciclo: '2026-09', monto_bolsillo: 100000, estado: 'bolsillo' }), intl(932, 'INTL ESTE MES F18', { interes_intl: 3333, interes_intl_ciclo: '2026-08' })],
+      data: { interesesComprasIntl: 4444, interesesComprasIntlDe: '2026-07', interesesMesCuotasFinales: 1111 } });
+    const filaDe = t => { let h = null; recorrerArbol(e2.arbol, n => { if (!h && n.type === 'tr' && textoPlano(n).indexOf(t) !== -1) h = n; }); return h ? textoPlano(h) : ''; };
+    const despues = filaDe('INTL DESPUES F18'), ahora = filaDe('INTL ESTE MES F18');
+    cifras.intl = despues.slice(0, 120);
+    if (despues.indexOf('$7.777') === -1 || despues.indexOf('Se cobra en septiembre') === -1) F('[E]: la fila no dice el interes ni que mes lo cobra: "' + despues + '"');
+    if (despues.indexOf('$107.777') !== -1) F('[E]: suma en este corte un interes que cobra el siguiente: "' + despues + '"');
+    if (/Falta/.test(despues)) F('[E]: le pide apartar este mes el interes del siguiente: "' + despues + '"');
+    if (ahora.indexOf('$103.333') === -1 || /Se cobra en/.test(ahora)) F('[E]: el interes que cobra este mismo mes deberia sumar sin nota: "' + ahora + '"');
+    const todo = textoPlano(e2.arbol);
+    if (!/internacional(es)? de julio/.test(todo)) F('[E]: el panel no dice de que mes son las compras cuyo interes cobra este extracto');
+    if (todo.split('Última cuota de planes terminados').length !== 3) F('[E]: la ultima cuota de los planes terminados tiene que verse en el pago minimo y en los intereses');
+
     const orden = (tDif.hijos || []).reduce((a, h) => a.concat(h), []).filter(h => h && h.type === 'tbody').reduce((a, t) => a.concat(t.hijos), []);
     const planos = []; (function ap(x) { if (Array.isArray(x)) x.forEach(ap); else if (x) planos.push(x); })(orden);
     const i = planos.findIndex(n => n.type === 'tr' && textoPlano(n).indexOf('PLAN ACTIVO F18') !== -1 && !(n.props.className || '').includes('tb-det'));
@@ -5836,7 +5854,7 @@ const F37 = {
       f36Congelar(raiz);
       await conApp(raiz, 'F37', async (port, db) => {
         const S = f36Sembrar(db, 'F37', { monto: 600000, n: 6 });   // julio a diciembre: el interes final cae en enero
-        db.prepare("INSERT INTO fechas_pago_custom (tarjeta_id, ciclo, fecha_pago) VALUES (?, '2026-12', '2027-01-14')").run(S.T);
+        db.prepare("INSERT INTO fechas_pago_custom (tarjeta_id, ciclo, fecha_pago) VALUES (?, '2026-12', '2027-01-15')").run(S.T);   // 15 dias sin contar el del pago
         const cr = (await pedir(port, 'POST', '/api/saldos-favor', { persona_id: S.P, monto: 5000 })).j;
         const compras = (await pedir(port, 'GET', '/api/terceros?tarjeta_id=' + S.T)).j;
         const saldos = (await pedir(port, 'GET', '/api/saldos-favor')).j;
@@ -5935,6 +5953,9 @@ const F38 = {
       chk('lo que ya va en los intereses', f.verde && /−\$300 ya está en los intereses/.test(f.todo), 'suma otra vez lo que ya esta en los intereses: "' + f.suma + '"');
       const k = pintar([interes, fila(0, { tipo: 'tasa_plan_distinta', dentro_de_intereses: true, descripcion: 'El banco cobra "TIENDA" del 2029-10-24 a otra tasa.' })]);
       chk('sin impacto propio', k.verde && /Ya está en los intereses/.test(k.todo) && !/Sin impacto/.test(k.todo), 'una tasa distinta cuyo interes ya esta contado dice otra cosa');
+      // El interes de una compra internacional lo cobra el extracto siguiente: no explica nada de este.
+      const sig = pintar([interes, fila(0, { tipo: 'clasificacion_incorrecta', efecto_mes_siguiente: -700 })]);
+      chk('lo que cobra el mes siguiente', sig.verde && /Afecta a abril/.test(sig.todo) && !/Ya está en los intereses/.test(sig.todo), 'un renglon que mueve el mes siguiente no lo dice');
       chk('fecha corta', /del 24 oct a otra tasa/.test(k.todo) && !/2029-10-24/.test(k.todo), 'la fecha sale como la guarda la base');
       // "Marcar como internacional" mas "Descartar" no caben en una linea: sin salto, el boton se monta sobre el impacto.
       chk('los botones no tapan el monto', /\.ia-dif \.acc \{[^}]*flex-wrap: wrap/.test(leer(path.join(raiz, 'public', 'index.html'))), 'los botones de la fila no saltan de linea');
@@ -5949,7 +5970,7 @@ const F38 = {
       chk('reparto de la IA', /Cómo los reparte la IA:.*Quince dias de la cuota anterior/.test(j.todo), 'se pierde lo que dijo la IA de los intereses');
     } catch (e) { notas.push('FALLO dibujando el resultado: ' + e.message); }
     cifras.comprobaciones = ok + '/' + total;
-    if (total < 18) notas.push('FALLO: solo corrieron ' + total + ' comprobaciones de 18');
+    if (total < 19) notas.push('FALLO: solo corrieron ' + total + ' comprobaciones de 19');
     return resultado(notas.length === 0, cifras, notas);
   },
 };

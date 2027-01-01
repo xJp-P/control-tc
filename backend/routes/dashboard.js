@@ -1,12 +1,13 @@
 // backend/routes/dashboard.js — /api/dashboard
 const { Router } = require('express');
-const { hoyLocal, daysBetween, addDays } = require('../helpers/dates');
+const { hoyLocal, addDays } = require('../helpers/dates');
 const { calcularAmortizacionAvance } = require('../engine/amortizacion');
 const { calcularAmortizacionDiferida } = require('../engine/amortizacion');
 const { calcExtracto } = require('../engine/extracto');
 const { minimoEfectivo } = require('../helpers/extractoOficial');
 const { creditosDeTarjeta, cicloAnterior } = require('../helpers/creditoReverso');
-const { nuOptsDif, avanceOpts, isDualExtracto, aplicaIntInternacional } = require('../helpers/banco');
+const { nuOptsDif, avanceOpts, isDualExtracto } = require('../helpers/banco');
+const { costoIntlDeCompra, interesesIntlDelCiclo } = require('../helpers/interesIntl');
 const { fechaPagoProyectada, esBancolombiaVisa } = require('../helpers/fechaPago');
 const { interesColaCuotasFinales } = require('../engine/colaCuotaFacturada');
 const { deudaDiferidaTercero, interesFinalTercero } = require('../helpers/deudaTercero');
@@ -31,18 +32,16 @@ module.exports = function(db) {
       : " AND tarjeta_id IN (SELECT id FROM tarjetas WHERE estado='activa')";
     const tjParams = tarjeta_id ? [tarjeta_id] : [];
 
-    let diaCorte = 30, diaPago = 16, esRappiDash = false, dualExtractoDash = false, tasaIntlGlobal = 0.01911, aplicaIntlDash = false;
+    let diaCorte = 30, diaPago = 16, esRappiDash = false, dualExtractoDash = false;
     let tjDash = null;
     if (tarjeta_id) {
-      const tj = db.prepare('SELECT dia_corte, dia_pago, banco, franquicia, tasa_mv_avances FROM tarjetas WHERE id=?').get(tarjeta_id);
+      const tj = db.prepare('SELECT dia_corte, dia_pago, banco, franquicia FROM tarjetas WHERE id=?').get(tarjeta_id);
       tjDash = tj || null;
       if (tj) {
         diaCorte = tj.dia_corte;
         diaPago = tj.dia_pago || 16;
         esRappiDash = tj.banco && (tj.banco.toLowerCase().includes('rappi') || tj.banco.toLowerCase().includes('davivienda'));
         dualExtractoDash = isDualExtracto(tj.franquicia);
-        aplicaIntlDash = aplicaIntInternacional(tj.banco, tj.franquicia);
-        if (tj.tasa_mv_avances) tasaIntlGlobal = tj.tasa_mv_avances;
       }
     }
 
@@ -119,12 +118,8 @@ module.exports = function(db) {
         COALESCE(c.es_internacional, 0) as es_internacional, c.tasa_intl,
         COALESCE(c.interes_sellado, 0) as interes_sellado,
         COALESCE(c.monto_bolsillo, 0) as bolsillo,
-        COALESCE(c.monto_reversado, 0) as reversado,
-        t.dia_corte as tarjeta_dia_corte,
-        COALESCE(t.tasa_mv_avances, 0.01911) as tarjeta_tasa_intl,
-        t.franquicia as tarjeta_franquicia,
-        t.banco as tarjeta_banco
-      FROM compras c JOIN personas p ON c.persona_id = p.id JOIN tarjetas t ON c.tarjeta_id = t.id
+        COALESCE(c.monto_reversado, 0) as monto_reversado
+      FROM compras c JOIN personas p ON c.persona_id = p.id
       WHERE c.tercero_pagado = 0 AND COALESCE(c.anulada, 0) = 0${tjFilter}
     `).all(...tjParams);
     const meDebenMap = {};
@@ -146,20 +141,9 @@ module.exports = function(db) {
         // asimetría preexistente a propósito: unificarla sería otro cambio, ajeno a este feature.)
         pendiente = c.valor_cop + c.interes_sellado - c.bolsillo;
         // Reverso (v7.1.0): lo que devolvio el banco ya no lo debe el tercero; uno TOTAL lo deja en cero.
-        if (c.reversado > 0 && c.reversado >= c.valor_cop) return;
-        pendiente -= c.reversado;
-        if (c.es_internacional && c.ciclo) {
-          const cDiaCorte = tarjeta_id ? diaCorte : (c.tarjeta_dia_corte || 30);
-          const cTasaIntl = tarjeta_id ? tasaIntlGlobal : (c.tarjeta_tasa_intl || 0.01911);
-          const cAplicaIntl = tarjeta_id ? aplicaIntlDash : aplicaIntInternacional(c.tarjeta_banco, c.tarjeta_franquicia);
-          if (cAplicaIntl) {
-            const [yr, mo] = c.ciclo.split('-').map(Number);
-            const lastDay = new Date(yr, mo, 0).getDate();
-            const fCorte = new Date(yr, mo - 1, Math.min(cDiaCorte, lastDay)).toISOString().slice(0, 10);
-            const dias = daysBetween(c.fecha, fCorte);
-            if (dias > 0) pendiente += Math.round(c.valor_cop * (c.tasa_intl != null ? c.tasa_intl : cTasaIntl) * (dias / 30));
-          }
-        }
+        if (c.monto_reversado > 0 && c.monto_reversado >= c.valor_cop) return;
+        pendiente -= c.monto_reversado;
+        pendiente += costoIntlDeCompra(db, c).interes;
         // USD: para compras 1 cuota Mastercard/Amex, valor_cop = 0 y valor_usd > 0.
         if (c.valor_usd && c.valor_usd > 0) pendienteUsd = c.valor_usd;
       }
@@ -317,63 +301,21 @@ module.exports = function(db) {
     const comprasUsdCiclo = db.prepare("SELECT COALESCE(SUM(valor_usd),0) as totalUsd, COALESCE(SUM(valor_cop - COALESCE(monto_abonado,0)),0) as totalCop FROM compras WHERE ciclo=? AND estado NOT IN ('pagado','diferida') AND valor_usd IS NOT NULL AND valor_usd > 0" + tjFilter).get(cicloActual, ...tjParams);
     const comprasCopCiclo = db.prepare("SELECT COALESCE(SUM(valor_cop - COALESCE(monto_abonado,0)),0) as totalCop FROM compras WHERE ciclo=? AND estado NOT IN ('pagado','diferida') AND (valor_usd IS NULL OR valor_usd = 0)" + tjFilter).get(cicloActual, ...tjParams);
 
-    // interesesComprasIntl es la suma TOTAL (personal + tercero) — alimenta el card "Intereses del Mes".
-    // interesesComprasIntlPersonal es solo la porción de compras sin persona_id — alimenta "Deuda Personal".
-    let interesesComprasIntl = 0, interesesComprasIntlPersonal = 0, interesesComprasUsdDash = 0;
-    if (tarjeta_id) {
-      const tjIntl = db.prepare('SELECT tasa_mv_avances FROM tarjetas WHERE id=?').get(tarjeta_id);
-      const tasaIntl = tjIntl ? tjIntl.tasa_mv_avances : 0.01911;
-      const [anio, mes] = cicloActual.split('-').map(Number);
-      const lastDayCorte = new Date(anio, mes, 0).getDate();
-      const fechaCorteCiclo = new Date(anio, mes - 1, Math.min(diaCorte, lastDayCorte)).toISOString().slice(0, 10);
-
-      if (dualExtractoDash) {
-        // Mastercard / Amex: las compras USD a 1 cuota NO devengan intereses si se pagan
-        // al vencimiento. Solo se generan intereses cuando hay diferida (>1 cuota) — manejado
-        // por el motor de diferidas — o saldo revolvente del mes anterior — pendiente.
-        // Antes hacíamos `valor_usd × tasa × días/30` lo cual sobre-estimaba.
-        interesesComprasUsdDash = 0;
-      } else if (aplicaIntlDash) {
-        // Solo tarjetas que aplican (Bancolombia Visa por ahora) cobran interés sobre intl en COP.
-        const queryInteres = "SELECT fecha, valor_cop, COALESCE(monto_abonado,0) as monto_abonado, persona_id, tasa_intl FROM compras WHERE ciclo=? AND estado NOT IN ('pagado','diferida') AND (es_internacional=1 OR (valor_usd IS NOT NULL AND valor_usd > 0))" + tjFilter;
-        const comprasIntlCiclo = db.prepare(queryInteres).all(cicloActual, ...tjParams);
-        comprasIntlCiclo.forEach(c => {
-          const saldo = c.valor_cop - c.monto_abonado;
-          if (saldo <= 0) return;
-          const dias = daysBetween(c.fecha, fechaCorteCiclo);
-          if (dias <= 0) return;
-          const interes = saldo * (c.tasa_intl != null ? c.tasa_intl : tasaIntl) * (dias / 30);
-          interesesComprasIntl += interes;
-          if (!c.persona_id) interesesComprasIntlPersonal += interes;
-        });
-        interesesComprasIntl = Math.round(interesesComprasIntl);
-        interesesComprasIntlPersonal = Math.round(interesesComprasIntlPersonal);
-      }
-    } else {
-      // Global: calcula intereses intl por tarjeta solo donde aplica (Bancolombia Visa).
-      const tarjetasGlobal = db.prepare("SELECT id, tasa_mv_avances, dia_corte, banco, franquicia FROM tarjetas WHERE estado='activa'").all();
-      tarjetasGlobal.forEach(tj => {
-        if (!aplicaIntInternacional(tj.banco, tj.franquicia)) return;
-        const tasaIntl = tj.tasa_mv_avances || 0.01911;
-        const [anio, mes] = cicloActual.split('-').map(Number);
-        const lastDayTj = new Date(anio, mes, 0).getDate();
-        const fechaCorteTj = new Date(anio, mes - 1, Math.min(tj.dia_corte, lastDayTj)).toISOString().slice(0, 10);
-        const comprasIntlGlobal = db.prepare(
-          "SELECT fecha, valor_cop, COALESCE(monto_abonado,0) as monto_abonado, persona_id, tasa_intl FROM compras WHERE ciclo=? AND estado NOT IN ('pagado','diferida') AND (es_internacional=1 OR (valor_usd IS NOT NULL AND valor_usd > 0)) AND tarjeta_id=?"
-        ).all(cicloActual, tj.id);
-        comprasIntlGlobal.forEach(c => {
-          const saldo = c.valor_cop - c.monto_abonado;
-          if (saldo <= 0) return;
-          const dias = daysBetween(c.fecha, fechaCorteTj);
-          if (dias <= 0) return;
-          const interes = saldo * (c.tasa_intl != null ? c.tasa_intl : tasaIntl) * (dias / 30);
-          interesesComprasIntl += interes;
-          if (!c.persona_id) interesesComprasIntlPersonal += interes;
-        });
-      });
-      interesesComprasIntl = Math.round(interesesComprasIntl);
-      interesesComprasIntlPersonal = Math.round(interesesComprasIntlPersonal);
-    }
+    // Interés internacional y cola de los planes terminados que cobra este extracto: las MISMAS cuentas que
+    // suma calcExtracto, para que Resumen, Pagos y esta card no difieran. En la vista global, las activas.
+    //   interesesComprasIntl         total (personal + tercero): card "Intereses del Mes" y pago mínimo.
+    //   interesesComprasIntlPersonal solo las compras sin persona_id: "Deuda Personal".
+    // En las duales (MC/Amex) las compras en dólares a una cuota no devengan si se pagan al vencimiento.
+    const tarjetasVista = tarjeta_id ? [Number(tarjeta_id)] : db.prepare("SELECT id FROM tarjetas WHERE estado='activa'").all().map(t => t.id);
+    let interesesComprasIntl = 0, interesesComprasIntlPersonal = 0, interesesMesCola = 0, interesIntlDe = null;
+    const interesesComprasUsdDash = 0;
+    tarjetasVista.forEach(id => {
+      const intl = interesesIntlDelCiclo(db, id, cicloActual);
+      interesesComprasIntl += intl.total;
+      interesesComprasIntlPersonal += intl.personal;
+      if (intl.total > 0 && intl.origen !== cicloActual) interesIntlDe = intl.origen;
+      interesesMesCola += interesColaCuotasFinales(db, id, cicloActual).total;
+    });
 
     let pagoMinimoUsdDash = 0, deudaUsdDash = 0;
     if (dualExtractoDash) {
@@ -423,7 +365,7 @@ module.exports = function(db) {
     // Card "Pago Minimo": si el extracto de ese ciclo ya se concilio, manda la cifra del banco
     // (v5.7.0). Sin esto la card mostraba el estimado y contradecia a la pestana Pagos.
     let pagoMinimoBruto = minimoEfectivo(db, tarjeta_id, cicloActual,
-      comprasPendientesCiclo.total + cuotasCorte + interesesComprasIntl);
+      comprasPendientesCiclo.total + cuotasCorte + interesesComprasIntl + interesesMesCola);
     let pagoMinimo = Math.max(0, pagoMinimoBruto - montoPagadoExtractoCiclo);
 
     let comprasCicloHistorico = null;
@@ -561,25 +503,16 @@ module.exports = function(db) {
     const saldoBolsilloUsd = Math.max(0, Math.round((saldoBolsilloUsdBruto - saldoBolsilloUsdAbonado) * 100) / 100);
     // Intereses del mes USD: suma de intereses USD de diferidas + revolving USD (= 0 por ahora).
     const interesesMesUsd = Math.round((interesesMesDiferidasUsd + interesesComprasUsdDash) * 100) / 100;
-    // Interes de la ultima cuota de los planes que terminaron el ciclo anterior: la MISMA cola que suma
-    // calcExtracto (engine/colaCuotaFacturada.js), para que esta card y el pago minimo no difieran.
-    const tarjetasCola = tarjeta_id ? [Number(tarjeta_id)] : db.prepare("SELECT id FROM tarjetas WHERE estado='activa'").all().map(t => t.id);
-    const interesesMesCola = tarjetasCola.reduce((s, id) => s + interesColaCuotasFinales(db, id, cicloActual).total, 0);
-
     // Me Deben Corte: lo que cada tercero debe en este ciclo. Resta abono del tercero y bolsillo del usuario.
     const meDebenCorteMap = {};
     const meDebenCorte1Cuota = db.prepare(`
-      SELECT c.persona_id, p.nombre, p.color, c.valor_cop, c.valor_usd, c.fecha,
+      SELECT c.tarjeta_id, c.ciclo, c.persona_id, p.nombre, p.color, c.valor_cop, c.valor_usd, c.fecha,
         COALESCE(c.es_internacional, 0) as es_internacional, c.tasa_intl,
         COALESCE(c.tercero_monto_abonado, 0) as abono,
         COALESCE(c.interes_sellado, 0) as interes_sellado,
         COALESCE(c.monto_bolsillo, 0) as bolsillo,
-        COALESCE(c.monto_reversado, 0) as reversado,
-        t.dia_corte as tarjeta_dia_corte,
-        COALESCE(t.tasa_mv_avances, 0.01911) as tarjeta_tasa_intl,
-        t.franquicia as tarjeta_franquicia,
-        t.banco as tarjeta_banco
-      FROM compras c JOIN personas p ON c.persona_id = p.id JOIN tarjetas t ON c.tarjeta_id = t.id
+        COALESCE(c.monto_reversado, 0) as monto_reversado
+      FROM compras c JOIN personas p ON c.persona_id = p.id
       WHERE c.tercero_pagado = 0 AND COALESCE(c.anulada, 0) = 0 AND c.estado != 'diferida' AND c.ciclo = ?${tjFilter}
     `).all(cicloActual, ...tjParams);
     meDebenCorte1Cuota.forEach(r => {
@@ -590,20 +523,9 @@ module.exports = function(db) {
       // hace al final, igual que en la card "Me Deben" (histórica).
       // + interes_sellado: en una cuota SELLADA por reprogramación de saldo el tercero debe capital + el
       // interés que el banco facturó por esa cuota. NULL→0 en el resto de compras → sin regresión.
-      if (r.reversado > 0 && r.reversado >= r.valor_cop) return;   // reverso total: no debe nada
-      let pendiente = r.valor_cop + r.interes_sellado - r.abono - r.bolsillo - r.reversado;
-      if (r.es_internacional && r.fecha) {
-        const rDiaCorte = tarjeta_id ? diaCorte : (r.tarjeta_dia_corte || 30);
-        const rTasaIntl = tarjeta_id ? tasaIntlGlobal : (r.tarjeta_tasa_intl || 0.01911);
-        const rAplicaIntl = tarjeta_id ? aplicaIntlDash : aplicaIntInternacional(r.tarjeta_banco, r.tarjeta_franquicia);
-        if (rAplicaIntl) {
-          const [yr, mo] = cicloActual.split('-').map(Number);
-          const lastDay = new Date(yr, mo, 0).getDate();
-          const fCorte = new Date(yr, mo - 1, Math.min(rDiaCorte, lastDay)).toISOString().slice(0, 10);
-          const dias = daysBetween(r.fecha, fCorte);
-          if (dias > 0) pendiente += Math.round(r.valor_cop * (r.tasa_intl != null ? r.tasa_intl : rTasaIntl) * (dias / 30));
-        }
-      }
+      if (r.monto_reversado > 0 && r.monto_reversado >= r.valor_cop) return;   // reverso total: no debe nada
+      let pendiente = r.valor_cop + r.interes_sellado - r.abono - r.bolsillo - r.monto_reversado;
+      pendiente += costoIntlDeCompra(db, r).interes;
       pendiente = Math.max(0, pendiente);
       const pendienteUsd = (r.valor_usd && r.valor_usd > 0) ? r.valor_usd : 0;
       if (pendiente <= 0 && pendienteUsd <= 0) return;
@@ -701,6 +623,7 @@ module.exports = function(db) {
       interesesMesAvances: Math.round(interesesMesAvances * 100) / 100,
       interesesMesDiferidas: Math.round(interesesMesDiferidas * 100) / 100,
       interesesComprasIntl: Math.round(interesesComprasIntl),
+      interesesComprasIntlDe: interesIntlDe,   // el mes de esas compras, si no es este (null si lo es)
       dualExtracto: dualExtractoDash,
       interesesComprasUsd: interesesComprasUsdDash,
       interesesMesUsd: interesesMesUsd,

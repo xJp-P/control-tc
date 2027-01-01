@@ -463,13 +463,21 @@ function quitarPartesDeIntereses(resu, diferencia, impacto, partes) {
   return quitados;
 }
 // Una compra mal clasificada o con otra tasa internacional cambia el interes: su plata ya esta en el renglon de
-// intereses. Se marca para que la pantalla no la sume otra vez.
-function marcarDentroDeIntereses(resu) {
+// intereses. Se marca para que la pantalla no la sume otra vez. La que cobra el extracto SIGUIENTE no esta ahi.
+function marcarDentroDeIntereses(resu, mv) {
+  const intl = mv && mv.desglose_intereses && mv.desglose_intereses.intl_compras;
+  const despues = !!(intl && intl.hechas_en < mv.ciclo);
   let n = 0;
-  (resu.discrepancias || []).forEach(d => { if (d && DENTRO_DE_INTERESES.includes(d.tipo)) { d.dentro_de_intereses = true; n++; } });
+  (resu.discrepancias || []).forEach(d => {
+    if (!d || !DENTRO_DE_INTERESES.includes(d.tipo) || d.efecto_mes_siguiente != null) return;
+    if (despues) { d.impacto_pago_minimo = 0; return; }
+    d.dentro_de_intereses = true; n++;
+  });
   return n;
 }
-const enLetras = (f) => Number(String(f).slice(8, 10)) + ' de ' + ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][Number(String(f).slice(5, 7)) - 1];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const mesDe = (ciclo) => MESES[Number(String(ciclo).slice(5, 7)) - 1];
+const enLetras = (f) => Number(String(f).slice(8, 10)) + ' de ' + mesDe(f);
 // Por que el interes del periodo de la app no es el del banco. La app NO usa meses fijos: cuenta los dias entre
 // SUS cortes (siempre el mismo dia del mes), y el banco corre el suyo cuando cae en viernes o sabado. Solo se
 // afirma si los dias explican de verdad la diferencia; si no, no se inventa una causa.
@@ -519,10 +527,11 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco, porCompra) 
   const partesIa = quitarPartesDeIntereses(resu, difMinimo, impacto, [impacto].concat(impreso != null ? [impreso, banco - impreso, impreso - app] : []));
   const c = dg.componentes || {};
   const fp = dg.cuota_facturada;
+  const intlDe = dg.intl_compras && dg.intl_compras.hechas_en;
   const partes = [
     ['periodo', c.periodo], ['cuota facturada hasta el pago' + (fp && fp.devenga_hasta ? ' (' + fp.devenga_hasta + ')' : ''), c.cuota_facturada_hasta_pago],
     ['interes diferido de cuotas 1', c.interes_cuota1_diferido], ['arrastre de reprogramaciones', c.arrastre_reprogramacion],
-    ['ultima cuota de planes terminados', c.cola_ultima_cuota], ['intl de compras 1/1', c.intl_compras_1_1],
+    ['ultima cuota de planes terminados', c.cola_ultima_cuota], ['compras internacionales' + (intlDe ? ' de ' + mesDe(intlDe) : ''), c.intl_compras_1_1],
   ].filter(p => Math.round(Number(p[1]) || 0) !== 0).map(p => p[0] + ' ' + fmt(p[1]));
   // 1) Dias de periodo: si el banco corto otro dia, su periodo tiene otros dias que la app no cuenta.
   const dias = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
@@ -548,14 +557,11 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco, porCompra) 
   if (Math.abs(resto) < UMBRAL_SEVERIDAD_MEDIA) lectura += (textoCorte ? 'Descontado eso, la' : 'La') + ' diferencia (' + fmt(Math.abs(resto)) + ') esta dentro del margen del modelo.';
   else {
     const abonos = (fp && Array.isArray(fp.abonos_al_extracto_anterior)) ? fp.abonos_al_extracto_anterior.filter(a => fp.devenga_hasta && a.fecha < fp.devenga_hasta) : [];
-    const desfase = dg.intl_desfase ? Math.abs((dg.intl_desfase.de_este_ciclo_segun_app || 0) - (dg.intl_desfase.del_ciclo_anterior || 0)) : 0;
     const base = (textoCorte ? 'Descontado eso, quedan ' : 'Quedan ') + fmt(Math.abs(resto)) + (resto > 0 ? ' que el banco cobra de mas' : ' que el banco cobra de menos');
     if (abonos.length && resto < 0) {
       // Medido en oct-2026 (investigacion/interes_bancolombia/veredicto_interes.js): un abono parcial
       // SI apaga parte de la cuota facturada, pero no toda; el orden exacto aun no se identifica.
       lectura += base + ': el extracto anterior tuvo abonos antes del ' + fp.devenga_hasta + ', y el banco descuenta parte de la cuota facturada con cada abono (medido, la app aun no lo modela).';
-    } else if (desfase > 0 && Math.abs(resto) <= desfase + 1) {
-      lectura += base + ': es del tamano del desfase del intl entre ciclos.';
     } else {
       lectura += base + ' sin causa identificada por la app.';
     }
@@ -666,7 +672,11 @@ function fechaDeLinea(m) {
 // sumaban miles de pesos de interes que el banco no cobra, y la IA no lo vio.
 // Solo para tarjetas donde la bandera intl cobra interes (aplicaIntInternacional). Propone una accion
 // (marcar_nacional / marcar_internacional) que actua sobre TODAS las partes de una compra dividida.
-function detectarClasificacionIntl(cruce, sobrantes, mv, fechaCorte) {
+// Ese interes NO esta en este extracto (v7.2.0): el banco lo cobra en el SIGUIENTE. Por eso no explica nada del
+// minimo que se concilia: va en `efecto_mes_siguiente`, con el mes que lo cobra.
+// `costoDe(compra_id, tasa)`: { interes, ciclo } que la app le calcula a esa compra como internacional, con la
+// tasa dada (null = la que ya tiene). Es la misma cuenta que hara al aplicar la accion (helpers/interesIntl.js).
+function detectarClasificacionIntl(cruce, sobrantes, mv, costoDe) {
   const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CO');
   const porId = new Map(((mv && mv.compras) || []).map(c => [String(c.id), c]));
   const casos = [];
@@ -690,27 +700,22 @@ function detectarClasificacionIntl(cruce, sobrantes, mv, fechaCorte) {
     const valor = partes.reduce((s, p) => s + (Number(p.total) || 0), 0);
     const desc = partes[0].descripcion;
     const dividida = partes.length > 1 ? ' Es una compra dividida: se corrigen sus ' + partes.length + ' partes.' : '';
-    if (!bancoIntl) {
-      const interes = partes.reduce((s, p) => s + (Number(p.interes_intl) || 0), 0);
-      out.push({
-        tipo: 'clasificacion_incorrecta',
-        descripcion: 'El banco cobra "' + desc + '" al 0%: es nacional. La app la tiene como internacional y le suma ' + fmt(interes) + ' de interes que el banco no cobra.' + dividida,
-        valor_extracto: Math.round(m.monto), valor_app: Math.round(valor), compra_id: ids[0], compra_ids: ids,
-        impacto_pago_minimo: Math.round(interes), severidad: 'media', determinista: true,
-        accion_sugerida: { operacion: 'marcar_nacional', parametros: { compra_ids: ids } },
-      });
-    } else {
-      const tasa = Number(m.tasa_extracto);
-      const dias = p => fechaCorte ? Math.max(0, Math.round((new Date(fechaCorte + 'T12:00:00') - new Date(String(p.fecha).slice(0, 10) + 'T12:00:00')) / 86400000)) : 0;
-      const falta = partes.reduce((s, p) => s + (Number(p.total) || 0) * tasa * dias(p) / 30, 0);
-      out.push({
-        tipo: 'clasificacion_incorrecta',
-        descripcion: 'El banco cobra "' + desc + '" con ' + (tasa * 100).toFixed(4).replace('.', ',') + '% mensual: es internacional y acumula interes. La app la tiene como nacional y le faltan unos ' + fmt(falta) + '.' + dividida,
-        valor_extracto: Math.round(m.monto), valor_app: Math.round(valor), compra_id: ids[0], compra_ids: ids,
-        impacto_pago_minimo: -Math.round(falta), severidad: 'media', determinista: true,
-        accion_sugerida: { operacion: 'marcar_internacional', parametros: { compra_ids: ids, tasa_intl: tasa } },
-      });
-    }
+    const tasa = bancoIntl ? Number(m.tasa_extracto) : null;
+    const costos = partes.map(p => costoDe(p.id, tasa));
+    const interes = costos.reduce((s, x) => s + x.interes, 0), cobra = costos[0].ciclo;
+    const despues = cobra > mv.ciclo, mes = mesDe(cobra);
+    const signo = bancoIntl ? -1 : 1;                    // + la app cobra de mas, - de menos
+    out.push({
+      tipo: 'clasificacion_incorrecta',
+      descripcion: (!bancoIntl
+        ? 'El banco cobra "' + desc + '" al 0%: es nacional. La app la tiene como internacional y ' + (despues ? 'le sumaría ' + fmt(interes) + ' de interés en el extracto de ' + mes : 'le suma ' + fmt(interes) + ' de interés') + ' que el banco no cobra.'
+        : 'El banco cobra "' + desc + '" con ' + (tasa * 100).toFixed(4).replace('.', ',') + '% mensual: es internacional. La app la tiene como nacional'
+          + (despues ? '. Su interés, unos ' + fmt(interes) + ', lo cobra el extracto de ' + mes + ', no este.' : ' y le faltan unos ' + fmt(interes) + ' de interés.')) + dividida,
+      valor_extracto: Math.round(m.monto), valor_app: Math.round(valor), compra_id: ids[0], compra_ids: ids,
+      impacto_pago_minimo: despues ? 0 : signo * interes, ...(despues ? { efecto_mes_siguiente: signo * interes } : {}),
+      severidad: severidadPorMonto(interes), determinista: true,
+      accion_sugerida: { operacion: bancoIntl ? 'marcar_internacional' : 'marcar_nacional', parametros: bancoIntl ? { compra_ids: ids, tasa_intl: tasa } : { compra_ids: ids } },
+    });
   });
   return out;
 }
@@ -718,8 +723,8 @@ function detectarClasificacionIntl(cruce, sobrantes, mv, fechaCorte) {
 // ── La fecha de un plan NUEVO que la app y el banco tienen distinta ─────────────────────────────────
 // Con la gracia de Bancolombia, el interes de la cuota 1 corre desde la fecha del plan hasta el primer
 // corte y lo cobra la cuota 2: cada dia de diferencia es plata del mes siguiente (en un plan grande de
-// oct-2026, tres dias eran miles de pesos). Si el banco cuenta desde la compra o desde la
-// financiacion NO esta medido todavia (directriz 2), asi que es un AVISO con la cifra, no una accion.
+// oct-2026, tres dias eran miles de pesos). Medido despues en el extracto siguiente (v7.2.0): el banco cuenta
+// desde SU fecha, la que imprime en la linea. Es un aviso con la cifra, no una accion.
 // `planesNuevos`: Map compra_id -> { monto, tasa } de los planes cuyo primer corte cae en este ciclo.
 function detectarFechasPlanes(cruce, sobrantes, planesNuevos) {
   const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CO');
@@ -741,9 +746,10 @@ function detectarFechasPlanes(cruce, sobrantes, planesNuevos) {
       tipo: 'fecha_corrida',
       descripcion: 'Plan nuevo "' + (m.descripcion_app || m.descripcion_extracto || '') + '": la app lo fecha el ' + fa + ' y el banco el ' + fe + ' (' + Math.abs(d) + ' dia(s) '
         + (d > 0 ? 'despues' : 'antes') + '). El interes de su cuota 1 cuenta desde esa fecha y lo cobra la cuota 2: son unos ' + fmt(efecto) + ' el mes que viene. '
-        + 'Aun no esta medido si el banco cuenta desde la compra o desde la financiacion.',
+        + 'El banco cuenta desde la suya.',
       severidad: severidadPorMonto(efecto), compra_id: partes[0], compra_ids: partes, fecha_app: fa, fecha_extracto: fe,
-      efecto_mes_siguiente: Math.round(efecto) * (d > 0 ? -1 : 1),
+      // Mismo signo que impacto_pago_minimo: si el banco empieza despues, la app va a cobrar de MAS.
+      efecto_mes_siguiente: Math.round(efecto) * (d > 0 ? 1 : -1),
       accion_sugerida: { operacion: 'ninguna', parametros: {} },
     });
   });

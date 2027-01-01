@@ -15,15 +15,16 @@ const { calcExtracto } = require('../engine/extracto');
 const { nuOptsDif, esBancolombiaBank, fechaPagoDeTarjeta } = require('./banco');
 const { minimoEfectivo } = require('./extractoOficial');
 const { addMonths } = require('./dates');
+const { SQL_TASAS_DEL_MES } = require('./reglasInteres');
 
 const MAX_OPCIONES = 8;
 
 // Copia de la BD en memoria: esquema y filas, leídos con SELECT por la conexión que ya está abierta (así
 // incluye lo que siga en el WAL). NO usar db.serialize(): devuelve memoria externa, que el sandbox de V8 de
 // Electron prohíbe, y tumba el PROCESO entero, sin excepción que capturar (medido, dic-2026, Electron 33).
-// `db.constructor` es la clase Database de better-sqlite3 que ya abrió la BD real. El historial va vacío:
-// es la tabla más larga y ningún cálculo lo lee.
-const SIN_FILAS = new Set(['historial']);
+// `db.constructor` es la clase Database de better-sqlite3 que ya abrió la BD real. Del historial, la tabla más
+// larga, solo van las últimas tasas publicadas de cada mes: son las únicas filas que lee un cálculo.
+const SOLO_FILAS = { historial: 'id IN (' + SQL_TASAS_DEL_MES + ')' };
 function copiaEnMemoria(db) {
   const mem = new db.constructor(':memory:');
   try {
@@ -32,9 +33,8 @@ function copiaEnMemoria(db) {
     mem.transaction(() => {
       objetos.filter(o => o.type === 'table').forEach(o => {
         mem.exec(o.sql);
-        if (SIN_FILAS.has(o.name)) return;
         const nombre = '"' + o.name.replace(/"/g, '""') + '"';
-        const filas = db.prepare('SELECT * FROM ' + nombre).raw().all();
+        const filas = db.prepare('SELECT * FROM ' + nombre + (SOLO_FILAS[o.name] ? ' WHERE ' + SOLO_FILAS[o.name] : '')).raw().all();
         if (!filas.length) return;
         const insertar = mem.prepare('INSERT INTO ' + nombre + ' VALUES (' + filas[0].map(() => '?').join(',') + ')');
         filas.forEach(f => insertar.run(f));
@@ -68,7 +68,7 @@ function filasDelPlan(db, dif, desde, corrido, totalPlan) {
       },
     };
   });
-  const fin = interesFinalDeTabla(tabla, dif.tasa_mv, opts && opts.fechaPagoDe);
+  const fin = interesFinalDeTabla(tabla, dif.tasa_mv, opts);
   if (fin && Math.round(fin.interes) > 0) {
     const corte = addMonths(dif.fecha_primer_corte, tabla.length), total = Math.round(fin.interes);
     filas.push({ interes_final: true, ciclo: fin.ciclo, corte, limite: limite(corte), capital: 0, interes: total, total });

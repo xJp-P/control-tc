@@ -150,7 +150,7 @@ function Pagos({ tarjeta, onDataChange }) {
   const m2 = (key, texto) => e('span', { key, className: 'm2 ds-num' }, texto);
   const m3 = (key, texto) => e('span', { key, className: 'm3 ds-num' }, texto);
   const conCentavos = n => { const s = fmtCOPDec(n), i = s.lastIndexOf(','); return i < 0 ? s : [s.slice(0, i), e('span', { key: 'c', className: 'c' }, s.slice(i))]; };
-  const SERIES = [['compras', 'Compras', 'var(--s-compras)'], ['diferidas_total', 'Diferidas', 'var(--s-diferidas)'], ['avances_total', 'Avances', 'var(--s-avances)'], ['intereses_intl', 'Intereses int.', 'var(--text-3)']];
+  const SERIES = [['compras', 'Compras', 'var(--s-compras)'], ['diferidas_total', 'Diferidas', 'var(--s-diferidas)'], ['avances_total', 'Avances', 'var(--s-avances)'], ['intereses_intl', 'Intereses int.', 'var(--text-3)'], ['interes_cuotas_finales', 'Planes terminados', 'var(--text-3)']];
   // De qué se compone: lo que no cuadra con la cifra oficial (o un crédito) se dice, no se esconde.
   const componentes = lista => {
     const partes = SERIES.map(([k, nombre, color]) => ({ nombre, color, valor: lista.reduce((s, x) => s + (x[k] || 0), 0) })).filter(c => c.valor > 0);
@@ -197,6 +197,9 @@ function Pagos({ tarjeta, onDataChange }) {
     agrupar(x.detalle_compras, c => ({ tipo: 'Compra', fecha: c.fecha || '', orden: c.id, nombre: c.descripcion, capital: c.total, interes: c.interes_intl || 0, usd: c.valor_usd, quien: c.persona_id ? c.persona_nombre : 'Personal' }));
     (x.detalle_avances || []).forEach(a => items.push({ tipo: 'Avance', fecha: a.fecha || '', orden: 0, nombre: a.etiqueta, capital: a.capital, interes: a.interes }));
     agrupar(x.detalle_diferidas, d => ({ tipo: 'Diferida', fecha: d.fecha || '', orden: 0, nombre: d.etiqueta, capital: d.capital, interes: d.interes, quien: d.persona_id ? d.persona_nombre : 'Personal' }));
+    // Lo que este extracto cobra por meses anteriores: solo interés, sin capital.
+    agrupar(x.detalle_intl_anterior, c => ({ tipo: 'Interés', fecha: c.fecha || '', orden: c.id, nombre: c.descripcion, capital: 0, interes: c.interes, quien: c.persona_id ? c.persona_nombre : 'Personal' }));
+    (x.detalle_cuotas_finales || []).forEach(d => items.push({ tipo: 'Última cuota', fecha: d.fecha || '', orden: 0, nombre: d.etiqueta, capital: 0, interes: d.interes }));
     return items.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden);
   };
   const panelDesglose = x => {

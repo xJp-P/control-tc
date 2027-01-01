@@ -228,8 +228,8 @@ const R25 = crear('R25', 'El interes final de un plan lo debe el tercero, sin re
   (raiz) => cambiar(raiz, 'backend/helpers/deudaTercero.js', [['if (!fin || fin.ciclo < INTERES_FINAL_DESDE) return null;', 'return null;']]),
   async ({ port, db, chk, cifras }) => {
     const T = sembrarTarjeta(db, 'R25'), P = persona(db, 'PERSONA R25');
-    // Diciembre se paga 15 dias despues del corte: 100.000 x 2% x 15/30 = 1.000 exactos.
-    db.prepare("INSERT INTO fechas_pago_custom (tarjeta_id, ciclo, fecha_pago) VALUES (?, '2026-12', '2027-01-14')").run(T);
+    // Diciembre se paga el 15 de enero y ese dia no cuenta: 100.000 x 2% x 15/30 = 1.000 exactos.
+    db.prepare("INSERT INTO fechas_pago_custom (tarjeta_id, ciclo, fecha_pago) VALUES (?, '2026-12', '2027-01-15')").run(T);
     const SEIS = { monto: 600000, tasa: 0.02, n: 6, fecha: '2026-07-06', corte: '2026-07-30', persona: P };   // julio a diciembre
     const vivo = sembrarPlan(db, T, 'R25 VIVO', SEIS);
     const deTerceros = async (C, t) => ((await pedir(port, 'GET', '/api/terceros?tarjeta_id=' + (t || T))).j || []).find(c => c.id === C);

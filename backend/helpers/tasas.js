@@ -114,4 +114,4 @@ function tasaDelMesDeCompra(db, tarjetaId, ciclo, fecha, tasaPropia, excluirComp
   return (t && Number(t.tasa) > 0) ? Number(t.tasa) : null;
 }
 
-module.exports = { tasaIntlEnFecha, tasaDeCompraDelCiclo, tasaDeHistorial, parseDetallesTasa, tasaDelMesDeCompra };
+module.exports = { PREFIJO_SCRAPE, tasaIntlEnFecha, tasaDeCompraDelCiclo, tasaDeHistorial, parseDetallesTasa, tasaDelMesDeCompra };

@@ -846,6 +846,9 @@ function CardResumen({ tarjeta, onDataChange }) {
     );
   }
 
+  // El banco cobra el interés de una compra internacional en el extracto siguiente: si es así, se dice de qué mes son.
+  const intlDelMes = nombre => nombre + (data.interesesComprasIntlDe ? ' de ' + DS.mesLargo(data.interesesComprasIntlDe) : '');
+
   // Pago mínimo en pesos: pagado, abono parcial o sin abonos.
   function panelMinimo() {
     const bruto = data.pagoMinimoBruto || 0, abonado = data.montoPagadoExtracto || 0;
@@ -854,7 +857,8 @@ function CardResumen({ tarjeta, onDataChange }) {
     const composicion = filas([
       { k: 'Compras del ciclo', v: fmtCOP(data.comprasCiclo), color: 'var(--s-compras)' },
       { k: 'Cuotas de diferidas y avances', v: fmtCOP(data.cuotasCorte || 0), color: 'var(--s-diferidas)' }
-    ].concat(data.interesesComprasIntl > 0 ? [{ k: 'Interés internacional', v: fmtCOP(data.interesesComprasIntl), color: 'var(--text-3)' }] : []));
+    ].concat(data.interesesComprasIntl > 0 ? [{ k: intlDelMes('Interés internacional'), v: fmtCOP(data.interesesComprasIntl), color: 'var(--text-3)' }] : [])
+      .concat(data.interesesMesCuotasFinales > 0 ? [{ k: 'Última cuota de planes terminados', v: fmtCOP(data.interesesMesCuotasFinales), color: 'var(--text-3)' }] : []));
     if (cicloEstaPagado) return e('div', { className: 'ds-panel dash-tile res-minimo' },
       cabeza(titulo, chip('good', 'check-circle', 'Pagado' + (fPagado ? ' el ' + fechaCorta(fPagado) : ''))),
       e('div', { className: 'dash-tile-value' }, fmtCOP(bruto)),
@@ -898,7 +902,7 @@ function CardResumen({ tarjeta, onDataChange }) {
     const partes = [
       { nombre: 'Diferidas', valor: data.interesesMesDiferidas || 0, color: 'var(--s-diferidas)' },
       { nombre: 'Avances', valor: data.interesesMesAvances || 0, color: 'var(--s-avances)' },
-      { nombre: 'Compras internacionales', valor: data.interesesComprasIntl || 0, color: 'var(--s-compras)' },
+      { nombre: intlDelMes('Compras internacionales'), valor: data.interesesComprasIntl || 0, color: 'var(--s-compras)' },
       { nombre: 'Última cuota de planes terminados', valor: data.interesesMesCuotasFinales || 0, color: 'var(--text-3)' }
     ].filter(x => x.valor > 0);
     partes.forEach(x => { x.texto = fmtCOPDec(x.valor); });
@@ -978,27 +982,12 @@ function CardResumen({ tarjeta, onDataChange }) {
     const fr = tarjeta.franquicia ? tarjeta.franquicia.toLowerCase() : '';
     const dual = fr.includes('mastercard') || fr.includes('amex') || fr.includes('american express');
     const aplicaIntl = !!(tarjeta.banco && tarjeta.banco.toLowerCase().includes('bancolombia') && !dual);
-    const calcInteresIntl = (compra) => {
-      if (!aplicaIntl) return 0;
-      if (compra.estado === 'diferida') return 0;
-      if (!compra.es_internacional) return 0;
-      const saldo = compra.valor_cop - (compra.monto_abonado || 0);
-      if (saldo <= 0) return 0;
-      // Snapshot histórico (v4.1.0): manda la tasa CONGELADA de la compra y solo se cae a la
-      // global si no la tiene. Este sitio se quedó sin migrar cuando se introdujo el snapshot, y
-      // el defecto era invisible mientras global == snapshot; al subir la tasa de la tarjeta,
-      // esta tabla empezó a exigir más bolsillo del que el backend permite guardar (que sí usa el
-      // snapshot vía objetivoBolsilloCop) → la compra no podía salir de "bolsillo parcial".
-      // GEMELA: calcInteresIntlTercero en terceros.js. Si tocas la fórmula, toca las dos.
-      const tasaIntl = (compra.tasa_intl != null ? compra.tasa_intl : tarjeta.tasa_mv_avances);
-      if (!tasaIntl) return 0;
-      const [yr, mo] = ciclo.split('-').map(Number);
-      const lastDay = new Date(yr, mo, 0).getDate();
-      const fechaCorteIntl = new Date(yr, mo - 1, Math.min(tarjeta.dia_corte, lastDay)).toISOString().slice(0, 10);
-      const dias = Math.round((new Date(fechaCorteIntl + 'T12:00:00') - new Date(compra.fecha + 'T12:00:00')) / 86400000);
-      if (dias <= 0) return 0;
-      return Math.round(saldo * tasaIntl * (dias / 30));
-    };
+    // El interés de una compra internacional lo calcula el backend (helpers/interesIntl.js) junto con el mes
+    // cuyo extracto lo cobra. Si es el siguiente, se muestra en su fila pero no suma en este corte.
+    const interesIntlDe = c => (c.estado === 'diferida' ? 0 : c.interes_intl || 0);
+    const cobraDespues = c => !!(c.interes_intl_ciclo && c.interes_intl_ciclo > ciclo);
+    const interesEsteCorte = c => (cobraDespues(c) ? 0 : interesIntlDe(c));
+    const notaInteres = c => cobraDespues(c) && sub('mes', 'Se cobra en ' + DS.mesLargo(c.interes_intl_ciclo));
 
     // Una sola definición de lo que vale cada fila: la celda y la suma de la barra leen de aquí, así
     // que la barra no puede decir una cifra distinta de la que da sumar la tabla.
@@ -1008,8 +997,7 @@ function CardResumen({ tarjeta, onDataChange }) {
       if (c.anulada) return 0;                     // nunca entró a la facturación
       const valor = valorDeFila(c);
       if (esPagadaFila(c)) return valor;           // pagada: el total bruto original, no un $0 confuso
-      const interes = calcInteresIntl(c);
-      return Math.round((interes > 0 ? valor + interes : valor) - (c.monto_abonado || 0));
+      return Math.round(valor + interesEsteCorte(c) - (c.monto_abonado || 0));
     };
     const esUsdPura = c => !!(c.valor_usd && c.valor_usd > 0 && !valorDeFila(c));
     const esCuotaDeDiferida = c => c.estado === 'diferida' || esSellada(c);
@@ -1143,7 +1131,7 @@ function CardResumen({ tarjeta, onDataChange }) {
       const valor = valorDeFila(c), soloUsd = esUsdPura(c), anulada = !!c.anulada;
       const abonado = c.monto_abonado || 0, parcial = abonado > 0 && c.estado !== 'pagado';
       const reverso = !!c.persona_id && c.estado === 'bolsillo' && abonado > 0;
-      const interes = calcInteresIntl(c), total = totalCompra(c);
+      const interes = interesIntlDe(c), total = totalCompra(c);
       const principal = (k, t, cl) => chico ? m3(k, t) : m2(k, t, cl);
       const lineaAbono = parcial && sub('ab', (reverso ? 'Reverso ' : 'Abonado ') + fmtCOP(abonado));
       const usd = c.valor_usd > 0 ? fmtUsd(c.valor_usd) : null;
@@ -1152,7 +1140,7 @@ function CardResumen({ tarjeta, onDataChange }) {
         ? [soloUsd ? principal('v', usd) : principal('v', fmtCOP(valor), anulada ? 'tach' : ''), !soloUsd && usd && sub('u', usd), lineaAbono]
         : (parcial || anulada) ? [principal('v', fmtCOP(valor), anulada ? 'tach' : ''), lineaAbono] : null;
       const b = aplicaIntl
-        ? [interes > 0 && principal('i', fmtCOP(interes)), subTasa(c)]
+        ? [interes > 0 && principal('i', fmtCOP(interes)), notaInteres(c) || subTasa(c)]
         : (usd && !soloUsd ? principal('u', usd) : null);
       const textoTotal = soloUsd ? usd : fmtCOP(total);
       const hero = chico ? m3('h', textoTotal)
@@ -1162,7 +1150,7 @@ function CardResumen({ tarjeta, onDataChange }) {
         e('td', { key: 'b', className: 'r x-b' }, b),
         e('td', { key: 'h', className: 'r' }, hero,
           !chico && enDif && sub('nd', seCuentaEnDiferidas(c) ? 'Cuenta en Diferidas' : 'Sin cuota en este corte'),
-          !chico && interes > 0 && sub('ii', 'Int. ' + fmtCOP(interes), 'int-inline')),
+          !chico && interes > 0 && sub('ii', 'Int. ' + fmtCOP(interes) + (cobraDespues(c) ? ' en ' + DS.mesLargo(c.interes_intl_ciclo) : ''), 'int-inline')),
       ];
     };
 
@@ -1171,11 +1159,11 @@ function CardResumen({ tarjeta, onDataChange }) {
       const bolsillo = c.monto_bolsillo || 0;
       const isDif = c.estado === 'diferida';
       const isPaidLikePast = cicloEstaPagado && isDif;
-      const interesIntl = calcInteresIntl(c);
+      const interesIntl = interesEsteCorte(c);   // el que cobra otro mes se aparta con ese mes
       // Lo que el banco devolvió (v7.1.0) ya no hay que apartarlo; un reverso total no deja nada que cubrir.
       const reversado = Math.round(c.monto_reversado || 0);
       const bolsilloTarget = isDif ? (c.cuotaCorte || c.valor_cop)
-        : (reversado > 0 && reversado >= c.valor_cop) ? 0 : (c.valor_cop - reversado + (c.es_internacional && interesIntl > 0 ? interesIntl : 0));
+        : (reversado > 0 && reversado >= c.valor_cop) ? 0 : (c.valor_cop - reversado + interesIntl);
       // Diferidas: el estado es el REAL (pendiente/bolsillo/pagado), igual que las compras de 1 cuota:
       // "Cuota X de Y" ya deja claro que es diferida.
       const badgeEstado = isPaidLikePast ? 'pagado'
@@ -1195,7 +1183,7 @@ function CardResumen({ tarjeta, onDataChange }) {
         : showAsPaid ? estadoTb('pagado')
         : estadoTb(badgeEstado, {
             pulsable: !c.persona_id, titulo: c.persona_id ? AVISO_TERCERO : AVISO_BOLSILLO, falta: faltaBolsillo,
-            onClick: () => openBolsilloModal(c.es_internacional && interesIntl > 0 ? Object.assign({}, c, { _bolsilloTarget: bolsilloTarget }) : c),
+            onClick: () => openBolsilloModal(interesIntl > 0 ? Object.assign({}, c, { _bolsilloTarget: bolsilloTarget }) : c),
           });
       return e('tr', { key: keyMov(c.id, claseFila), 'data-cid': 'c' + c.id, className: ['f', claseFila, !row._ultimoDia && 'cont'].filter(Boolean).join(' ') },
         celdaFecha(c.fecha, row._primeroDia),
@@ -1219,7 +1207,8 @@ function CardResumen({ tarjeta, onDataChange }) {
       const bolTotal = item.partes.reduce((s, c) => s + (c.monto_bolsillo || 0), 0);
       const objetivo = item.partes.reduce((s, c) => s + (item.esDiferida ? (c.cuotaCorte || c.valor_cop) : c.valor_cop), 0);
       const grupoBadge = grupoPagado ? 'pagado' : (Math.round(bolTotal) >= Math.round(objetivo) ? 'bolsillo' : bolTotal > 0 ? 'bolsillo_parcial' : 'pendiente');
-      const interes = item.partes.reduce((s, p) => s + calcInteresIntl(p), 0);
+      const interes = item.partes.reduce((s, p) => s + interesIntlDe(p), 0);
+      const despues = item.partes.find(cobraDespues);
       const total = item.partes.reduce((s, p) => s + totalCompra(p), 0);
       const usd = item.partes.reduce((s, p) => s + (p.valor_usd || 0), 0);
       const soloUsd = usd > 0 && !item.total;
@@ -1230,10 +1219,10 @@ function CardResumen({ tarjeta, onDataChange }) {
         e('td', null, descripcion(item.descripcion, [item.nota_personal, item.esDiferida && 'Cuota ' + item.cuota_num + ' de ' + item.cuotas_total])),
         e('td', { className: 'x-resp' }, divida(item.partes.length)),
         e('td', { className: 'r x-a' }, aplicaIntl ? [soloUsd ? m2('v', fmtUsd(usd)) : m2('v', fmtCOP(item.total)), !soloUsd && usd > 0 && sub('u', fmtUsd(usd))] : null),
-        e('td', { className: 'r x-b' }, aplicaIntl ? (interes > 0 && m2('i', fmtCOP(interes))) : (usd > 0 && !soloUsd ? m2('u', fmtUsd(usd)) : null)),
+        e('td', { className: 'r x-b' }, aplicaIntl ? (interes > 0 && [m2('i', fmtCOP(interes)), despues && notaInteres(despues)]) : (usd > 0 && !soloUsd ? m2('u', fmtUsd(usd)) : null)),
         e('td', { className: 'r' }, e('span', { className: 'm ds-num' + (enDif ? ' apag2' : '') }, soloUsd ? fmtUsd(usd) : fmtCOP(total)),
           enDif && sub('nd', item.partes.some(seCuentaEnDiferidas) ? 'Cuenta en Diferidas' : 'Sin cuota en este corte'),
-          interes > 0 && sub('ii', 'Int. ' + fmtCOP(interes), 'int-inline')),
+          interes > 0 && sub('ii', 'Int. ' + fmtCOP(interes) + (despues ? ' en ' + DS.mesLargo(despues.interes_intl_ciclo) : ''), 'int-inline')),
         e('td', null, estadoTb(grupoBadge)),
         acciones(
           flechasOrden(item.partes[0], item),
@@ -1243,8 +1232,8 @@ function CardResumen({ tarjeta, onDataChange }) {
       const hijas = item.partes.map((c, i) => {
         // Por cuota: monto_bolsillo_cuota en diferidas, monto_bolsillo en las de una cuota.
         const bol = item.esDiferida ? (c.monto_bolsillo_cuota || 0) : (c.monto_bolsillo || 0);
-        const intHija = (!item.esDiferida && c.es_internacional) ? calcInteresIntl(c) : 0;
-        const meta = item.esDiferida ? (c.cuotaCorte || c.valor_cop) : (c.valor_cop + intHija);
+        // Un tercero reembolsa también el interés que se cobra después; lo propio se aparta con el mes que lo cobra.
+        const meta = item.esDiferida ? (c.cuotaCorte || c.valor_cop) : (c.valor_cop + (c.persona_id ? interesIntlDe(c) : interesEsteCorte(c)));
         const pagada = cicloEstaPagado || c.estado === 'pagado';
         const badge = pagada ? 'pagado'
           : (item.esDiferida && esFuturoCiclo) ? 'pendiente'

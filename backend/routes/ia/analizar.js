@@ -17,6 +17,10 @@ const { detectarReversos, detectarPagosOmitidos, calibrarSeveridad, conciliarInt
   compararSaldosPlanes } = require('./_detectores');
 const { compararInteresPlanes, descartarReprogramacionAparente, descartarPagosComoCompra } = require('./_planes');
 const { aplicaIntInternacional, esBancolombiaBank } = require('../../helpers/banco');
+const { costoIntlDeCompra } = require('../../helpers/interesIntl');
+
+// El interes que la app le calcula a una compra internacional del ciclo: el que suma a este extracto o al siguiente.
+const interesIntl = (c) => Number(c.interes_intl_siguiente) || Number(c.interes_intl) || 0;
 
 module.exports = function(router, ctx) {
   const { db, readIaKey } = ctx;
@@ -137,10 +141,10 @@ module.exports = function(router, ctx) {
           if (d && d.tipo === 'clasificacion_incorrecta' && d.valor_extracto != null) {
             const monto = Math.round(Number(d.valor_extracto));
             const cands = comprasMv.filter(c => Math.round(Number(c.total)) === monto);
-            if (cands.length && cands.some(c => c.es_internacional || Number(c.interes_intl) > 0)) {
+            if (cands.length && cands.some(c => c.es_internacional || interesIntl(c) > 0)) {
               d.posible_falso_positivo = true;
               d.severidad = 'baja';
-              d.candidatas = cands.map(c => ({ id: c.id, descripcion: c.descripcion, es_internacional: !!c.es_internacional, interes_intl: c.interes_intl || 0, total: c.total }));
+              d.candidatas = cands.map(c => ({ id: c.id, descripcion: c.descripcion, es_internacional: !!c.es_internacional, interes_intl: interesIntl(c), total: c.total }));
             }
           }
         });
@@ -208,7 +212,7 @@ module.exports = function(router, ctx) {
             return null;                                                             // 4) sin fuente -> omitir
           };
           const actualEfectiva = (c) => (c.tasa_intl != null ? Number(c.tasa_intl) : tasaGlobal);
-          const intlComp = mv.compras.filter(c => c && (c.es_internacional || Number(c.interes_intl) > 0));
+          const intlComp = mv.compras.filter(c => c && (c.es_internacional || interesIntl(c) > 0));
           // Agrupar las afectadas (tasa objetivo != snapshot actual) por su tasa objetivo (clave: 6 dec).
           const porTasa = {};
           intlComp.forEach(c => {
@@ -227,7 +231,7 @@ module.exports = function(router, ctx) {
               meses: [...new Set(g.compras.map(c => String(c.fecha || '').slice(0, 7)))],
               compras_afectadas: g.compras.map(c => {
                 const ef = actualEfectiva(c);
-                const interes_actual = Math.round(Number(c.interes_intl) || 0);
+                const interes_actual = Math.round(interesIntl(c));
                 const interes_nuevo = ef > 0 ? Math.round(interes_actual * (g.tasa / ef)) : interes_actual;
                 return { id: c.id, descripcion: c.descripcion, mes: String(c.fecha || '').slice(0, 7), tasa_actual: (c.tasa_intl != null ? Number(c.tasa_intl) : null), interes_actual, interes_nuevo };
               })
@@ -236,9 +240,14 @@ module.exports = function(router, ctx) {
           if (grupos.length) {
             const algunaSinFijar = grupos.some(g => g.compras_afectadas.some(c => c.tasa_actual == null));
             const multi = grupos.length > 1;
+            // El interes de una compra internacional lo cobra el extracto siguiente (Visa de Bancolombia): la
+            // correccion no mueve el minimo que se concilia, mueve el del mes que viene.
+            const despues = grupos.some(g => g.compra_ids.some(id => mv.compras.some(c => c.id === id && Number(c.interes_intl_siguiente) > 0)));
+            const efecto = grupos.flatMap(g => g.compras_afectadas).reduce((s, c) => s + c.interes_actual - c.interes_nuevo, 0);
             if (!Array.isArray(resu.discrepancias)) resu.discrepancias = [];
             resu.discrepancias.push({
               tipo: 'tasa_intl_incorrecta',
+              ...(despues ? { impacto_pago_minimo: 0, efecto_mes_siguiente: efecto } : {}),
               descripcion: (multi
                 ? 'El ciclo abarca dos meses y el extracto factura las compras internacionales con una tasa por mes (la usura cambia el 1°). '
                 : 'El extracto factura las compras internacionales con una tasa mensual distinta a la registrada en la app. ')
@@ -623,7 +632,11 @@ module.exports = function(router, ctx) {
       // Solo donde la bandera intl cobra interes. Reemplaza lo que la IA haya dicho de esas compras.
       try {
         if (mv && mv.tarjeta && aplicaIntInternacional(mv.tarjeta.banco, mv.tarjeta.franquicia)) {
-          const clasif = detectarClasificacionIntl(cruce, sobrantes, mv, mv.fecha_corte);
+          const costoDe = (id, tasa) => {
+            const c = db.prepare('SELECT * FROM compras WHERE id=?').get(id);
+            return costoIntlDeCompra(db, Object.assign({}, c, { es_internacional: 1, tasa_intl: tasa != null ? tasa : c.tasa_intl }));
+          };
+          const clasif = detectarClasificacionIntl(cruce, sobrantes, mv, costoDe);
           if (clasif.length) {
             if (!Array.isArray(resu.discrepancias)) resu.discrepancias = [];
             const ids = new Set(clasif.flatMap(d => d.compra_ids.map(String)));
@@ -660,7 +673,7 @@ module.exports = function(router, ctx) {
         }
       } catch (e) { console.log('[ia/analizar] saldos de planes:', e && e.message); }
 
-      if (resu.intereses_conciliados) marcarDentroDeIntereses(resu);
+      if (resu.intereses_conciliados) marcarDentroDeIntereses(resu, mv);
 
       // ── Severidad por MONTO: el ULTIMO paso, para que alcance a todo lo que se agrego arriba ──
       try {

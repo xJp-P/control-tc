@@ -11,7 +11,7 @@
 // dashboard, lo que debe un tercero (helpers/deudaTercero, v7.1.4) y la simulacion de una reprogramacion
 // (helpers/simulacionCuotas), para que ninguna vista pueda contarla distinto.
 'use strict';
-const { calcularAmortizacionDiferida, calcularAmortizacionAvance, interesCuotaFacturadaHastaPago } = require('./amortizacion');
+const { calcularAmortizacionDiferida, calcularAmortizacionAvance, interesCuotaFacturadaHastaPago, reglasDe } = require('./amortizacion');
 const { addMonths, primerCorteAvance } = require('../helpers/dates');
 const { nuOptsDif, avanceOpts } = require('../helpers/banco');
 
@@ -23,14 +23,17 @@ const cicloAnterior = (c) => {
 // Interes final de UN plan, a partir de su tabla de amortizacion: lo que devenga la ultima cuota desde su
 // corte hasta que se paga, y que cobra el corte siguiente. null si no hay (otro banco, tasa 0, pago el dia
 // del corte). { capital, fechaCorte (el corte que lo cobra), ciclo, interes } con `interes` SIN redondear.
-function interesFinalDeTabla(tabla, tasaMV, fechaPagoDe) {
+// opts: los mismos con que se amortizo el plan (fecha de pago y reglas del banco).
+function interesFinalDeTabla(tabla, tasaMV, opts) {
   const ultima = tabla && tabla[tabla.length - 1];
-  if (!ultima || !fechaPagoDe) return null;
+  if (!ultima || !opts || !opts.fechaPagoDe) return null;
   const corteSiguiente = addMonths(ultima.fechaCorte, 1);
   const diasPeriodo = Math.round((new Date(corteSiguiente + 'T12:00:00') - new Date(ultima.fechaCorte + 'T12:00:00')) / 86400000);
-  const interes = interesCuotaFacturadaHastaPago(fechaPagoDe, 1, ultima.cuotaCapital, ultima.fechaCorte, diasPeriodo, tasaMV);
+  const ciclo = corteSiguiente.slice(0, 7), reglas = reglasDe(opts, ciclo);
+  const interes = interesCuotaFacturadaHastaPago(opts.fechaPagoDe, 1, ultima.cuotaCapital, ultima.fechaCorte, diasPeriodo,
+    reglas ? reglas.tasaEn(ciclo, tasaMV) : tasaMV, reglas && reglas.diaPago);
   if (!(interes > 0)) return null;
-  return { capital: ultima.cuotaCapital, fechaCorte: corteSiguiente, ciclo: corteSiguiente.slice(0, 7), interes };
+  return { capital: ultima.cuotaCapital, fechaCorte: corteSiguiente, ciclo, interes };
 }
 
 // { total, detalle: [{ tipo, etiqueta, fecha, capital, interes }] } del ciclo `cicloStr` para una tarjeta.
@@ -38,8 +41,8 @@ function interesFinalDeTabla(tabla, tasaMV, fechaPagoDe) {
 function interesColaCuotasFinales(db, tarjetaId, cicloStr) {
   const out = { total: 0, detalle: [] };
   const previo = cicloAnterior(cicloStr);
-  const agregar = (tipo, etiqueta, fecha, tabla, tasa, fechaPagoDe) => {
-    const fin = interesFinalDeTabla(tabla, tasa, fechaPagoDe);
+  const agregar = (tipo, etiqueta, fecha, tabla, tasa, opts) => {
+    const fin = interesFinalDeTabla(tabla, tasa, opts);
     if (!fin) return;
     out.total += fin.interes;
     out.detalle.push({ tipo, etiqueta, fecha, capital: Math.round(fin.capital), interes: Math.round(fin.interes * 100) / 100 });
@@ -55,7 +58,7 @@ function interesColaCuotasFinales(db, tarjetaId, cicloStr) {
     const abonos = db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id);
     const tabla = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonos, opts).tabla;
     const ultima = tabla[tabla.length - 1];
-    if (ultima && ultima.fechaCorte.slice(0, 7) === previo) agregar('diferida', d.etiqueta, d.fecha_compra, tabla, d.tasa_mv, opts.fechaPagoDe);
+    if (ultima && ultima.fechaCorte.slice(0, 7) === previo) agregar('diferida', d.etiqueta, d.fecha_compra, tabla, d.tasa_mv, opts);
   });
 
   db.prepare("SELECT * FROM avances WHERE tarjeta_id=? AND estado IN ('activo','liquidado')").all(tarjetaId).forEach(av => {
@@ -66,7 +69,7 @@ function interesColaCuotasFinales(db, tarjetaId, cicloStr) {
     const abonos = db.prepare('SELECT * FROM abonos_avance WHERE avance_id=? ORDER BY fecha').all(av.id);
     const tabla = calcularAmortizacionAvance(av.monto, av.tasa_mv, av.plazo, av.fecha_desembolso, av.dia_corte, abonos, av.comision, opts).tabla;
     const ultima = tabla[tabla.length - 1];
-    if (ultima && ultima.fechaCorte.slice(0, 7) === previo) agregar('avance', av.etiqueta, av.fecha_desembolso, tabla, av.tasa_mv, opts.fechaPagoDe);
+    if (ultima && ultima.fechaCorte.slice(0, 7) === previo) agregar('avance', av.etiqueta, av.fecha_desembolso, tabla, av.tasa_mv, opts);
   });
 
   out.total = Math.round(out.total * 100) / 100;

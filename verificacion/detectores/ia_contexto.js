@@ -101,16 +101,16 @@ const R13 = {
         JSON.stringify(it && { impacto: it.impacto_pago_minimo, sev: it.severidad, desc: it.descripcion }));
 
       // (G) Corte del banco distinto al de la app (oct-2026: cortó el 31). Primero se descuentan los
-      // dias de periodo y SOLO despues se lee el resto; sin eso, el resto "parecia" el desfase del intl.
+      // dias de periodo y SOLO despues se lee el resto; sin eso, el resto "parecia" otra causa.
       const mvC = { desglose_intereses: { total_app: 100000, corte: '2026-10-30', corte_anterior: '2026-09-30',
-        componentes: { periodo: 30000 }, intl_desfase: { de_este_ciclo_segun_app: 3000, del_ciclo_anterior: 0 },
+        componentes: { periodo: 30000 }, intl_compras: { hechas_en: '2026-09', detalle: [] },
         cuota_facturada: { devenga_hasta: '2026-10-16', abonos_al_extracto_anterior: [{ fecha: '2026-10-03', monto: 1 }] } } };
       const rC = { discrepancias: [] };
       const cC = D.conciliarIntereses(rC, mvC, 98000, '2026-10-31');
       const iC = rC.discrepancias[0] || {};
       chk('con el corte del banco un dia despues, descuenta ese dia de periodo', !!cC && cC.ajuste_corte === 1000 && cC.resto === -3000,
         JSON.stringify(cC) + ' (esperado ajuste 1000 = 30000 x 1/30 y resto -3000)');
-      chk('y atribuye el resto a los abonos, no al desfase del intl', /corto el 2026-10-31/.test(iC.descripcion || '') && /abonos/.test(iC.descripcion || '') && !/desfase del intl/.test(iC.descripcion || ''),
+      chk('y atribuye el resto a los abonos, no a las compras internacionales', /corto el 2026-10-31/.test(iC.descripcion || '') && /abonos/.test(iC.descripcion || '') && !/internacional/.test(String(iC.descripcion || '').split('corto el')[1] || ''),
         iC.descripcion);
       chk('el impacto en el pago minimo sigue siendo app - banco', iC.impacto_pago_minimo === 2000, 'impacto=' + iC.impacto_pago_minimo);
       const rC2 = { discrepancias: [] };
@@ -216,12 +216,15 @@ const R13 = {
         const deIds = ids => clas.find(d => JSON.stringify((d.compra_ids || []).map(Number).sort()) === JSON.stringify(ids.map(Number).sort()));
         const dCero = deIds([cero]), dDiv = deIds(partesCero), dOlv = deIds([olvidada]);
         cifras.clasificaciones = clas.length;
-        chk('la compra que el banco cobra al 0% se propone marcar nacional', !!dCero && dCero.accion_sugerida.operacion === 'marcar_nacional' && dCero.impacto_pago_minimo > 0,
+        chk('la compra que el banco cobra al 0% se propone marcar nacional', !!dCero && dCero.accion_sugerida.operacion === 'marcar_nacional' && dCero.impacto_pago_minimo === 0 && dCero.efecto_mes_siguiente === 880,
           JSON.stringify(dCero || clas.map(d => d.compra_ids)));
         chk('una compra DIVIDIDA al 0% se detecta sumando sus partes y se corrigen las dos', !!dDiv && dDiv.accion_sugerida.parametros.compra_ids.length === 2,
           'sin aviso para las partes ' + JSON.stringify(partesCero) + ' (una linea de 30.000 en el banco)');
         chk('la que el banco cobra con tasa y la app tiene nacional se propone marcar internacional', !!dOlv && dOlv.accion_sugerida.operacion === 'marcar_internacional'
-          && Math.abs(dOlv.accion_sugerida.parametros.tasa_intl - 0.02) < 1e-9 && dOlv.impacto_pago_minimo < 0, JSON.stringify(dOlv || null));
+          && Math.abs(dOlv.accion_sugerida.parametros.tasa_intl - 0.02) < 1e-9 && dOlv.impacto_pago_minimo === 0 && dOlv.efecto_mes_siguiente === -1033, JSON.stringify(dOlv || null));
+        // 40.000 y 50.000 al 2%: 14 y 12 dias de la compra al corte del 28-feb (contando el de la compra) y 19 hasta
+        // el pago limite del 20-mar (sin contar ese). Lo cobra marzo: aqui no explica nada, y el texto lo dice.
+        chk('y dicen que extracto cobra ese interes', [dCero, dOlv].every(d => !!d && /extracto de marzo/.test(d.descripcion) && !d.dentro_de_intereses), JSON.stringify([dCero, dOlv].map(d => d && d.descripcion)));
         chk('una internacional que el banco tambien cobra con tasa no se toca (par)', clas.length === 3, 'avisos=' + JSON.stringify(clas.map(d => d.compra_ids)));
         // El endpoint de la accion: corrige TODAS las partes, y no toca un ciclo pagado.
         const rx = await pedir(port, 'POST', '/api/compras/clasificar-intl', { tarjeta_id: T, ciclo: C, compra_ids: partesCero, es_internacional: 0 });
@@ -236,7 +239,7 @@ const R13 = {
         // (H) Plan nuevo con la fecha corrida: el aviso trae el efecto del mes siguiente.
         const planes = corr.filter(d => /Plan nuevo/.test(d.descripcion || ''));
         const pDiv = planes.find(d => (d.compra_ids || []).map(Number).sort().join() === partesPlan.map(Number).sort().join());
-        chk('avisa el plan nuevo DIVIDIDO que el banco fecha 3 dias despues, con el efecto del mes siguiente', !!pDiv && pDiv.efecto_mes_siguiente === -180,
+        chk('avisa el plan nuevo DIVIDIDO que el banco fecha 3 dias despues, con el efecto del mes siguiente', !!pDiv && pDiv.efecto_mes_siguiente === 180,
           JSON.stringify(pDiv || planes.map(d => d.compra_ids)) + ' (esperado 90.000 x 2% x 3/30 = 180)');
         chk('y el plan nuevo suelto con 2 dias de diferencia', planes.some(d => Number(d.compra_id) === Number(compraIrr)), 'sin aviso para R13 IRREGULAR');
         chk('una hija de reprogramacion no avisa aunque su fecha difiera (par)', !planes.some(d => /HIJA/.test(d.descripcion || '')), 'aviso la hija');

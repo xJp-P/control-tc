@@ -4,9 +4,10 @@
 // Rutas movidas VERBATIM desde compras.js. Se registran sobre el MISMO router que crea el
 // archivo padre, no sobre un sub-router montado: asi el stack de Express conserva su
 // forma y su ORDEN exactos, y el contrato que se ve desde fuera no cambia ni un apice.
-const { hoyLocal, daysBetween } = require('../../helpers/dates');
+const { hoyLocal } = require('../../helpers/dates');
 const { calcularAmortizacionDiferida } = require('../../engine/amortizacion');
-const { nuOptsDif, aplicaIntInternacional } = require('../../helpers/banco');
+const { nuOptsDif } = require('../../helpers/banco');
+const { costoIntlDeCompra } = require('../../helpers/interesIntl');
 const { cicloDeFecha } = require('../../helpers/cortes');
 
 module.exports = function(router, ctx) {
@@ -14,12 +15,9 @@ module.exports = function(router, ctx) {
 
   router.get('/', (req, res) => {
     const { ciclo, tarjeta_id } = req.query;
-    let sql = `SELECT c.*, p.nombre as persona_nombre, p.color as persona_color,
-                      t.banco as _tj_banco, t.franquicia as _tj_franquicia,
-                      t.tasa_mv_avances as _tj_tasa_intl, t.dia_corte as _tj_dia_corte
+    let sql = `SELECT c.*, p.nombre as persona_nombre, p.color as persona_color
                FROM compras c
                LEFT JOIN personas p ON c.persona_id = p.id
-               LEFT JOIN tarjetas t ON c.tarjeta_id = t.id
                WHERE 1=1`;
     const params = [];
     if (tarjeta_id) { sql += ' AND c.tarjeta_id = ?'; params.push(tarjeta_id); }
@@ -36,33 +34,12 @@ module.exports = function(router, ctx) {
     const compras = db.prepare(sql).all(...params);
     const hoy = hoyLocal();
 
-    // Calcula el interés INTL atribuido a una compra individual.
-    // Para compras divididas (con grupo_id) cada hijo computa sobre su propio valor_cop,
-    // por lo que `interes_hijo ≈ interes_padre * (valor_hijo / valor_padre)` se cumple
-    // automáticamente al sumarse a partir de los hijos.
-    const calcInteresIntlCompra = (c) => {
-      if (!aplicaIntInternacional(c._tj_banco, c._tj_franquicia)) return 0;
-      if (c.estado === 'diferida' || c.estado === 'pagado') return 0;
-      const esIntl = c.es_internacional || (c.valor_usd && c.valor_usd > 0);
-      if (!esIntl) return 0;
-      const saldo = (c.valor_cop || 0) - (c.monto_abonado || 0);
-      if (saldo <= 0) return 0;
-      // Snapshot histórico: si la compra tiene su tasa congelada (tasa_intl), se usa esa; si no, la
-      // tasa global actual de la tarjeta. Evita reescribir el interés de compras ya facturadas.
-      const tasaIntl = (c.tasa_intl != null ? c.tasa_intl : (c._tj_tasa_intl || 0.01911));
-      const diaCorte = c._tj_dia_corte || 30;
-      if (!c.ciclo) return 0;
-      const [yr, mo] = c.ciclo.split('-').map(Number);
-      const lastDay = new Date(yr, mo, 0).getDate();
-      const fCorte = new Date(yr, mo - 1, Math.min(diaCorte, lastDay)).toISOString().slice(0, 10);
-      const dias = daysBetween(c.fecha, fCorte);
-      if (dias <= 0) return 0;
-      return Math.round(saldo * tasaIntl * (dias / 30));
-    };
-
-    const stripTj = (c) => {
-      const { _tj_banco, _tj_franquicia, _tj_tasa_intl, _tj_dia_corte, ...rest } = c;
-      return rest;
+    // Interés internacional de la compra y el ciclo cuyo extracto lo cobra, para que la pantalla no repita la
+    // cuenta. En una compra ya pagada no se muestra: su fila enseña solo lo que se pagó.
+    const interesIntlDe = (c) => {
+      if (c.estado === 'diferida' || c.estado === 'pagado') return { interes_intl: 0, interes_intl_ciclo: null };
+      const costo = costoIntlDeCompra(db, c);
+      return { interes_intl: costo.interes, interes_intl_ciclo: costo.interes > 0 ? costo.ciclo : null };
     };
 
     // Ciclo VIGENTE por tarjeta (consciente del corte adelantado), cacheado: el listado recorre
@@ -74,12 +51,12 @@ module.exports = function(router, ctx) {
     };
 
     const result = compras.map(c => {
-      const interes_intl = calcInteresIntlCompra(c);
+      const intl = interesIntlDe(c);
       if (c.estado !== 'diferida' || !c.diferida_id) {
-        return { ...stripTj(c), interes_intl };
+        return { ...c, ...intl };
       }
       const dif = db.prepare('SELECT * FROM diferidas WHERE id=?').get(c.diferida_id);
-      if (!dif) return { ...stripTj(c), interes_intl };
+      if (!dif) return { ...c, ...intl };
       const amort = calcularAmortizacionDiferida(c.valor_cop, dif.tasa_mv, dif.num_cuotas, dif.fecha_compra, dif.fecha_primer_corte, null, nuOptsDif(db, dif));
       const proxima = ciclo
         ? amort.tabla.find(r => r.fechaCorte.slice(0, 7) === ciclo)
@@ -87,8 +64,8 @@ module.exports = function(router, ctx) {
       const cuotaNum = proxima ? proxima.numCuota : dif.num_cuotas;
       const bolCuota = db.prepare('SELECT monto FROM bolsillo_cuotas WHERE compra_id=? AND cuota_num=?').get(c.id, cuotaNum);
       return {
-        ...stripTj(c),
-        interes_intl,
+        ...c,
+        ...intl,
         cuotaCorte: proxima ? Math.round(proxima.totalPagar) : 0,
         cuota_num: cuotaNum,
         cuotas_total: dif.num_cuotas,

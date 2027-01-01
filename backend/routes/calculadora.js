@@ -2,7 +2,8 @@
 const { Router } = require('express');
 const { primerCorteAvance } = require('../helpers/dates');
 const { calcularAmortizacionAvance, calcularAmortizacionDiferida } = require('../engine/amortizacion');
-const { nuOpts, avanceOpts } = require('../helpers/banco');
+const { nuOptsDif, avanceOpts } = require('../helpers/banco');
+const { primerCorteDePlan } = require('../helpers/cortes');
 
 module.exports = function(db) {
   const router = Router();
@@ -29,9 +30,11 @@ module.exports = function(db) {
       }
 
       if (tipo === 'diferida') {
-        // Primer corte: mismo algoritmo que primerCorteAvance (siguiente día dc tras la compra)
-        const primerCorte = primerCorteAvance(fecha, dc);
-        const opts = tarjeta_id ? nuOpts(db, parseInt(tarjeta_id)) : {};
+        // Con una tarjeta elegida, el primer corte y las reglas de interés son los del plan que crearía la
+        // app: si no, la calculadora prometería una cuota y el plan cobraría otra (v7.2.0).
+        const T = parseInt(tarjeta_id) || null;
+        const primerCorte = T ? primerCorteDePlan(db, T, fecha) : primerCorteAvance(fecha, dc);
+        const opts = T ? nuOptsDif(db, { tarjeta_id: T }) : {};
         const amort = calcularAmortizacionDiferida(
           m, tasaMVDecimal, p, fecha, primerCorte, null, opts
         );

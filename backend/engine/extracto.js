@@ -3,11 +3,12 @@
 // desglose de compras/cuotas/avances/diferidas, con soporte dual COP/USD).
 // Extraído de routes/extractos.js (v3.6) para reutilizarlo también en el Asistente de
 // Conciliación (services/movimientos.js). Recibe `db` explícitamente.
-const { daysBetween } = require('../helpers/dates');
 const { calcularAmortizacionAvance, calcularAmortizacionDiferida } = require('./amortizacion');
-const { esNuBank, nuOptsDif, avanceOpts, isDualExtracto, aplicaIntInternacional } = require('../helpers/banco');
+const { esNuBank, nuOptsDif, avanceOpts, isDualExtracto } = require('../helpers/banco');
 const { fechaPagoProyectada } = require('../helpers/fechaPago');
 const { interesColaCuotasFinales } = require('./colaCuotaFacturada');
+const { interesesIntlDelCiclo, costoIntlDeCompra } = require('../helpers/interesIntl');
+const { siguienteCiclo } = require('../helpers/cortes');
 
 function calcExtracto(db, tarjetaId, cicloStr, incluirPagadas) {
   const tj = db.prepare('SELECT * FROM tarjetas WHERE id=?').get(tarjetaId);
@@ -16,7 +17,6 @@ function calcExtracto(db, tarjetaId, cicloStr, incluirPagadas) {
   const diaPago = tj.dia_pago || 16;
   const esNuCalc = esNuBank(db, tj);
   const dualExtracto = !esNuCalc && isDualExtracto(tj.franquicia);
-  const aplicaIntl = aplicaIntInternacional(tj.banco, tj.franquicia);
 
   const [year, month] = cicloStr.split('-').map(Number);
   const lastDayOfMonth = new Date(year, month, 0).getDate();
@@ -107,33 +107,21 @@ function calcExtracto(db, tarjetaId, cicloStr, incluirPagadas) {
   cuotasTotal += cola.total;
 
   const comprasTotalPendientes = db.prepare("SELECT COALESCE(SUM(valor_cop - COALESCE(monto_abonado,0)),0) as total FROM compras WHERE tarjeta_id=? AND estado NOT IN ('pagado','diferida')").get(tarjetaId);
-  const tasaIntl = tj.tasa_mv_avances || 0.01911;
-
-  // Interés INTL atribuido a UNA compra individual. ÚNICO punto de verdad: lo usan tanto el
-  // total del pago mínimo (interesesComprasIntl, abajo) como el desglose por compra
-  // (detalleCompras[].interes_intl), de modo que el total sea SIEMPRE la suma exacta del detalle.
-  //   - Solo las tarjetas que aplican (Bancolombia Visa) cobran interés sobre compras intl en COP.
-  //     En duales (MC/Amex) aplicaIntl=false → 0: las compras USD a 1 cuota no devengan interés si
-  //     se pagan al vencimiento (el interés USD solo nace en diferidas o revolving — pendiente).
-  //   - Tasa: snapshot histórico de la compra (c.tasa_intl) si existe; si no, la global de la
-  //     tarjeta (v4.1.0). Nunca con la global sola: reescribiría la historia al fluctuar la tasa.
-  const calcInteresIntlPorCompra = (c) => {
-    if (!aplicaIntl) return 0;
-    if (!c.es_internacional && !(c.valor_usd && c.valor_usd > 0)) return 0;
-    const saldo = incluirPagadas ? c.valor_cop : (c.valor_cop - (c.monto_abonado || 0));
-    if (saldo <= 0) return 0;
-    const dias = daysBetween(c.fecha, fechaCorte);
-    if (dias <= 0) return 0;
-    const tasa = (c.tasa_intl != null ? c.tasa_intl : tasaIntl);
-    return Math.round(saldo * tasa * (dias / 30));
-  };
-
-  // Total INTL del extracto = suma del interés por compra (mismo cálculo que el desglose).
-  // Solo sobre comprasIndividuales (1 cuota, no pagadas); diferidas/avances devengan su interés
-  // vía el motor de amortización. interesesComprasUsd queda 0 (revolving USD aún sin modelar).
-  let interesesComprasIntl = 0, interesesComprasUsd = 0;
-  comprasIndividuales.forEach(c => { interesesComprasIntl += calcInteresIntlPorCompra(c); });
-  interesesComprasUsd = Math.round(interesesComprasUsd * 100) / 100;
+  // Interes de las compras internacionales de una cuota que cobra ESTE extracto (helpers/interesIntl.js, la
+  // unica cuenta). En Bancolombia Visa son las del mes ANTERIOR, hasta el dia en que se pagaron; antes de
+  // que rigiera esa regla, las de este mismo mes. En duales (MC/Amex) no hay: las compras USD a 1 cuota no
+  // devengan interes si se pagan al vencimiento (interesesComprasUsd queda en 0, revolving USD sin modelar).
+  const intl = interesesIntlDelCiclo(db, tarjetaId, cicloStr);
+  const interesesComprasIntl = intl.total, interesesComprasUsd = 0;
+  const interesDe = (lista) => { const m = {}; lista.forEach(d => { m[d.id] = d.interes; }); return m; };
+  const delMesAnterior = intl.origen !== cicloStr;
+  // interes_intl: lo que una compra de este mes suma a ESTE extracto. interes_intl_siguiente: lo que le
+  // sumara al proximo.
+  const intlEste = delMesAnterior ? {} : interesDe(intl.detalle);
+  if (!delMesAnterior) comprasPagadasCiclo.filter(c => c.valor_usd > 0).forEach(c => {
+    intlEste[c.id] = costoIntlDeCompra(db, Object.assign({}, c, { tarjeta_id: tarjetaId, ciclo: cicloStr, es_internacional: 1 })).interes;
+  });
+  const intlSiguiente = delMesAnterior ? interesDe(interesesIntlDelCiclo(db, tarjetaId, siguienteCiclo(cicloStr)).detalle) : {};
 
   let comprasUsdTotal = 0, pagoMinimoUsd = 0;
   const detalleComprasUsd = [];
@@ -158,12 +146,12 @@ function calcExtracto(db, tarjetaId, cicloStr, incluirPagadas) {
     : todasComprasCiclo;
   const detalleCompras = comprasCopParaDetalle.map(c => {
     const capital = Math.round(incluirPagadas ? c.valor_cop : (c.valor_cop - c.monto_abonado));
-    const interes_intl = calcInteresIntlPorCompra(c);
     return {
       id: c.id,
       fecha: c.fecha, descripcion: c.descripcion, nota_personal: c.nota_personal || null,
       total: capital,
-      interes_intl,
+      interes_intl: intlEste[c.id] || 0,
+      interes_intl_siguiente: intlSiguiente[c.id] || 0,
       tasa_intl: c.tasa_intl != null ? c.tasa_intl : null,
       es_internacional: !!(c.es_internacional || (c.valor_usd && c.valor_usd > 0)),
       valor_usd: c.valor_usd || null, tasa_usd: c.tasa_usd || null,
@@ -180,7 +168,7 @@ function calcExtracto(db, tarjetaId, cicloStr, incluirPagadas) {
     detalleCompras,
     cuotasCapital: Math.round(cuotasCapital), cuotasInteres: Math.round(cuotasInteres + interesesComprasIntl),
     avancesTotal: Math.round(avancesTotal), diferidasTotal: Math.round(diferidasTotal),
-    interesesComprasIntl,
+    interesesComprasIntl, detalleIntlAnterior: delMesAnterior ? intl.detalle : [],
     detalleAvances, detalleDiferidas,
     interesCuotasFinales: cola.total, detalleInteresCuotasFinales: cola.detalle,
     dualExtracto,

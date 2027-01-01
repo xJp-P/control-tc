@@ -758,7 +758,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       e('span', { className: 'r m col-app', role: 'cell' }, app || nada()),
       e('span', { className: 'r imp', role: 'cell' }, imp != null
         ? e(Fragment, null, conSigno(imp), e('span', { className: 'imp-s' }, d.dentro_de_intereses ? 'ya está en los intereses' : imp < 0 ? 'de menos en la app' : 'de más en la app'))
-        : nada(num(d.impacto_pago_minimo) !== 0 ? '—' : d.dentro_de_intereses ? 'Ya está en los intereses' : 'Sin impacto')),
+        : nada(num(d.impacto_pago_minimo) !== 0 ? '—' : d.dentro_de_intereses ? 'Ya está en los intereses' : num(d.efecto_mes_siguiente) ? 'Afecta a ' + DS.mesLargo(cicloSiguiente(ciclo)) : 'Sin impacto')),
       e('span', { className: 'acc', role: 'cell' },
         accionable && e('button', {
           type: 'button', className: 'ia-accion', disabled: bloqGrupo,

@@ -97,23 +97,9 @@ function Terceros({ tarjeta }) {
   const _dualT = _frT.includes('mastercard') || _frT.includes('amex') || _frT.includes('american express');
   const aplicaIntl = !!(tarjeta.banco && tarjeta.banco.toLowerCase().includes('bancolombia') && !_dualT);
 
-  // Interés intl para compras de terceros (misma fórmula que backend)
-  const calcInteresIntlTercero = (compra) => {
-    if (!aplicaIntl) return 0;
-    if (compra.es_diferida) return 0;
-    if (!compra.es_internacional) return 0;
-    const saldo = compra.valor_cop;
-    if (saldo <= 0) return 0;
-    // Snapshot histórico: tasa congelada de la compra si existe; si no, la global actual de la tarjeta.
-    const tasaIntl = (compra.tasa_intl != null ? compra.tasa_intl : tarjeta.tasa_mv_avances);
-    if (!tasaIntl || !compra.ciclo) return 0;
-    const [yr, mo] = compra.ciclo.split('-').map(Number);
-    const lastDay = new Date(yr, mo, 0).getDate();
-    const fechaCorteIntl = new Date(yr, mo - 1, Math.min(tarjeta.dia_corte, lastDay)).toISOString().slice(0, 10);
-    const dias = Math.round((new Date(fechaCorteIntl + 'T12:00:00') - new Date(compra.fecha + 'T12:00:00')) / 86400000);
-    if (dias <= 0) return 0;
-    return Math.round(saldo * tasaIntl * (dias / 30));
-  };
+  // Interés de una compra internacional de UNA cuota: lo calcula el backend (helpers/interesIntl.js). Se le
+  // cobra al tercero con su compra, completo, aunque el banco lo ponga en el extracto siguiente.
+  const interesIntlTercero = (c) => (c.es_diferida ? 0 : c.interes_intl || 0);
 
   // OBJETIVO COP de una compra de tercero = lo que me debe por ella: capital + interés. El interés llega
   // por DOS vías EXCLUYENTES entre sí:
@@ -127,7 +113,7 @@ function Terceros({ tarjeta }) {
   const objetivoTerceroCop = (c) => {
     const rev = Math.round(c.monto_reversado || 0);
     if (rev > 0 && rev >= Math.round(c.valor_cop || 0)) return 0;
-    return (c.valor_cop || 0) - rev + Math.round(c.interes_sellado || 0) + calcInteresIntlTercero(c);
+    return (c.valor_cop || 0) - rev + Math.round(c.interes_sellado || 0) + interesIntlTercero(c);
   };
 
   // Reparto de UNA cuota de diferida entre lo ya reembolsado y lo que sigue debiendo. PROPORCIONAL
@@ -254,7 +240,7 @@ function Terceros({ tarjeta }) {
     const esFinal = !!(q && q.interes_final);
     const usdFila = c.valor_usd > 0 && !esFinal ? (q ? c.valor_usd / c.cuotas.length : c.valor_usd) : 0;
     const soloUsd = usdFila > 0 && !f.total;
-    const interes = q ? 0 : calcInteresIntlTercero(c);
+    const interes = q ? 0 : interesIntlTercero(c);
     const subtitulo = esFinal ? 'Interés final de la última cuota' : q ? 'Cuota ' + badgeCuotaLabel(q.num, c.cuotas.length, c.reprog_total).replace('/', ' de ') : c.nota_personal;
     const saldada = q && q.ciclo_pagado && (c.tercero_pagado || q.cubierta_bolsillo);
     const verDesmarcar = c.tercero_pagado && !saldada && !conCruceTotal(f);

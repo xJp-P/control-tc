@@ -10,13 +10,23 @@ const { hoyLocal, addMonths, daysBetween, primerCorteAvance } = require('../help
 // siguiente por esta via (la mora es otra cosa y no se modela aqui).
 // En la fila 0 solo hay cuota previa en una hija de "Sellar y Renacer": la ultima cuota SELLADA del plan
 // viejo (opts.capitalFacturadoPrevio), facturada en el corte que es la fecha_compra de la hija.
-function interesCuotaFacturadaHastaPago(fechaPagoDe, i, capFacturadoPrev, cortePrevio, diasPeriodo, tasaMV) {
+// `diaPago`: ajuste del banco por el dia del pago (-1 si ese dia ya no genera interes; ver reglasDe).
+function interesCuotaFacturadaHastaPago(fechaPagoDe, i, capFacturadoPrev, cortePrevio, diasPeriodo, tasaMV, diaPago) {
   if (!fechaPagoDe || !(capFacturadoPrev > 0)) return 0;
   const fp = fechaPagoDe(String(cortePrevio).slice(0, 7), cortePrevio);
   if (!fp) return 0;
-  const d = Math.max(0, Math.min(diasPeriodo, daysBetween(cortePrevio, fp)));
+  const d = Math.max(0, Math.min(diasPeriodo, daysBetween(cortePrevio, fp) + (diaPago || 0)));
   return capFacturadoPrev * tasaMV * (d / 30);
 }
+
+// Reglas con que el banco liquida el interes (opts.reglas, helpers/reglasInteres.js) si ya rigen en el ciclo
+// que lo COBRA; null = la cuenta de siempre. Como el interes no entra al saldo, cada fila puede ir con las
+// suyas: un plan que empezo antes de que rijan conserva intactas sus cuotas viejas.
+function reglasDe(opts, cicloQueCobra) {
+  const r = opts && opts.reglas;
+  return r && cicloQueCobra >= r.desde ? r : null;
+}
+const cicloDeCorte = (fecha) => String(fecha).slice(0, 7);
 
 // ─── Amortization engine: Avances ─────────────────────────────────
 // El interés se liquida sobre el SALDO AMORTIZADO (saldoInicio): el capital que resta
@@ -40,11 +50,14 @@ function calcularAmortizacionAvance(monto, tasaMV, plazo, fechaDesembolso, diaCo
   for (let i = 0; i < plazo; i++) {
     if (saldoInicio <= 0.01) break;
     const fechaCorte = i === 0 ? primerCorte : addMonths(primerCorte, i);
-    const dias = daysBetween(fechaAnterior, fechaCorte);
+    const reglas = reglasDe(opts, cicloDeCorte(fechaCorte));
+    const tasa = reglas ? reglas.tasaEn(cicloDeCorte(fechaCorte), tasaMV) : tasaMV;
+    const diaCompra = reglas && i === 0 ? reglas.diaCompra : 0;
+    const dias = daysBetween(fechaAnterior, fechaCorte) + diaCompra;
     const abonosPeriodo = (abonos || []).filter(a => a.fecha > fechaAnterior && a.fecha <= fechaCorte).sort((a, b) => a.fecha.localeCompare(b.fecha));
     const sumaAbonos = abonosPeriodo.reduce((s, a) => s + a.monto, 0);
     const fecha1erAbono = abonosPeriodo.length > 0 ? abonosPeriodo[0].fecha : null;
-    const diasPreAbono = fecha1erAbono ? daysBetween(fechaAnterior, fecha1erAbono) : dias;
+    const diasPreAbono = fecha1erAbono ? daysBetween(fechaAnterior, fecha1erAbono) + diaCompra : dias;
     const diasPostAbono = fecha1erAbono ? daysBetween(fecha1erAbono, fechaCorte) : 0;
 
     // Saldo base para intereses = saldo AMORTIZADO al inicio del periodo (saldoInicio).
@@ -54,12 +67,12 @@ function calcularAmortizacionAvance(monto, tasaMV, plazo, fechaDesembolso, diaCo
 
     let interes;
     if (!fecha1erAbono || sumaAbonos === 0) {
-      interes = saldoBase * tasaMV * (dias / 30);
+      interes = saldoBase * tasa * (dias / 30);
     } else {
-      interes = (saldoBase * tasaMV * (diasPreAbono / 30))
-              + (Math.max(0, saldoBase - sumaAbonos) * tasaMV * (diasPostAbono / 30));
+      interes = (saldoBase * tasa * (diasPreAbono / 30))
+              + (Math.max(0, saldoBase - sumaAbonos) * tasa * (diasPostAbono / 30));
     }
-    const interesCuotaFacturada = interesCuotaFacturadaHastaPago(fechaPagoDe, i, capFacturadoPrev, fechaAnterior, dias, tasaMV);
+    const interesCuotaFacturada = interesCuotaFacturadaHastaPago(fechaPagoDe, i, capFacturadoPrev, fechaAnterior, dias, tasa, reglas && reglas.diaPago);
     interes += interesCuotaFacturada;
 
     const cuotaCapital = Math.min(cuotaCapitalFija, Math.max(0, saldoInicio - sumaAbonos));
@@ -68,7 +81,7 @@ function calcularAmortizacionAvance(monto, tasaMV, plazo, fechaDesembolso, diaCo
     const saldoFinal = Math.max(0, saldoInicio - sumaAbonos - cuotaCapital);
     const saldoTeorico = Math.max(0, monto - (cuotaCapitalFija * (i + 1)));
     const saldoInicioTeorico = Math.max(0, monto - (cuotaCapitalFija * i));
-    const interesTeorico = saldoInicioTeorico * tasaMV * (dias / 30);
+    const interesTeorico = saldoInicioTeorico * tasa * (dias / 30);
 
     tabla.push({
       numCuota: i + 1, fechaCorte, dias,
@@ -160,15 +173,21 @@ function calcularAmortizacionDiferida(monto, tasaMV, numCuotas, fechaCompra, fec
   for (let i = 0; i < numCuotas; i++) {
     if (saldoInicial <= 0.01) break;
     const fechaCorte = i === 0 ? fechaPrimerCorte : addMonths(fechaPrimerCorte, i);
-    const dias = daysBetween(fechaAnterior, fechaCorte);
+    const ciclo = cicloDeCorte(fechaCorte);
+    // El interes de la cuota 1 que Bancolombia aplaza lo cobra el extracto siguiente: sus reglas son las de
+    // ese mes, y va a la tasa de origen (medido).
+    const aplazada = !!(esBancolombia && i === 0);
+    const reglas = reglasDe(opts, aplazada ? cicloDeCorte(addMonths(fechaCorte, 1)) : ciclo);
+    const tasa = reglas && !aplazada ? reglas.tasaEn(ciclo, tasaMV) : tasaMV;
+    const dias = daysBetween(fechaAnterior, fechaCorte) + (reglas && i === 0 ? reglas.diaCompra : 0);
     // Nu: cuota 1 no genera intereses (no se acumulan ni se cobran)
     // Bancolombia: cuota 1 acumula intereses pero no se cobran (se difieren a cuota 2)
     // Default (RappiCard, etc.): cada cuota cobra su propio interés
-    const interesCuotaFacturada = interesCuotaFacturadaHastaPago(fechaPagoDe, i, capFacturadoPrev, fechaAnterior, dias, tasaMV);
-    const interesPeriodo = (esNu && i === 0) ? 0 : saldoInicial * tasaMV * (dias / 30) + interesCuotaFacturada;
+    const interesCuotaFacturada = interesCuotaFacturadaHastaPago(fechaPagoDe, i, capFacturadoPrev, fechaAnterior, dias, tasa, reglas && reglas.diaPago);
+    const interesPeriodo = (esNu && i === 0) ? 0 : saldoInicial * tasa * (dias / 30) + interesCuotaFacturada;
 
     let interesTotal;
-    if (esBancolombia && i === 0) {
+    if (aplazada) {
       interesPendienteCuota1 = interesPeriodo;
       interesTotal = 0;
     } else if (esBancolombia && i === 1) {
@@ -233,4 +252,4 @@ function calcularAmortizacionDiferida(monto, tasaMV, numCuotas, fechaCompra, fec
   };
 }
 
-module.exports = { calcularAmortizacionAvance, calcularAmortizacionDiferida, interesCuotaFacturadaHastaPago };
+module.exports = { calcularAmortizacionAvance, calcularAmortizacionDiferida, interesCuotaFacturadaHastaPago, reglasDe };

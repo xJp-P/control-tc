@@ -1,11 +1,11 @@
 'use strict';
-// verificacion/detectores/motor_bancos.js — R31: el calendario y el interes de cada banco, contra lo que imprimen sus extractos.
+// verificacion/detectores/motor_bancos.js — R31 a R33: el calendario y el interes de cada banco, contra lo que imprimen sus extractos.
 
 const path = require('path');
 const fs = require('fs');
 const vm = require('vm');
 const { resultado, leer, pedir, conApp } = require('../lib');
-const { sembrarTarjeta } = require('./bancolombia');
+const { sembrarTarjeta, sembrarDiferida } = require('./bancolombia');
 
 const arnes = () => {
   const r = { notas: [], cifras: {}, total: 0, ok: 0 };
@@ -111,4 +111,175 @@ const R31 = {
   },
 };
 
-module.exports = [R31];
+// Lo que no esta en la BD del usuario se fija aqui: la fecha de hoy y la tasa que "publico" el banco cada mes.
+const congelar = (raiz, hoy) => { const d = require(path.join(raiz, 'backend', 'helpers', 'dates.js')); d.hoyLocal = () => hoy; d.cicloActualStr = () => hoy.slice(0, 7); };
+const publicar = (db, nombre, mes, pct, dia) => db.prepare('INSERT INTO historial (accion, descripcion, detalles, fecha) VALUES (?,?,?,?)')
+  .run('actualizar', 'Tasas actualizadas desde la web: ' + nombre, 'Compras MV: ' + pct + '% | Avances MV: ' + pct + '%', mes + '-' + (dia || '03') + ' 08:00:00');
+const pagado = (db, tj, ciclo, corte, dia) => db.prepare("INSERT INTO extractos (tarjeta_id, ciclo, fecha_corte, fecha_pago, pago_minimo, pago_total, estado, monto_pagado, fecha_pagado) VALUES (?,?,?,?,1,1,'pagado',1,?)").run(tj, ciclo, corte, dia, dia);
+const limite = (db, tj, ciclo, dia) => db.prepare('INSERT INTO fechas_pago_custom (tarjeta_id, ciclo, fecha_pago) VALUES (?,?,?)').run(tj, ciclo, dia);
+const pesos = (n) => Math.round(Number(n) * 100) / 100;
+const igual = (a, b) => Math.abs(Number(a) - b) < 0.011;
+
+// ─── R32: el interes de la Visa de Bancolombia, plan por plan ────────────────────────────────────
+// POR QUE EXISTE: las reglas salieron de cuadrar diez extractos seguidos y el banco imprime el interes como UNA
+// sola linea: si una se pierde, nada se ve raro, solo que el pago minimo vuelve a salir corrido unos miles de
+// pesos. Cada cifra de aqui esta hecha a mano sobre planes de 300.000 al 2%. Van con su par: otra tarjeta del
+// mismo banco, y los meses de antes, que ya se pagaron con la cuenta vieja y no pueden moverse.
+const R32 = {
+  id: 'R32',
+  nombre: 'Visa Bancolombia: la menor de las dos tasas, el dia de la compra cuenta y el del pago no, desde diciembre de 2026',
+  defecto: 'la tasa vuelve a ser siempre la de origen, aunque la publicada haya bajado',
+  mutar(raiz) { cambiar(raiz, 'backend/helpers/reglasInteres.js', 'return vigente > 0 ? Math.min(propia, vigente) : propia;', 'return propia;'); },
+  async medir(raiz) {
+    const { chk, cifras, notas, fin } = arnes();
+    try {
+      congelar(raiz, '2026-08-01');
+      await conApp(raiz, 'R32', async (port, db) => {
+        const A = require(path.join(raiz, 'backend', 'engine', 'amortizacion.js')), B = require(path.join(raiz, 'backend', 'helpers', 'banco.js'));
+        const { calcExtracto } = require(path.join(raiz, 'backend', 'engine', 'extracto.js'));
+        const visa = sembrarTarjeta(raiz, db, 'R32 VISA', 'Bancolombia', 'Visa', 1, 0.02);
+        const master = sembrarTarjeta(raiz, db, 'R32 MASTER', 'Bancolombia', 'Mastercard', 1, 0.02);
+        ['R32 VISA', 'R32 MASTER'].forEach(n => { publicar(db, n, '2026-11', '1.5'); publicar(db, n, '2029-02', '1.8'); publicar(db, n, '2029-03', '2.5'); });
+        const plan = (tj, compra, corte, n) => sembrarDiferida(db, tj, 'R32 PLAN ' + compra, 300000, 0.02, n || 3, compra, corte);
+        const tabla = id => { const d = db.prepare('SELECT * FROM diferidas WHERE id=?').get(id);
+          return A.calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, null, B.nuOptsDif(db, d)).tabla; };
+        for (const tj of [visa, master]) { pagado(db, tj, '2029-01', '2029-01-30', '2029-02-11'); limite(db, tj, '2029-02', '2029-03-20'); limite(db, tj, '2029-03', '2029-04-16'); limite(db, tj, '2026-10', '2026-11-15'); limite(db, tj, '2026-11', '2026-12-15'); }
+
+        // [1] Comprado el 15-ene, corte 30-ene. Febrero publica 1,8 (menos que el 2 de origen) y marzo 2,5 (mas).
+        const t = tabla(plan(visa, '2029-01-15', '2029-01-30'));
+        // Febrero: 200.000 x 1,8% x 29/30 + cuota de enero 100.000 x 1,8% x 11/30 (pagada el 11-feb, a 12 dias) + lo aplazado 300.000 x 2% x 16/30.
+        cifras.febrero = t[1].interesTotal; cifras.marzo = t[2].interesTotal;
+        chk('1 periodo', igual(t[1].interesPeriodo - t[1].interesCuotaFacturada, 3480), 'febrero cobra ' + pesos(t[1].interesPeriodo - t[1].interesCuotaFacturada) + ' por el saldo y deberia ser 3.480 (a la tasa publicada, que bajo)');
+        chk('1 cuota facturada', igual(t[1].interesCuotaFacturada, 660), 'la cuota de enero cuesta ' + t[1].interesCuotaFacturada + ' hasta su pago y deberia ser 660 (11 dias: el del pago no cuenta)');
+        chk('1 aplazado', igual(t[1].interesTotal - t[1].interesPeriodo, 3200), 'el interes de la cuota 1 llega como ' + pesos(t[1].interesTotal - t[1].interesPeriodo) + ' y deberia ser 3.200 (16 dias contando el de la compra, a la tasa de origen)');
+        // Marzo: la publicada sube a 2,5 y el plan no pasa de su 2. 100.000 x 2% x 30/30 + 100.000 x 2% x 19/30.
+        chk('1 nunca sobre la de origen', igual(t[2].interesTotal, 3266.67), 'marzo cobra ' + t[2].interesTotal + ' y deberia ser 3.266,67');
+        // Abril: la ultima cuota sigue hasta el 16-abr. 100.000 x 2% x 16/30.
+        const abril = calcExtracto(db, visa, '2029-04', false);
+        chk('1 ultima cuota', igual(abril.interesCuotasFinales, 1066.67), 'abril cobra ' + abril.interesCuotasFinales + ' por la ultima cuota y deberia ser 1.066,67');
+
+        // [2] Un avance cobra desde el primer extracto, tambien contando el dia en que salio el dinero.
+        const av = A.calcularAmortizacionAvance(120000, 0.02, 12, '2029-01-20', 30, null, 0, B.avanceOpts(db, visa)).tabla;
+        cifras.avance = av[0].interes + ' ' + av[1].interes;
+        chk('2 avance', igual(av[0].interes, 880) && igual(av[1].interes, 1980), 'el avance cobra ' + av[0].interes + ' y ' + av[1].interes + '; deberian ser 880 (11 dias) y 1.980 (110.000 por 29 dias y 10.000 por 11, al 1,8%)');
+
+        // [3] Otra tarjeta del mismo banco: la cuenta de siempre.
+        const m = tabla(plan(master, '2029-01-15', '2029-01-30'));
+        chk('3 otra tarjeta', igual(m[1].interesTotal, 7666.67), 'la Mastercard cobra ' + m[1].interesTotal + ' y deberia seguir en 7.666,67 (no hay extracto suyo que diga otra cosa)');
+
+        // [4] Hacia atras no. El mismo plan, a caballo: noviembre de 2026 con la cuenta vieja (y sin la tasa publicada, 1,5) y diciembre con la nueva.
+        const v = tabla(plan(visa, '2026-10-15', '2026-10-30'));
+        cifras.noviembre = v[1].interesTotal; cifras.diciembre = v[2].interesTotal;
+        chk('4 noviembre', igual(v[1].interesTotal, 8200), 'noviembre de 2026 ya se pago con 8.200 y ahora dice ' + v[1].interesTotal);
+        chk('4 diciembre', igual(v[2].interesTotal, 2933.33), 'diciembre de 2026 cobra ' + v[2].interesTotal + ' y deberia ser 2.933,33 (30 dias de 100.000 y 14 de la cuota de noviembre)');
+
+        // [5] De un mes sin tasa guardada: si ya paso manda la del plan; si no ha llegado, se proyecta con la de hoy.
+        const r = require(path.join(raiz, 'backend', 'helpers', 'reglasInteres.js')).reglasInteresDe(db, visa);
+        chk('5 sin lectura', r.tasaEn('2026-07', 0.03) === 0.03 && r.tasaEn('2026-08', 0.03) === 0.02 && r.tasaEn('2031-01', 0.03) === 0.02, 'julio ' + r.tasaEn('2026-07', 0.03) + ', agosto ' + r.tasaEn('2026-08', 0.03) + ', 2031 ' + r.tasaEn('2031-01', 0.03));
+        publicar(db, 'R32 VISA', '2029-02', '1.7', '20');
+        chk('5 la ultima lectura', igual(tabla(db.prepare("SELECT id FROM diferidas WHERE tarjeta_id=? AND fecha_compra='2029-01-15'").get(visa).id)[1].interesCuotaFacturada, 623.33), 'una lectura nueva del mes no cambia la cuenta');
+
+        // [6] La hija de una reprogramacion no es una compra: su primer dia ya lo cobro el plan anterior.
+        const h = plan(visa, '2029-01-30', '2029-02-28');
+        db.prepare('UPDATE diferidas SET sin_gracia_cuota1=1, reprog_total=4 WHERE id=?').run(h);
+        chk('6 hija', igual(tabla(h)[0].interesTotal, 4930), 'la primera cuota del plan reprogramado cobra ' + tabla(h)[0].interesTotal + ' y deberia ser 4.930 (29 dias al 1,7%)');
+
+        // [7] Resumen y Pagos piden lo mismo, tambien el mes que solo cobra la ultima cuota de los planes.
+        const ext = (await pedir(port, 'GET', '/api/extractos?tarjeta_id=' + visa)).j || [];
+        const filas = Array.isArray(ext) ? ext : (ext.extractos || []);
+        for (const ciclo of ['2029-02', '2029-03', '2029-04']) {
+          const e = filas.find(x => x.ciclo === ciclo), d = (await pedir(port, 'GET', '/api/dashboard?tarjeta_id=' + visa + '&ciclo=' + ciclo)).j || {};
+          cifras['m' + ciclo.slice(5)] = Math.round(d.pagoMinimoBruto);
+          chk('7 ' + ciclo, !!e && d.pagoMinimoBruto > 0 && Math.abs(e.pago_minimo - d.pagoMinimoBruto) <= 1, 'Pagos dice ' + (e && e.pago_minimo) + ' y Resumen ' + d.pagoMinimoBruto);
+        }
+      });
+    } catch (e) { notas.push('FALLO montando el escenario: ' + e.message); }
+    return fin(15);
+  },
+};
+
+// ─── R33: las compras internacionales de una cuota ───────────────────────────────────────────────
+// POR QUE EXISTE: el banco cobra ese interes en el extracto SIGUIENTE al de la compra, desde el dia de la compra
+// hasta el del pago. La app lo sumaba en el mismo mes y solo hasta el corte. Seis sitios repetian la formula;
+// ahora es una sola cuenta y este detector exige que todos digan lo mismo, al peso.
+const R33 = {
+  id: 'R33',
+  nombre: 'Compras internacionales: su interes lo cobra el extracto siguiente, hasta el pago, igual en todas las pantallas',
+  defecto: 'una compra ya pagada deja de generar el interes que el banco cobra al mes siguiente',
+  mutar(raiz) { cambiar(raiz, 'backend/helpers/interesIntl.js', "(medido ? 'c.es_internacional = 1' :", "(medido ? \"c.es_internacional = 1 AND c.estado <> 'pagado'\" :"); },
+  async medir(raiz) {
+    const { chk, cifras, notas, fin } = arnes();
+    try {
+      congelar(raiz, '2026-08-01');
+      await conApp(raiz, 'R33', async (port, db) => {
+        const { calcExtracto } = require(path.join(raiz, 'backend', 'engine', 'extracto.js'));
+        const visa = sembrarTarjeta(raiz, db, 'R33 VISA', 'Bancolombia', 'Visa', 1, 0.02);
+        const master = sembrarTarjeta(raiz, db, 'R33 MASTER', 'Bancolombia', 'Mastercard', 1, 0.02);
+        const P = db.prepare("INSERT INTO personas (nombre, color) VALUES ('PERSONA R33', '#557777')").run().lastInsertRowid;
+        publicar(db, 'R33 VISA', '2029-02', '1.8');
+        pagado(db, visa, '2029-01', '2029-01-30', '2029-02-14');
+        limite(db, visa, '2026-10', '2026-11-15'); limite(db, visa, '2026-11', '2026-12-15');
+        const compra = (tj, fecha, x) => { const c = Object.assign({ tarjeta_id: tj, fecha, descripcion: 'R33 ' + fecha, valor_cop: 300000, estado: 'pendiente', ciclo: fecha.slice(0, 7), es_internacional: 1, tasa_intl: 0.02 }, x), k = Object.keys(c);
+          return db.prepare('INSERT INTO compras (' + k.join(',') + ') VALUES (' + k.map(() => '?').join(',') + ')').run(...k.map(n => c[n])).lastInsertRowid; };
+        compra(master, '2029-01-21');
+        const interes = (tj, ciclo) => { const e = calcExtracto(db, tj, ciclo, false); return e ? e.interesesComprasIntl : 0; };
+
+        // [1] 21-ene, corte 30-ene, pagada el 14-feb: 300.000 x 2% x 10/30 + 300.000 x 1,8% x 14/30 = 2.000 + 2.520.
+        const pag = { estado: 'pagado', monto_abonado: 300000 };
+        const a = compra(visa, '2029-01-21', pag);
+        compra(visa, '2029-01-21', Object.assign({ es_internacional: 0, tasa_intl: null }, pag));          // nacional
+        compra(visa, '2029-01-21', Object.assign({ anulada: 1 }, pag));                                    // el banco nunca la cobro
+        compra(visa, '2029-01-21', Object.assign({ monto_reversado: 200000 }, pag));           // le devolvieron 200.000: un tercio
+        cifras.enero = interes(visa, '2029-01'); cifras.febrero = interes(visa, '2029-02');
+        chk('1 no en su mes', cifras.enero === 0, 'enero cobra ' + cifras.enero + ' por compras de enero: eso va en febrero');
+        chk('1 en el siguiente', cifras.febrero === 4520 + 1507, 'febrero cobra ' + cifras.febrero + ' y deberia ser 6.027 (4.520 de una compra ya pagada + 1.507 de la que devolvieron en parte; ni la nacional ni la anulada)');
+        chk('1 una sola vez', interes(visa, '2029-03') === 0, 'marzo lo vuelve a cobrar: ' + interes(visa, '2029-03'));
+
+        // [2] Hacia atras no: octubre de 2026 se queda en su mes. Las de noviembre: su deuda sigue siendo la de antes y diciembre las cobra con la cuenta nueva.
+        compra(visa, '2026-10-21'); compra(visa, '2026-11-20');
+        cifras.oct = interes(visa, '2026-10'); cifras.nov = interes(visa, '2026-11'); cifras.dic = interes(visa, '2026-12');
+        chk('2 octubre', cifras.oct === 1800, 'octubre de 2026 cobraba 1.800 (9 dias) y dice ' + cifras.oct);
+        chk('2 noviembre', cifras.nov === 2000, 'noviembre de 2026 cobraba 2.000 (10 dias) y dice ' + cifras.nov);
+        chk('2 diciembre', cifras.dic === 5000, 'diciembre de 2026 deberia cobrar 5.000 por la de noviembre (11 dias y 14 hasta el pago) y dice ' + cifras.dic);
+
+        // [3] Cada pantalla, el mismo peso: la tabla de compras, el panel, Pagos.
+        const filaDe = async (id, ciclo) => ((await pedir(port, 'GET', '/api/compras?tarjeta_id=' + visa + '&ciclo=' + ciclo)).j || []).find(c => c.id === id) || {};
+        const yaPagada = await filaDe(a, '2029-01');
+        chk('3 compra pagada', yaPagada.interes_intl === 0 && yaPagada.interes_intl_ciclo === null, 'la fila de una compra pagada solo dice lo que se pago, y trae ' + yaPagada.interes_intl);
+        const feb = (await pedir(port, 'GET', '/api/dashboard?tarjeta_id=' + visa + '&ciclo=2029-02')).j || {};
+        chk('3 panel', feb.interesesComprasIntl === 6027 && feb.interesesComprasIntlDe === '2029-01', 'el panel dice ' + feb.interesesComprasIntl + ' de ' + feb.interesesComprasIntlDe);
+        const ext = ((await pedir(port, 'GET', '/api/extractos?tarjeta_id=' + visa)).j || []).find(x => x.ciclo === '2029-02') || {};
+        chk('3 pagos', ext.intereses_intl === 6027 && (ext.detalle_intl_anterior || []).reduce((s, d) => s + d.interes, 0) === 6027, 'Pagos dice ' + ext.intereses_intl + ' y su detalle ' + JSON.stringify((ext.detalle_intl_anterior || []).map(d => d.interes)));
+
+        // Febrero no tiene ni una compra: solo existe en la lista por ese interes. Y un mes que no cobra nada no se inventa.
+        const meses = ((await pedir(port, 'GET', '/api/extractos?tarjeta_id=' + master)).j || []).map(x => x.ciclo);
+        cifras.meses_otra = meses.join(' ');
+        chk('3 sin inventar meses', meses.indexOf('2029-02') === -1, 'otra tarjeta gana un mes vacio: ' + meses.join(' '));
+
+        // [4] De otra persona: debe el valor y los dos tramos, en el mes de su compra. Lo propio se aparta con el mes que lo cobra.
+        // Junio de 2029: 21-jun, corte 30-jun, limite 17-jul. 300.000 x 2% x 10/30 + 300.000 x 2% x 16/30 = 2.000 + 3.200.
+        const ajena = compra(visa, '2029-06-21', { persona_id: P }), mia = compra(visa, '2029-06-21');
+        const tope = async id => (await pedir(port, 'PUT', '/api/compras/' + id + '/bolsillo', { monto_bolsillo: 9999999, desde_terceros: true })).j || {};
+        const ter = ((await pedir(port, 'GET', '/api/terceros?tarjeta_id=' + visa)).j || []).find(c => c.id === ajena) || {};
+        const jun = (await pedir(port, 'GET', '/api/dashboard?tarjeta_id=' + visa + '&ciclo=2029-06')).j || {};
+        cifras.tercero = ter.interes_intl;
+        const fm = await filaDe(mia, '2029-06');
+        chk('3 compras', fm.interes_intl === 5200 && fm.interes_intl_ciclo === '2029-07', 'la tabla dice ' + fm.interes_intl + ' en ' + fm.interes_intl_ciclo + ' y deberia ser 5.200 en julio');
+        chk('4 terceros', ter.interes_intl === 5200, 'Terceros le suma ' + ter.interes_intl + ' y deberia ser 5.200');
+        chk('4 me deben', jun.meDeben && jun.meDeben.total === 305200 && jun.meDebenCorte.total === 305200, 'me deben dice ' + JSON.stringify([jun.meDeben && jun.meDeben.total, jun.meDebenCorte && jun.meDebenCorte.total]) + ' y Terceros 305.200');
+        await tope(ajena); await tope(mia);
+        const bol = id => db.prepare('SELECT monto_bolsillo b, estado e FROM compras WHERE id=?').get(id);
+        chk('4 reembolso', bol(ajena).b === 305200 && bol(ajena).e === 'bolsillo', 'el reembolso se topa en ' + JSON.stringify(bol(ajena)) + ' y deberia llegar a 305.200');
+        chk('4 lo propio', bol(mia).b === 300000 && bol(mia).e === 'bolsillo', 'apartar una compra propia se topa en ' + JSON.stringify(bol(mia)) + ' y deberia ser su valor: el interes se aparta con el mes que lo cobra');
+        chk('4 saldado', !((await pedir(port, 'GET', '/api/terceros?tarjeta_id=' + visa)).j || []).some(c => c.id === ajena && c.valor_pendiente > 0) && ((await pedir(port, 'GET', '/api/dashboard?tarjeta_id=' + visa + '&ciclo=2029-06')).j.meDeben || {}).total === 0, 'con todo reembolsado sigue debiendo');
+
+        // [5] La otra tarjeta del banco lleva los dolares en un extracto aparte: en pesos no cobra nada.
+        compra(master, '2029-01-21', pag);
+        chk('5 otra tarjeta', interes(master, '2029-01') === 0 && interes(master, '2029-02') === 0, 'la Mastercard cobra interes internacional en pesos');
+      });
+    } catch (e) { notas.push('FALLO montando el escenario: ' + e.message); }
+    return fin(16);
+  },
+};
+
+module.exports = [R31, R32, R33];

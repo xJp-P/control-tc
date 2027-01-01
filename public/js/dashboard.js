@@ -175,7 +175,7 @@ function GlobalDashboard({ tarjetas, onSelectCard, onNewCard, onMisCompras }) {
     const partes = [
       { nombre: 'Diferidas', valor: dashData.interesesMesDiferidas || 0, color: 'var(--s-diferidas)' },
       { nombre: 'Avances', valor: dashData.interesesMesAvances || 0, color: 'var(--s-avances)' },
-      { nombre: 'Compras internacionales', valor: dashData.interesesComprasIntl || 0, color: 'var(--s-compras)' },
+      { nombre: 'Compras internacionales' + (dashData.interesesComprasIntlDe ? ' de ' + DS.mesLargo(dashData.interesesComprasIntlDe) : ''), valor: dashData.interesesComprasIntl || 0, color: 'var(--s-compras)' },
       { nombre: 'Última cuota de planes terminados', valor: dashData.interesesMesCuotasFinales || 0, color: 'var(--text-3)' }
     ].filter(p => p.valor > 0);
     partes.forEach(p => { p.texto = fmtCOPDec(p.valor); });
