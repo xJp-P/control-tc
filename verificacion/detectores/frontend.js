@@ -5929,6 +5929,11 @@ const F38 = {
       chk('el signo de mas', /\+\$840 de más en la app/.test(d.todo), 'el "+$840" sale sin explicar');
       const f = pintar([interes, fila(-300, { tipo: 'clasificacion_incorrecta', dentro_de_intereses: true })]);
       chk('lo que ya va en los intereses', f.verde && /−\$300 ya está en los intereses/.test(f.todo), 'suma otra vez lo que ya esta en los intereses: "' + f.suma + '"');
+      const k = pintar([interes, fila(0, { tipo: 'tasa_plan_distinta', dentro_de_intereses: true, descripcion: 'El banco cobra "TIENDA" del 2029-10-24 a otra tasa.' })]);
+      chk('sin impacto propio', k.verde && /Ya está en los intereses/.test(k.todo) && !/Sin impacto/.test(k.todo), 'una tasa distinta cuyo interes ya esta contado dice otra cosa');
+      chk('fecha corta', /del 24 oct a otra tasa/.test(k.todo) && !/2029-10-24/.test(k.todo), 'la fecha sale como la guarda la base');
+      // "Marcar como internacional" mas "Descartar" no caben en una linea: sin salto, el boton se monta sobre el impacto.
+      chk('los botones no tapan el monto', /\.ia-dif \.acc \{[^}]*flex-wrap: wrap/.test(leer(path.join(raiz, 'public', 'index.html'))), 'los botones de la fila no saltan de linea');
       const g = pintar([interes, fila(0, { tipo: 'monto_erroneo', accion_sugerida: { operacion: 'editar_valor', parametros: { compra_id: 1, valor_cop: 5 } } })]);
       chk('con algo que aplicar', /Aplica la que corresponda/.test(g.sub), 'hay una accion y no lo dice: ' + g.sub);
       const h = pintar([fila(null, { impacto_pago_minimo: undefined })]);
@@ -5940,7 +5945,7 @@ const F38 = {
       chk('reparto de la IA', /Cómo los reparte la IA:.*Quince dias de la cuota anterior/.test(j.todo), 'se pierde lo que dijo la IA de los intereses');
     } catch (e) { notas.push('FALLO dibujando el resultado: ' + e.message); }
     cifras.comprobaciones = ok + '/' + total;
-    if (total < 15) notas.push('FALLO: solo corrieron ' + total + ' comprobaciones de 15');
+    if (total < 18) notas.push('FALLO: solo corrieron ' + total + ' comprobaciones de 18');
     return resultado(notas.length === 0, cifras, notas);
   },
 };

@@ -46,7 +46,7 @@ function compararInteresPlanes(db, tarjetaId, ciclo, planesBanco, periodo) {
       compra_id: p.compra_ids[0] != null ? p.compra_ids[0] : null, compra_ids: p.compra_ids,
       plan: { etiqueta: p.etiqueta, valor: b.valor, diferida_ids: p.diferida_ids || [], base, dias: d },
       // En 0 a proposito: el total de intereses ya trae el impacto, y sumarlo otra vez lo contaria doble.
-      impacto_pago_minimo: 0, determinista: true, accion_sugerida: { operacion: 'ninguna', parametros: {} },
+      impacto_pago_minimo: 0, dentro_de_intereses: true, determinista: true, accion_sugerida: { operacion: 'ninguna', parametros: {} },
     };
     if (tBanco && Math.abs(tBanco - tApp) > TOL_TASA) {
       const efecto = r2(base * (tApp - tBanco) * (d || 30) / 30);      // + la app cobra de MAS

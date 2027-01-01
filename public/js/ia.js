@@ -688,7 +688,8 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     return String((t && t.descripcion) || p.descripcion || ((/"([^"]+)"/.exec(dd.descripcion || '') || [])[1]) || (dd.reverso && dd.reverso.compra_descripcion) || '').trim();
   };
   const textoDe = (dd) => {
-    if (dd.tipo !== 'corte_desfasado') return dd.descripcion || '';
+    // Las fechas salen cortas ("24 oct") tambien dentro del texto, lo haya escrito la app o la IA.
+    if (dd.tipo !== 'corte_desfasado') return String(dd.descripcion || '').replace(/\b20\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/g, fCorta);
     return dd.sentido === 'inverso'
       ? 'El banco cerró el ' + fCorta(dd.fecha_extracto) + ', después del corte que calculó la app (' + fCorta(dd.fecha_app) + ').'
       : 'El banco cortó el ' + fCorta(dd.fecha_extracto) + ', pero la app calculó el ' + fCorta(dd.fecha_app) + '.';
@@ -757,7 +758,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       e('span', { className: 'r m col-app', role: 'cell' }, app || nada()),
       e('span', { className: 'r imp', role: 'cell' }, imp != null
         ? e(Fragment, null, conSigno(imp), e('span', { className: 'imp-s' }, d.dentro_de_intereses ? 'ya está en los intereses' : imp < 0 ? 'de menos en la app' : 'de más en la app'))
-        : nada(num(d.impacto_pago_minimo) === 0 ? 'Sin impacto' : '—')),
+        : nada(num(d.impacto_pago_minimo) !== 0 ? '—' : d.dentro_de_intereses ? 'Ya está en los intereses' : 'Sin impacto')),
       e('span', { className: 'acc', role: 'cell' },
         accionable && e('button', {
           type: 'button', className: 'ia-accion', disabled: bloqGrupo,

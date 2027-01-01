@@ -151,7 +151,7 @@ const R27 = crear('R27', 'RappiCard: cada compra a cuotas se compara con la tasa
     cifras.alertas = tipos(a).join(',');
     chk('1 solo la tasa', planes(a).length === 1 && t.length === 1 && t[0].compra_id === S.rappi, 'alertas de planes: ' + planes(a).map(d => d.tipo + ' ' + d.compra_id).join(', '));
     chk('1 con sus cifras', t[0] && Math.abs(t[0].valor_extracto - 0.021) < 0.000005 && t[0].valor_app === 0.021176 && Math.abs(t[0].efecto_interes - 60000 * 0.000176 * 29 / 30) < 0.3 && /2,(1000|0997)%/.test(t[0].descripcion) && /2,1176%/.test(t[0].descripcion), JSON.stringify(t[0]).slice(0, 400));
-    chk('1 no cuenta dos veces', t[0] && t[0].impacto_pago_minimo === 0 && t[0].severidad === 'baja', 'impacto ' + (t[0] || {}).impacto_pago_minimo + ', severidad ' + (t[0] || {}).severidad);
+    chk('1 no cuenta dos veces', t[0] && t[0].impacto_pago_minimo === 0 && t[0].dentro_de_intereses === true && t[0].severidad === 'baja', 'impacto ' + (t[0] || {}).impacto_pago_minimo + ', severidad ' + (t[0] || {}).severidad);
     chk('1 comparo las dos', igual([a.interes_por_compra.comparados, a.interes_por_compra.sin_pareja, a.saldos_planes.comparados, a.saldos_planes.distintos], [2, 0, 2, 0]), JSON.stringify([a.interes_por_compra, a.saldos_planes]).slice(0, 300));
     chk('1 cruza las compras', a.cruce_determinista.conciliadas === 4 && a.cruce_determinista.compras_sin_cruce.length === 0, 'cruzo ' + a.cruce_determinista.conciliadas + ' de 4');
     // El total de intereses se explica con lo impreso: 3.344,74 de las compras y 500 de la cuota anterior.
