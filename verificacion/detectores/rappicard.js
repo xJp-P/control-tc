@@ -55,7 +55,7 @@ function congelar(raiz) {      // el arbol del control negativo es otra copia: l
 const estrategiaDe = (raiz) => require(path.join(raiz, 'backend', 'services', 'extracto')).getEstrategiaExtracto('RappiCard', null);
 
 function sembrar(db, id, tasaRappi) {
-  const T = db.prepare("INSERT INTO tarjetas (nombre, banco, dia_corte, dia_pago, cupo_total, tasa_mv_avances, tasa_mv_diferidas, estado) VALUES (?, 'RappiCard', 20, 4, 3000000, 0.021, 0.021, 'activa')").run(id + ' RAPPI').lastInsertRowid;
+  const T = db.prepare("INSERT INTO tarjetas (nombre, banco, dia_corte, dia_pago, cupo_total, tasa_mv_avances, tasa_mv_diferidas, estado) VALUES (?, 'RappiCard', 20, 4, 3000000, 0.0215, 0.021, 'activa')").run(id + ' RAPPI').lastInsertRowid;
   const plan = (nombre, monto, tasa, n, fecha, corte, ciclo) => {
     const D = db.prepare("INSERT INTO diferidas (tarjeta_id, etiqueta, monto, tasa_mv, num_cuotas, fecha_compra, fecha_primer_corte, estado) VALUES (?,?,?,?,?,?,?,'activo')").run(T, nombre, monto, tasa, n, fecha, corte).lastInsertRowid;
     return db.prepare("INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, estado, ciclo, diferida_id) VALUES (?,?,?,?,'diferida',?,?)").run(T, fecha, nombre, monto, ciclo, D).lastInsertRowid;
@@ -160,6 +160,11 @@ const R27 = crear('R27', 'RappiCard: cada compra a cuotas se compara con la tasa
     // [2] Con la tasa que cobra el banco no queda ninguna alerta: 29 dias en vez de 30 no es una diferencia del plan.
     const S2 = sembrar(db, 'R27B', 0.021), b = (await analizarCon(raiz, db, S2.T, disenoNuevo())).r;
     chk('2 sin ruido', planes(b).length === 0, 'con todo igual avisa ' + planes(b).map(d => d.tipo).join(', '));
+    // [2b] Si el banco publica una tasa menor que la de origen, la app ya cobra esa: tampoco hay nada que avisar.
+    const S3 = sembrar(db, 'R27C');
+    db.prepare('UPDATE tarjetas SET tasa_mv_avances=0.021 WHERE id=?').run(S3.T);
+    const b2 = (await analizarCon(raiz, db, S3.T, disenoNuevo())).r;
+    chk('2 la menor de las dos', planes(b2).length === 0 && b2.interes_por_compra.detalle.find(x => x.valor === 90000).tasa_app === 0.021, JSON.stringify(b2.interes_por_compra).slice(0, 300));
     // [3] Un interes que no cuadra con el saldo, la tasa y los dias que imprime el mismo banco.
     const c = (await analizarCon(raiz, db, S2.T, disenoNuevo({ interesFijo: '2.900,00' }))).r, x = de(c, 'interes_plan_distinto');
     chk('3 interes', planes(c).length === 1 && x.length === 1 && x[0].compra_id === S2.fijo && Math.abs(x[0].valor_app - 240000 / 2 * 0.018334 * 29 / 30) < 0.01 && Math.abs(x[0].diferencia - 773.26) < 0.02, JSON.stringify(x).slice(0, 400));

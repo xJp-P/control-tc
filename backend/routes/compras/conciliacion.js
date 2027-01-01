@@ -88,9 +88,9 @@ module.exports = function(router, ctx) {
     res.json({ ok: true, actualizadas: info.changes, es_internacional: intl });
   });
 
-  // ── Aplicar corte ADELANTADO de un ciclo (cortes_custom) ──────────────────────
+  // ── Aplicar el corte REAL de un ciclo (cortes_custom) ──────────────────────
   // POST /aplicar-corte-ciclo  Body: { tarjeta_id, ciclo, fecha_corte }
-  // Persiste la fecha de corte REAL de un ciclo (el banco adelantó el corte) y re-evalúa las compras
+  // Persiste la fecha de corte REAL de un ciclo (el banco cortó antes, o no adelantó cuando la app lo esperaba) y re-evalúa las compras
   // de la tarjeta para que las hechas DESPUÉS de ese corte salten al ciclo siguiente de inmediato; las
   // futuras se auto-asignarán al crearse (calcCiclo ya consulta cortes_custom). Lo dispara la
   // conciliación IA (discrepancia fecha_corte_movida); NO toca el dia_corte global de la tarjeta.
@@ -131,7 +131,7 @@ module.exports = function(router, ctx) {
       }
     });
     aplicar();
-    logAction('editar', tjNombre(tarjeta_id) + 'Corte adelantado fijado para ' + ciclo + ': ' + fc + ' (' + movidas + ' compra(s) reubicada(s))');
+    logAction('editar', tjNombre(tarjeta_id) + 'Corte real fijado para ' + ciclo + ': ' + fc + ' (' + movidas + ' compra(s) reubicada(s))');
     res.json({ ok: true, fecha_corte: fc, movidas });
   });
 

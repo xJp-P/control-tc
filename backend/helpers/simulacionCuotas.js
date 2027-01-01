@@ -70,7 +70,7 @@ function filasDelPlan(db, dif, desde, corrido, totalPlan) {
   });
   const fin = interesFinalDeTabla(tabla, dif.tasa_mv, opts);
   if (fin && Math.round(fin.interes) > 0) {
-    const corte = addMonths(dif.fecha_primer_corte, tabla.length), total = Math.round(fin.interes);
+    const corte = fin.corteReal || addMonths(dif.fecha_primer_corte, tabla.length), total = Math.round(fin.interes);
     filas.push({ interes_final: true, ciclo: fin.ciclo, corte, limite: limite(corte), capital: 0, interes: total, total });
   }
   return filas;

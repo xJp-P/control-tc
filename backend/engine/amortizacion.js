@@ -26,7 +26,16 @@ function reglasDe(opts, cicloQueCobra) {
   const r = opts && opts.reglas;
   return r && cicloQueCobra >= r.desde ? r : null;
 }
+// La tasa con que se cobra ese ciclo: la que digan las reglas del banco y, sin reglas, la propia.
+function tasaQueCobra(opts, cicloQueCobra, propia) { const r = reglasDe(opts, cicloQueCobra); return r ? r.tasaEn(cicloQueCobra, propia) : propia; }
 const cicloDeCorte = (fecha) => String(fecha).slice(0, 7);
+// Hasta que dia devenga la cuota ya facturada, para el ciclo que lo COBRA. En Bancolombia siempre (opts); donde
+// llego con las reglas medidas de un banco (RappiCard), solo desde que rigen.
+function fechaPagoPara(opts, cicloQueCobra) {
+  const r = reglasDe(opts, cicloQueCobra);
+  const f = (opts && opts.fechaPagoDe) || (r && r.fechaPagoDe);
+  return typeof f === 'function' ? f : null;
+}
 
 // ─── Amortization engine: Avances ─────────────────────────────────
 // El interés se liquida sobre el SALDO AMORTIZADO (saldoInicio): el capital que resta
@@ -154,8 +163,6 @@ function calcularAmortizacionDiferida(monto, tasaMV, numCuotas, fechaCompra, fec
   // en la SIGUIENTE cuota a facturar. Sin el mapa, `cuotaCapitalFija` manda y el resultado es
   // byte-identico al de siempre (la huella de R5 no se mueve).
   const capitalMapa = (opts && opts.capitalPorCuota) || null;
-  // Cuota facturada devengando hasta el pago (Bancolombia; ver interesCuotaFacturadaHastaPago).
-  const fechaPagoDe = (opts && typeof opts.fechaPagoDe === 'function') ? opts.fechaPagoDe : null;
   // ARRASTRE de "Sellar y Renacer": el interes de la cuota 1 que el plan ORIGINAL difirio a su cuota 2
   // y que, al reprogramar con solo la cuota 1 facturada, cobra la cuota 1 de esta hija. Medido en un
   // extracto real (sep-2026): la primera cuota del plan nuevo trajo ese interes diferido, y sin el el mes
@@ -165,25 +172,31 @@ function calcularAmortizacionDiferida(monto, tasaMV, numCuotas, fechaCompra, fec
   let saldoInicial = monto;
   let fechaAnterior = fechaCompra;
   const abonosList = abonos || [];
-  let capFacturadoPrev = (fechaPagoDe && opts && Number(opts.capitalFacturadoPrevio) > 0) ? Number(opts.capitalFacturadoPrevio) : 0;
+  let capFacturadoPrev = (opts && Number(opts.capitalFacturadoPrevio) > 0) ? Number(opts.capitalFacturadoPrevio) : 0;
 
   // Bancolombia: el interés acumulado de la cuota 1 que se cobrará en la cuota 2
   let interesPendienteCuota1 = 0;
 
   for (let i = 0; i < numCuotas; i++) {
     if (saldoInicial <= 0.01) break;
-    const fechaCorte = i === 0 ? fechaPrimerCorte : addMonths(fechaPrimerCorte, i);
-    const ciclo = cicloDeCorte(fechaCorte);
+    const corteDelDia = i === 0 ? fechaPrimerCorte : addMonths(fechaPrimerCorte, i);
+    const ciclo = cicloDeCorte(corteDelDia);
     // El interes de la cuota 1 que Bancolombia aplaza lo cobra el extracto siguiente: sus reglas son las de
     // ese mes, y va a la tasa de origen (medido).
     const aplazada = !!(esBancolombia && i === 0);
-    const reglas = reglasDe(opts, aplazada ? cicloDeCorte(addMonths(fechaCorte, 1)) : ciclo);
+    const reglas = reglasDe(opts, aplazada ? cicloDeCorte(addMonths(corteDelDia, 1)) : ciclo);
     const tasa = reglas && !aplazada ? reglas.tasaEn(ciclo, tasaMV) : tasaMV;
+    // Donde el banco adelanta el corte, los dias van de corte a corte DE VERDAD. La fila 0 cuenta desde la compra,
+    // salvo la de una reprogramacion, que nace de un corte (por eso no trae dia de compra).
+    const corteDe = (reglas && reglas.corteDe) || null;
+    const fechaCorte = corteDe ? corteDe(ciclo) : corteDelDia;
+    if (corteDe && (i > 0 || !reglas.diaCompra)) fechaAnterior = corteDe(cicloDeCorte(fechaAnterior));
     const dias = daysBetween(fechaAnterior, fechaCorte) + (reglas && i === 0 ? reglas.diaCompra : 0);
     // Nu: cuota 1 no genera intereses (no se acumulan ni se cobran)
     // Bancolombia: cuota 1 acumula intereses pero no se cobran (se difieren a cuota 2)
     // Default (RappiCard, etc.): cada cuota cobra su propio interés
-    const interesCuotaFacturada = interesCuotaFacturadaHastaPago(fechaPagoDe, i, capFacturadoPrev, fechaAnterior, dias, tasa, reglas && reglas.diaPago);
+    const tasaFacturada = reglas && reglas.tasaDelMesFacturado ? reglas.tasaEn(cicloDeCorte(fechaAnterior), tasaMV) : tasa;
+    const interesCuotaFacturada = interesCuotaFacturadaHastaPago(fechaPagoPara(opts, ciclo), i, capFacturadoPrev, fechaAnterior, dias, tasaFacturada, reglas && reglas.diaPago);
     const interesPeriodo = (esNu && i === 0) ? 0 : saldoInicial * tasa * (dias / 30) + interesCuotaFacturada;
 
     let interesTotal;
@@ -208,7 +221,7 @@ function calcularAmortizacionDiferida(monto, tasaMV, numCuotas, fechaCompra, fec
     // (se conserva la cuota base, igual que el extracto de nov-2026). Hasta v7.1.0 se sumaba a
     // cuotaCapital y el mes lo FACTURABA: el minimo y la deuda subian en lo abonado hasta sellar el mes.
     // Va en su propio campo, y solo en la fila que lo tiene, para que el resto de las tablas no cambie.
-    const abonosAntes = abonosList.filter(a => a.fecha < fechaCorte && a.fecha >= (i === 0 ? fechaCompra : addMonths(fechaPrimerCorte, i - 1)));
+    const abonosAntes = abonosList.filter(a => a.fecha < corteDelDia && a.fecha >= (i === 0 ? fechaCompra : addMonths(fechaPrimerCorte, i - 1)));
     const montoAbonosAntes = abonosAntes.reduce((s, a) => s + a.monto, 0);
     const abonoCapital = montoAbonosAntes > 0 ? Math.min(montoAbonosAntes, Math.max(0, saldoInicial - cuotaCapital)) : 0;
 
@@ -252,4 +265,4 @@ function calcularAmortizacionDiferida(monto, tasaMV, numCuotas, fechaCompra, fec
   };
 }
 
-module.exports = { calcularAmortizacionAvance, calcularAmortizacionDiferida, interesCuotaFacturadaHastaPago, reglasDe };
+module.exports = { calcularAmortizacionAvance, calcularAmortizacionDiferida, interesCuotaFacturadaHastaPago, reglasDe, tasaQueCobra, fechaPagoPara };

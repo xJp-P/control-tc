@@ -5,7 +5,7 @@ const { calcularAmortizacionDiferida } = require('../engine/amortizacion');
 const { hoyLocal } = require('../helpers/dates');
 const { nuOptsDif, avanceOpts, clearBancoCache } = require('../helpers/banco');
 const { scrapeTasas } = require('../helpers/scraper');
-const { getCortesCustomMap, cicloDeFechaTj, corteAlSiguienteDesde } = require('../helpers/cortes');
+const { getCortesCustomMap, cortesDeTarjeta, cicloDeFechaTj, corteAlSiguienteDesde } = require('../helpers/cortes');
 const { creditosDeTarjeta } = require('../helpers/creditoReverso');
 
 module.exports = function(db, { logAction }) {
@@ -118,7 +118,7 @@ module.exports = function(db, { logAction }) {
     }
     // ciclo_vigente = el mes en curso PURO (consciente del corte, sin el retroceso por impago de
     // ciclo_sugerido). Para etiquetas/agrupaciones visuales que quieren "el ciclo actual real".
-    res.json({ ...t, ciclo_sugerido, ciclo_vigente: cicloVig, cortes_custom: getCortesCustomMap(db, t.id), corte_al_siguiente_desde: corteAlSiguienteDesde(t) });
+    res.json({ ...t, ciclo_sugerido, ciclo_vigente: cicloVig, cortes_custom: cortesDeTarjeta(db, t), corte_al_siguiente_desde: corteAlSiguienteDesde(t) });
   });
 
   router.post('/', (req, res) => {

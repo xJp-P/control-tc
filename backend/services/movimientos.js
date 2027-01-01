@@ -4,9 +4,11 @@
 const path = require('path');
 const fs = require('fs');
 const { calcExtracto } = require('../engine/extracto');
-const { calcularAmortizacionDiferida, calcularAmortizacionAvance, reglasDe } = require('../engine/amortizacion');
+const { calcularAmortizacionDiferida, calcularAmortizacionAvance, reglasDe, tasaQueCobra } = require('../engine/amortizacion');
 const { interesColaCuotasFinales } = require('../engine/colaCuotaFacturada');
-const { nuOptsDif, avanceOpts } = require('../helpers/banco');
+const { nuOptsDif, avanceOpts, fechaPagoDeTarjeta } = require('../helpers/banco');
+const { reglasInteresDe } = require('../helpers/reglasInteres');
+const { getCorteCustom } = require('../helpers/cortes');
 const { interesesIntlDelCiclo } = require('../helpers/interesIntl');
 
 // Mapea banco + franquicia (texto libre en la BD) al archivo docs/bancos/{Banco}_{Franquicia}.md
@@ -52,9 +54,13 @@ function desgloseIntereses(db, tarjetaId, ciclo, calc) {
   // La tasa que el banco aplica ESTE mes, si no es la del plan: cobra la menor entre la de origen y la que
   // publica (helpers/reglasInteres.js). Es la que imprime su linea.
   const tasaCobrada = (opts, propia) => {
-    const r = reglasDe(opts, ciclo), t = r ? r.tasaEn(ciclo, propia) : propia;
+    const t = tasaQueCobra(opts, ciclo, propia);
     return t !== propia ? { tasa_cobrada: t } : {};
   };
+
+  // Donde el banco no corta siempre el mismo dia, el motor cuenta entre los cortes de verdad.
+  const previo = cicloAnterior(ciclo), reglas = reglasDe({ reglas: reglasInteresDe(db, T) }, ciclo);
+  const corteDe = (reglas && reglas.corteDe) || null;
 
   db.prepare("SELECT * FROM diferidas WHERE tarjeta_id=? AND estado='activo'").all(T).forEach(d => {
     const opts = nuOptsDif(db, d);
@@ -62,7 +68,7 @@ function desgloseIntereses(db, tarjetaId, ciclo, calc) {
     const tabla = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonos, opts).tabla;
     const iF = tabla.findIndex(r => r.fechaCorte.slice(0, 7) === ciclo), f = tabla[iF];
     if (!f) return;
-    if (!periodoApp && iF > 0) periodoApp = { desde: tabla[iF - 1].fechaCorte, hasta: f.fechaCorte, dias: f.dias };
+    if (!periodoApp && iF > 0) periodoApp = { desde: corteDe ? corteDe(previo) : tabla[iF - 1].fechaCorte, hasta: f.fechaCorte, dias: f.dias };
     const gracia = !!(opts && opts.esBancolombia);   // Bancolombia: la cuota 1 difiere su interes a la 2
     const arrastre = (f.numCuota === 1 && opts && Number(opts.interesArrastrado) > 0) ? Number(opts.interesArrastrado) : 0;
     let periodo = 0, cuotaFact = 0, diferido1 = 0;
@@ -107,20 +113,20 @@ function desgloseIntereses(db, tarjetaId, ciclo, calc) {
 
   // De que mes son las compras internacionales que cobra este extracto, una por una.
   const intl = interesesIntlDelCiclo(db, T, ciclo);
-  const previo = cicloAnterior(ciclo);
   const extPrevio = db.prepare('SELECT estado, fecha_pagado FROM extractos WHERE tarjeta_id=? AND ciclo=?').get(T, previo);
 
   // Hasta que dia supone la app que devengo la cuota facturada del extracto anterior, y de donde sale.
   let fechaPago = null, origen = null;
   const opts = avanceOpts(db, T);
+  const pagoDe = (opts && opts.fechaPagoDe) || (corteDe ? fechaPagoDeTarjeta(db, T) : null);
   // El corte anterior, para que la conciliacion pueda contar los dias del periodo si el banco corta otro dia.
   let ePrev = null;
   try { ePrev = calcExtracto(db, T, previo, true); } catch (e) { ePrev = null; }
-  if (opts && opts.fechaPagoDe) {
-    fechaPago = opts.fechaPagoDe(previo, ePrev ? ePrev.fechaCorte : null);
+  if (pagoDe) {
+    fechaPago = pagoDe(previo, corteDe ? corteDe(previo) : ePrev ? ePrev.fechaCorte : null);
     const custom = db.prepare('SELECT fecha_pago FROM fechas_pago_custom WHERE tarjeta_id=? AND ciclo=?').get(T, previo);
     origen = (extPrevio && extPrevio.estado === 'pagado' && extPrevio.fecha_pagado) ? 'dia real del pago del extracto anterior'
-      : custom ? 'fecha limite del extracto anterior (el pago aun no se registra)' : 'fecha limite proyectada (el pago aun no se registra)';
+      : custom ? 'fecha limite del extracto anterior (el pago aun no se registra)' : 'fecha limite calculada (el pago aun no se registra)';
   }
   const pagosPrevio = db.prepare("SELECT fecha, monto FROM pagos WHERE tarjeta_id=? AND ciclo=? AND COALESCE(moneda,'COP')='COP' ORDER BY fecha").all(T, previo)
     .map(p => ({ fecha: String(p.fecha).slice(0, 10), monto: r2(p.monto) }));
@@ -132,8 +138,8 @@ function desgloseIntereses(db, tarjetaId, ciclo, calc) {
     que_es: 'El interes que la app suma al pago minimo de este ciclo, separado por causa. Es el numero que se compara con el cargo INTERESES CORRIENTES del extracto.',
     componentes: Object.assign({}, comp, { intl_compras_1_1: r2(intlCiclo) }),
     total_app: total,
-    corte: calc ? calc.fechaCorte : null,
-    corte_anterior: ePrev ? ePrev.fechaCorte : null,
+    corte: corteDe ? corteDe(ciclo) : calc ? calc.fechaCorte : null,
+    corte_anterior: corteDe ? corteDe(previo) : ePrev ? ePrev.fechaCorte : null,
     periodo_app: periodoApp,
     intl_compras: { hechas_en: intl.origen, detalle: intl.detalle.map(d => ({ id: d.id, fecha: d.fecha, descripcion: d.descripcion, interes: d.interes })),
       nota: intl.origen === ciclo
@@ -180,7 +186,8 @@ function construirMovimientos(db, tarjetaId, ciclo) {
       dia_corte: tj.dia_corte, dia_pago: tj.dia_pago
     },
     ciclo,
-    fecha_corte: calc ? calc.fechaCorte : null,
+    // El corte que la app TIENE: el del extracto si ya se fijo; si no, el calculado.
+    fecha_corte: getCorteCustom(db, tarjetaId, ciclo) || (calc ? calc.fechaCorte : null),
     fecha_pago: corregida || (calc ? calc.fechaPago : null),
     fecha_pago_corregida: !!corregida,
     pago_extracto_anterior: pagoExtractoAnterior(db, tarjetaId, ciclo),

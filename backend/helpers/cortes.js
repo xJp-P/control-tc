@@ -4,8 +4,8 @@
 // A diferencia de fechas_pago_custom (solo display), estos overrides SI afectan el calculo de a
 // que ciclo pertenece una compra. La escritura (upsert/delete) vivira en su endpoint (Paso 3).
 
-const { calcCicloLocal } = require('./dates');
-const { esBancolombiaVisa } = require('./fechaPago');
+const { calcCicloLocal, addDays, hoyLocal } = require('./dates');
+const { esBancolombiaVisa, esRappiCard, diaSemana, RAPPICARD_DESDE } = require('./fechaPago');
 
 // EL DIA DEL CORTE EN BANCOLOMBIA VISA (v7.2.0): una compra hecha ese mismo dia sale en el extracto SIGUIENTE
 // (5 de 5 en los extractos de 2026). La app la dejaba en el mes que cierra y habia que moverla a mano. En las
@@ -46,7 +46,8 @@ function cicloConCorte(fecha, diaCorte, cortesMap, alSiguienteDesde) {
 // pertenece un dia la usa, para que ningun sitio se quede con una parte de la regla.
 // `tj` necesita dia_corte, banco y franquicia. La version con `db` lee la tarjeta y sus cortes reales.
 function cicloDeFechaTj(tj, fecha, cortesMap) {
-  return cicloConCorte(fecha, (tj && tj.dia_corte) || 30, cortesMap, corteAlSiguienteDesde(tj));
+  const dia = (tj && tj.dia_corte) || 30, ciclo = calcCicloLocal(fecha, dia);
+  return cicloConCorte(fecha, dia, { [ciclo]: (cortesMap && cortesMap[ciclo]) || cortePrevisto(tj, ciclo) }, corteAlSiguienteDesde(tj));
 }
 function cicloDeFecha(db, tarjetaId, fecha) {
   const tj = db.prepare('SELECT dia_corte, banco, franquicia FROM tarjetas WHERE id=?').get(tarjetaId);
@@ -72,6 +73,28 @@ function corteDeCiclo(ciclo, diaCorte) {
   return y + '-' + String(m).padStart(2, '0') + '-' + String(day).padStart(2, '0');
 }
 
+// EL CORTE QUE SE ESPERA de un ciclo, antes de que llegue el extracto. En RappiCard (v7.2.0), si el dia del corte
+// cae viernes o sabado el banco corta el jueves anterior; el domingo no se mueve (15 de 15 extractos seguidos).
+// En las demas tarjetas es el dia de corte de siempre. `tj` necesita dia_corte y banco.
+function cortePrevisto(tj, ciclo) {
+  const teorico = corteDeCiclo(ciclo, (tj && tj.dia_corte) || 30);
+  if (!esRappiCard(tj) || String(ciclo) < RAPPICARD_DESDE) return teorico;
+  const dia = diaSemana(teorico);
+  return dia === 5 ? addDays(teorico, -1) : dia === 6 ? addDays(teorico, -2) : teorico;
+}
+// El corte de un ciclo: el del extracto si ya se fijo (cortes_custom) y si no, el previsto.
+function corteDelCiclo(db, tj, ciclo) { return getCorteCustom(db, tj.id, ciclo) || cortePrevisto(tj, ciclo); }
+// Los cortes que no caen en el dia de siempre, reales y previstos, para el formulario (que decide el ciclo sin
+// consultar al servidor). Los previstos van hasta cinco años adelante: mas alla no se registra una compra.
+function cortesDeTarjeta(db, tj) {
+  const out = {}, hasta = (Number(hoyLocal().slice(0, 4)) + 5) + hoyLocal().slice(4, 7);
+  if (esRappiCard(tj)) for (let c = RAPPICARD_DESDE; c <= hasta; c = siguienteCiclo(c)) {
+    const previsto = cortePrevisto(tj, c);
+    if (previsto !== corteDeCiclo(c, tj.dia_corte || 30)) out[c] = previsto;
+  }
+  return Object.assign(out, getCortesCustomMap(db, tj.id));
+}
+
 // Fecha de corte real de UN (tarjeta, ciclo), o null si no hay override.
 function getCorteCustom(db, tarjetaId, ciclo) {
   if (!db || !tarjetaId || !ciclo) return null;
@@ -89,4 +112,4 @@ function getCortesCustomMap(db, tarjetaId) {
   return map;
 }
 
-module.exports = { getCorteCustom, getCortesCustomMap, cicloConCorte, cicloDeFechaTj, cicloDeFecha, primerCorteDePlan, corteAlSiguienteDesde, siguienteCiclo, corteDeCiclo };
+module.exports = { getCorteCustom, getCortesCustomMap, cicloConCorte, cicloDeFechaTj, cicloDeFecha, primerCorteDePlan, corteAlSiguienteDesde, siguienteCiclo, corteDeCiclo, cortePrevisto, corteDelCiclo, cortesDeTarjeta };

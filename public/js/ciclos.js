@@ -27,3 +27,6 @@ function cicloDeFecha(tarjeta, fecha) { return cicloConCorteFront(fecha, tarjeta
 // Fecha de corte 'YYYY-MM-DD' de un ciclo 'YYYY-MM' dado el dia de corte (capado al ultimo dia del mes,
 // ej. feb -> 28/29). Se usa en el spillover de diferidas: la diferida arranca en el corte del ciclo DESTINO.
 function corteDeCiclo(ciclo, diaCorte) { var p = String(ciclo).split('-'); var y = Number(p[0]), m = Number(p[1]); var lastDay = new Date(y, m, 0).getDate(); var day = Math.min(diaCorte, lastDay); return new Date(y, m - 1, day).toISOString().slice(0, 10); }
+// RappiCard no tiene una regla para la fecha limite (helpers/fechaPago.js): mientras no llegue el extracto, la que se
+// muestra es la mas temprana que ha puesto. Explicacion del rotulo "Estimada" en Resumen y Pagos.
+const FECHA_ESTIMADA = 'Tu banco no usa un plazo fijo: la app muestra el más corto que ha dado, para que no pagues tarde. Cuando llegue el extracto, fija la fecha que trae.';

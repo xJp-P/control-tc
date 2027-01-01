@@ -18,6 +18,7 @@ const { detectarReversos, detectarPagosOmitidos, calibrarSeveridad, conciliarInt
 const { compararInteresPlanes, descartarReprogramacionAparente, descartarPagosComoCompra } = require('./_planes');
 const { aplicaIntInternacional, esBancolombiaBank } = require('../../helpers/banco');
 const { costoIntlDeCompra } = require('../../helpers/interesIntl');
+const { corteDeCiclo } = require('../../helpers/cortes');
 
 // El interes que la app le calcula a una compra internacional del ciclo: el que suma a este extracto o al siguiente.
 const interesIntl = (c) => Number(c.interes_intl_siguiente) || Number(c.interes_intl) || 0;
@@ -359,6 +360,10 @@ module.exports = function(router, ctx) {
             //        reutilizando el motor via una estrategia envoltorio -> traerlas al ciclo ACTUAL.
             const inverso = d > 0;
             const cicloDestino = inverso ? mv.ciclo : cicloSig;
+            // Fijar el corte REAL resuelve el desfase de una vez (reubica las compras y corrige los dias de
+            // interes), siempre que no pase del dia de corte de siempre: mas alla la app no lo representa y las
+            // compras se traen una a una.
+            const fijable = !inverso || fcExt <= corteDeCiclo(mv.ciclo, mv.tarjeta.dia_corte || 30);
             let afectadas = [];
             // Lo que pesan en el pago minimo las compras que el corte real deja fuera: la app las cobra este mes y
             // el banco no. Va en el aviso, que es la fila que queda (sus mover_ciclo se quitan mas abajo).
@@ -399,6 +404,7 @@ module.exports = function(router, ctx) {
               const rv = db.prepare("SELECT COUNT(*) n FROM compras WHERE tarjeta_id=? AND estado NOT IN ('diferida','pagado') AND COALESCE(ciclo_manual,0)=0 AND fecha > ? AND fecha <= ?").get(mv.tarjeta.id, fcExt, fcApp);
               hayComprasVentana = !!(rv && rv.n > 0);
             }
+            if (inverso && fijable) afectadas.forEach(c => { if (c.moneda !== 'USD') pesoVentana -= Number(c.total) || 0; });
             resu.discrepancias.push({
               tipo: 'corte_desfasado',
               sentido: inverso ? 'inverso' : 'atras',
@@ -412,11 +418,10 @@ module.exports = function(router, ctx) {
               fecha_extracto: fcExt,
               ciclo_origen: inverso ? cicloSig : null,
               compra_id: null,
-              // Adelanto (sentido 'atras'): ACCIONABLE → persiste el corte real en cortes_custom
-              // (el motor reubica las compras de la ventana y auto-asigna las futuras). El caso
-              // INVERSO (banco cortó después) se sigue resolviendo con los mover_ciclo en cascada,
-              // así que ahí el aviso queda informativo (operacion 'ninguna').
-              accion_sugerida: inverso
+              // Si se puede fijar, ACCIONABLE → persiste el corte real en cortes_custom (el motor reubica las
+              // compras de la ventana y auto-asigna las futuras). Si no, se resuelve con los mover_ciclo en
+              // cascada y el aviso queda informativo (operacion 'ninguna').
+              accion_sugerida: !fijable
                 ? { operacion: 'ninguna', parametros: {} }
                 : { operacion: 'fecha_corte_movida', parametros: { tarjeta_id: mv.tarjeta.id, ciclo: mv.ciclo, fecha_corte: fcExt } },
               compras_afectadas: afectadas.map(c => ({ compra_id: c.compra_id, descripcion: c.descripcion, fecha: c.fecha, ciclo_destino: cicloDestino }))
@@ -437,12 +442,11 @@ module.exports = function(router, ctx) {
                 accion_sugerida: { operacion: 'mover_ciclo', parametros: { compra_id: c.compra_id, ciclo: cicloDestino } }
               });
             });
-            // FILTRO DE REDUNDANCIA (solo ADELANTO): el botón "Aplicar corte adelantado" (accion
+            // FILTRO DE REDUNDANCIA (si el corte se puede fijar): el botón "Aplicar el corte real" (accion
             // fecha_corte_movida del aviso) YA reubica TODAS las compras de la ventana vía cortes_custom.
             // Por eso quitamos los mover_ciclo individuales —vengan de la cascada de arriba o de la
-            // propia IA— cuya compra caiga ESTRICTAMENTE en la ventana (fecha > corte_real &&
-            // fecha <= corte_teorico_app): ofrecer dos acciones para el mismo hueco confunde al usuario.
-            if (!inverso) {
+            // propia IA— cuya compra caiga ESTRICTAMENTE en la ventana entre los dos cortes: ofrecer dos acciones para el mismo hueco confunde al usuario.
+            if (fijable) {
               resu.discrepancias = resu.discrepancias.filter(dd => {
                 // Detectar por OPERACION además del tipo: la IA a veces clasifica el movimiento como
                 // tipo='otro' pero con accion_sugerida.operacion='mover_ciclo'. Lo que reubica es la
@@ -453,7 +457,7 @@ module.exports = function(router, ctx) {
                 if (cid == null) return true;
                 const row = db.prepare('SELECT fecha FROM compras WHERE id=?').get(cid);
                 if (!row || !row.fecha) return true;
-                const enVentana = row.fecha > fcExt && row.fecha <= fcApp;
+                const enVentana = inverso ? (row.fecha > fcApp && row.fecha <= fcExt) : (row.fecha > fcExt && row.fecha <= fcApp);
                 return !enVentana; // fuera de la ventana se conserva; dentro la cubre el corte → se elimina
               });
             }

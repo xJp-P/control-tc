@@ -11,7 +11,7 @@
 // dashboard, lo que debe un tercero (helpers/deudaTercero, v7.1.4) y la simulacion de una reprogramacion
 // (helpers/simulacionCuotas), para que ninguna vista pueda contarla distinto.
 'use strict';
-const { calcularAmortizacionDiferida, calcularAmortizacionAvance, interesCuotaFacturadaHastaPago, reglasDe } = require('./amortizacion');
+const { calcularAmortizacionDiferida, calcularAmortizacionAvance, interesCuotaFacturadaHastaPago, reglasDe, fechaPagoPara } = require('./amortizacion');
 const { addMonths, primerCorteAvance } = require('../helpers/dates');
 const { nuOptsDif, avanceOpts } = require('../helpers/banco');
 
@@ -22,22 +22,26 @@ const cicloAnterior = (c) => {
 
 // Interes final de UN plan, a partir de su tabla de amortizacion: lo que devenga la ultima cuota desde su
 // corte hasta que se paga, y que cobra el corte siguiente. null si no hay (otro banco, tasa 0, pago el dia
-// del corte). { capital, fechaCorte (el corte que lo cobra), ciclo, interes } con `interes` SIN redondear.
+// del corte). { capital, fechaCorte (el corte que lo cobra), corteReal (solo donde se sabe cual es: RappiCard), ciclo, interes } con `interes` SIN redondear.
 // opts: los mismos con que se amortizo el plan (fecha de pago y reglas del banco).
 function interesFinalDeTabla(tabla, tasaMV, opts) {
   const ultima = tabla && tabla[tabla.length - 1];
-  if (!ultima || !opts || !opts.fechaPagoDe) return null;
-  const corteSiguiente = addMonths(ultima.fechaCorte, 1);
-  const diasPeriodo = Math.round((new Date(corteSiguiente + 'T12:00:00') - new Date(ultima.fechaCorte + 'T12:00:00')) / 86400000);
-  const ciclo = corteSiguiente.slice(0, 7), reglas = reglasDe(opts, ciclo);
-  const interes = interesCuotaFacturadaHastaPago(opts.fechaPagoDe, 1, ultima.cuotaCapital, ultima.fechaCorte, diasPeriodo,
-    reglas ? reglas.tasaEn(ciclo, tasaMV) : tasaMV, reglas && reglas.diaPago);
+  if (!ultima || !opts) return null;
+  const delDia = addMonths(ultima.fechaCorte, 1), ciclo = delDia.slice(0, 7);
+  const reglas = reglasDe(opts, ciclo), fechaPagoDe = fechaPagoPara(opts, ciclo);
+  if (!fechaPagoDe) return null;
+  const corteDe = (reglas && reglas.corteDe) || null, previo = ultima.fechaCorte.slice(0, 7);
+  const corteSiguiente = corteDe ? corteDe(ciclo) : delDia, corteUltima = corteDe ? corteDe(previo) : ultima.fechaCorte;
+  const diasPeriodo = Math.round((new Date(corteSiguiente + 'T12:00:00') - new Date(corteUltima + 'T12:00:00')) / 86400000);
+  const interes = interesCuotaFacturadaHastaPago(fechaPagoDe, 1, ultima.cuotaCapital, corteUltima, diasPeriodo,
+    reglas ? reglas.tasaEn(reglas.tasaDelMesFacturado ? previo : ciclo, tasaMV) : tasaMV, reglas && reglas.diaPago);
   if (!(interes > 0)) return null;
-  return { capital: ultima.cuotaCapital, fechaCorte: corteSiguiente, ciclo, interes };
+  return { capital: ultima.cuotaCapital, fechaCorte: corteSiguiente, corteReal: corteDe ? corteSiguiente : null, ciclo, interes };
 }
 
 // { total, detalle: [{ tipo, etiqueta, fecha, capital, interes }] } del ciclo `cicloStr` para una tarjeta.
-// Solo hay cola si la amortizacion recibe fechaPagoDe (Bancolombia): para el resto devuelve 0 siempre.
+// Solo hay cola donde se sabe que la cuota facturada devenga hasta el pago (Bancolombia, y RappiCard desde que
+// rigen sus reglas): para el resto devuelve 0 siempre.
 function interesColaCuotasFinales(db, tarjetaId, cicloStr) {
   const out = { total: 0, detalle: [] };
   const previo = cicloAnterior(cicloStr);
@@ -54,7 +58,7 @@ function interesColaCuotasFinales(db, tarjetaId, cicloStr) {
     if (!d.fecha_primer_corte || !(d.num_cuotas > 0)) return;
     if (addMonths(d.fecha_primer_corte, d.num_cuotas - 1).slice(0, 7) !== previo) return;
     const opts = nuOptsDif(db, d);
-    if (!opts || !opts.fechaPagoDe) return;
+    if (!fechaPagoPara(opts, cicloStr)) return;
     const abonos = db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id);
     const tabla = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonos, opts).tabla;
     const ultima = tabla[tabla.length - 1];
@@ -65,7 +69,7 @@ function interesColaCuotasFinales(db, tarjetaId, cicloStr) {
     if (!av.fecha_desembolso || !(av.plazo > 0)) return;
     if (addMonths(primerCorteAvance(av.fecha_desembolso, av.dia_corte), av.plazo - 1).slice(0, 7) !== previo) return;
     const opts = avanceOpts(db, av.tarjeta_id);
-    if (!opts || !opts.fechaPagoDe) return;
+    if (!fechaPagoPara(opts, cicloStr)) return;
     const abonos = db.prepare('SELECT * FROM abonos_avance WHERE avance_id=? ORDER BY fecha').all(av.id);
     const tabla = calcularAmortizacionAvance(av.monto, av.tasa_mv, av.plazo, av.fecha_desembolso, av.dia_corte, abonos, av.comision, opts).tabla;
     const ultima = tabla[tabla.length - 1];

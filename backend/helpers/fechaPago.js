@@ -12,11 +12,17 @@
 //
 // ALCANCE: solo Bancolombia VISA, que es lo medido. Las Mastercard/Amex de Bancolombia conservan su
 // `dia_pago` configurado (sus valores -2, 3 y 4- no son coherentes con +17 y no hay extracto suyo que
-// lo decida). RappiCard conserva su corte + 14. Cualquier otra tarjeta, su `dia_pago`.
+// lo decida). Cualquier otra tarjeta, su `dia_pago`.
+//
+// RAPPICARD (v7.2.0) no tiene regla: en 15 extractos seguidos la fecha limite cayo entre 10 y 15 dias despues
+// del corte, sin un patron que lo decida. Se muestra la mas temprana, corte + 10, y la app dice que es una
+// estimacion hasta que se fije la del extracto: el corte + 14 de antes se pasaba en 12 de los 15 meses, y
+// pagar un dia tarde cuesta mora. Rige desde RAPPICARD_DESDE; los meses anteriores conservan la suya.
 'use strict';
 const { addDays } = require('./dates');
 
 const DIAS_CORTE_A_PAGO = 17;
+const RAPPICARD_DESDE = '2026-12';   // primer ciclo con las fechas y el interes medidos de RappiCard
 
 const isoDe = (y, m, d) => y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
 // Dia de la semana de una fecha ISO (0 = domingo). Mediodia UTC: inmune a la zona horaria.
@@ -70,15 +76,21 @@ function esBancolombiaVisa(tj) {
     && String((tj && tj.franquicia) || '').toLowerCase().includes('visa');
 }
 
+function esRappiCard(tj) {
+  const b = String((tj && tj.banco) || '').toLowerCase();
+  return b.includes('rappi') || b.includes('davivienda');
+}
+
 // Fecha limite PROYECTADA del extracto del ciclo `cicloStr` (YYYY-MM) cuyo corte es `fechaCorte`.
-// `tj` necesita banco, franquicia y dia_pago. Las dos ramas que no son Bancolombia Visa son el calculo
-// de siempre, copiado tal cual: para esas tarjetas el resultado no se mueve ni un dia.
+// `tj` necesita banco, franquicia y dia_pago. La ultima rama es el calculo de siempre.
 function fechaPagoProyectada(tj, cicloStr, fechaCorte) {
-  const banco = String((tj && tj.banco) || '').toLowerCase();
-  if (banco.includes('rappi') || banco.includes('davivienda')) return addDays(fechaCorte, 14);
+  if (esRappiCard(tj)) return addDays(fechaCorte, String(cicloStr) >= RAPPICARD_DESDE ? 10 : 14);
   if (esBancolombiaVisa(tj)) return siguienteHabil(addDays(fechaCorte, DIAS_CORTE_A_PAGO));
   const [year, month] = String(cicloStr).split('-').map(Number);
   return new Date(year, month, (tj && tj.dia_pago) || 16).toISOString().slice(0, 10);
 }
 
-module.exports = { fechaPagoProyectada, siguienteHabil, esHabil, festivosColombia, esBancolombiaVisa, DIAS_CORTE_A_PAGO };
+// ¿La fecha limite de ese ciclo es una estimacion, a falta de la del extracto? Solo donde el banco no tiene regla.
+const fechaPagoEstimada = (tj, cicloStr) => esRappiCard(tj) && String(cicloStr) >= RAPPICARD_DESDE;
+
+module.exports = { RAPPICARD_DESDE, esRappiCard, fechaPagoEstimada, diaSemana, fechaPagoProyectada, siguienteHabil, esHabil, festivosColombia, esBancolombiaVisa, DIAS_CORTE_A_PAGO };

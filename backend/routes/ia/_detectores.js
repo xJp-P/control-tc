@@ -7,7 +7,7 @@
 // dos detectores de module.exports porque son exports del backend pensados para pruebas.
 const { parseMontoCol, dice, normalizarDesc, cruzar } = require('../../services/extracto/motorCruce');
 const { calcExtracto } = require('../../engine/extracto');
-const { calcularAmortizacionDiferida, calcularAmortizacionAvance } = require('../../engine/amortizacion');
+const { calcularAmortizacionDiferida, calcularAmortizacionAvance, tasaQueCobra } = require('../../engine/amortizacion');
 const { nuOptsDif, avanceOpts } = require('../../helpers/banco');
 const { addMonths, addDays } = require('../../helpers/dates');
 
@@ -494,6 +494,8 @@ function unaSolaVozDeIntereses(resu) {
   return n;
 }
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+// Donde el papel separa los intereses, el calculo de la app queda a unos pesos: lo que no pase de aqui no es una diferencia.
+const MARGEN_INTERES = 20;
 const mesDe = (ciclo) => MESES[Number(String(ciclo).slice(5, 7)) - 1];
 const enLetras = (f) => Number(String(f).slice(8, 10)) + ' de ' + mesDe(f);
 // Por que el interes del periodo de la app no es el del banco. La app NO usa meses fijos: cuenta los dias entre
@@ -542,8 +544,10 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco, porCompra) 
   const impreso = porCompra && porCompra.interes_impreso != null ? Number(porCompra.interes_impreso) : null;
   const minBanco = (resu.pago_minimo_oficial && resu.pago_minimo_oficial.valor) || (resu.conciliacion_pago_minimo && resu.conciliacion_pago_minimo.pago_minimo_extracto);
   const difMinimo = (Number(minBanco) > 0 && mv.pago_minimo_app != null) ? Math.round(Number(mv.pago_minimo_app) - Number(minBanco)) : null;
-  const partesIa = quitarPartesDeIntereses(resu, difMinimo, impacto, [impacto].concat(impreso != null ? [impreso, banco - impreso, impreso - app] : []));
   const c = dg.componentes || {};
+  // Lo que la app cuenta de la cuota del mes anterior, y lo demas: las dos partes que el papel separa.
+  const appAnterior = (Number(c.cuota_facturada_hasta_pago) || 0) + (Number(c.cola_ultima_cuota) || 0), appPeriodo = app - appAnterior;
+  const partesIa = quitarPartesDeIntereses(resu, difMinimo, impacto, [impacto].concat(impreso != null ? [impreso, banco - impreso, impreso - appPeriodo, banco - impreso - appAnterior] : []));
   const fp = dg.cuota_facturada;
   const intlDe = dg.intl_compras && dg.intl_compras.hechas_en;
   const partes = [
@@ -566,11 +570,21 @@ function conciliarIntereses(resu, mv, interesBanco, fechaCorteBanco, porCompra) 
   const resto = Math.round(banco - app - ajusteCorte);
   let lectura = textoCorte;
   if (impreso != null && banco - impreso >= -1) {
-    const anterior = banco - impreso, periodo = impreso - app;
-    const comparado = Math.abs(periodo) >= 1 ? 'calcula ' + fmt(Math.abs(periodo)) + (periodo > 0 ? ' de menos' : ' de más') + causaDelPeriodo(resu, dg, porCompra, periodo) : '';
+    const anterior = banco - impreso, periodo = impreso - appPeriodo, cola = anterior - appAnterior;
+    const calcula = (d) => 'calcula ' + fmt(Math.abs(d)) + (d > 0 ? ' de menos' : ' de más');
     lectura = 'De los intereses del extracto, ' + fmt(impreso) + ' son de tus compras a cuotas este mes' + (porCompra.dias ? ' (' + porCompra.dias + ' días)' : '')
-      + (anterior >= 1 ? ' y ' + fmt(anterior) + ' los generó la cuota del mes pasado entre su corte y el día en que la pagaste. La app aún no cuenta esa segunda parte' + (comparado ? ' y en la primera ' + comparado : '')
-        : comparado ? '. La app ' + comparado : '') + '. No es un cobro equivocado del banco.';
+      + (anterior >= 1 ? ' y ' + fmt(anterior) + ' los generó la cuota del mes pasado entre su corte y el día en que la pagaste' : '') + '. ';
+    if (Math.abs(banco - app) < MARGEN_INTERES && Math.abs(periodo) < MARGEN_INTERES) lectura += 'La diferencia (' + fmt(Math.abs(banco - app)) + ') está dentro del margen del cálculo.';
+    else {
+      const partesApp = [];
+      if (Math.abs(periodo) >= 1) partesApp.push(calcula(periodo) + (anterior >= 1 ? ' en la primera parte' : '') + causaDelPeriodo(resu, dg, porCompra, periodo));
+      if (anterior >= 1 && appAnterior < 1) partesApp.push('no cuenta la segunda parte');
+      else if (Math.abs(cola) >= 1) {
+        partesApp.push(calcula(cola) + (anterior >= 1 ? ' en la segunda' : ' por la cuota del mes pasado')
+          + (fp && fp.devenga_hasta && !/^dia real/.test(fp.segun || '') ? ', porque no tiene registrado ese pago y lo supone el ' + enLetras(fp.devenga_hasta) : ''));
+      }
+      lectura += (partesApp.length ? 'La app ' + partesApp.join(partesApp.length > 1 && partesApp[0].includes(',') ? '; y ' : ' y ') + '. ' : '') + 'No es un cobro equivocado del banco.';
+    }
   } else
   if (Math.abs(resto) < UMBRAL_SEVERIDAD_MEDIA) lectura += (textoCorte ? 'Descontado eso, la' : 'La') + ' diferencia (' + fmt(Math.abs(resto)) + ') está dentro del margen del cálculo.';
   else {
@@ -788,13 +802,14 @@ function planesDeLaApp(db, tarjetaId, ciclo) {
   const app = [], grupos = new Map();
   db.prepare("SELECT * FROM diferidas WHERE tarjeta_id=? AND estado IN ('activo','liquidado')").all(tarjetaId).forEach(d => {
     const abonos = db.prepare('SELECT * FROM abonos_diferida WHERE diferida_id=? ORDER BY fecha').all(d.id);
-    const tabla = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonos, nuOptsDif(db, d)).tabla;
+    const opts = nuOptsDif(db, d);
+    const tabla = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonos, opts).tabla;
     const f = tabla.find(r => String(r.fechaCorte).slice(0, 7) === ciclo);
     if (!f) return;
     const c = db.prepare('SELECT id, grupo_id FROM compras WHERE diferida_id=? ORDER BY id LIMIT 1').get(d.id);
     const selladas = d.reprog_total ? Math.max(0, d.reprog_total - d.num_cuotas) : 0;
     const p = { tipo: 'diferida', diferida_ids: [d.id], compra_ids: c ? [c.id] : [], etiqueta: d.etiqueta, fecha: String(d.fecha_compra).slice(0, 10),
-      valor: Number(d.monto) || 0, saldo: Math.max(0, f.saldoInicial - f.cuotaCapital - (f.abonoCapital || 0)), capital: f.cuotaCapital, tasa: Number(d.tasa_mv) || 0,
+      valor: Number(d.monto) || 0, saldo: Math.max(0, f.saldoInicial - f.cuotaCapital - (f.abonoCapital || 0)), capital: f.cuotaCapital, tasa: tasaQueCobra(opts, ciclo, Number(d.tasa_mv) || 0),
       cuota: (f.numCuota + selladas) + '/' + (d.reprog_total || d.num_cuotas) };
     if (c && c.grupo_id) {
       const g = grupos.get(c.grupo_id);

@@ -102,7 +102,7 @@ function GlobalDashboard({ tarjetas, onSelectCard, onNewCard, onMisCompras }) {
       const cuando = vencido ? 'Vencido' : dias == null ? 'Sin fecha límite' : dias <= 0 ? 'Vence hoy' : 'Vence en ' + dias + (dias === 1 ? ' día' : ' días');
       return {
         t, ext, k, icon: vencido ? 'alert' : k === 'warn' ? 'clock' : 'calendar',
-        estado: cuando + (ext.fechaPago ? ' · ' + fechaCorta(ext.fechaPago) : '') + (ext.esFechaManual ? ' · manual' : ''),
+        estado: cuando + (ext.fechaPago ? ' · ' + fechaCorta(ext.fechaPago) : '') + (ext.esFechaManual ? ' · manual' : ext.esFechaEstimada ? ' · estimada' : ''),
         detalle: 'Extracto de ' + mesLargo(ext.ciclo) + (ext.pagado > 0 ? ' · abonado ' + fmtCOP(ext.pagado) : '') + (vencido ? ' · págalo antes de abonar' : '')
       };
     })).sort((a, b) => String(a.ext.fechaPago || '9999').localeCompare(String(b.ext.fechaPago || '9999')));

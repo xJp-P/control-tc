@@ -9,12 +9,19 @@
 //     trae la cuota 2; en una internacional de una cuota, ver helpers/interesIntl.js.
 //   · La cuota ya facturada sigue generando interés hasta que se paga (eso ya lo hacía el motor).
 //
+// RappiCard (15 extractos seguidos, octubre de 2025 a diciembre de 2026: a centavos cuando se paga a tiempo):
+//   · También la menor entre la tasa de origen y la publicada, y el día de la compra también cuenta.
+//   · Los días son los que hay entre cortes de verdad: el banco adelanta el suyo (helpers/cortes.js).
+//   · La cuota del mes anterior genera interés hasta el día en que se paga, ESE día incluido, a la tasa del
+//     mes en que se facturó.
+//
 // Rige por el mes que COBRA el interés y no hacia atrás: los meses anteriores ya se pagaron con la cifra
 // del extracto, y recalcularlos movería lo que un tercero ya reembolsó.
 const REGLAS_DESDE = '2026-12';
 
 const { hoyLocal } = require('./dates');
-const { esBancolombiaVisa } = require('./fechaPago');
+const { esBancolombiaVisa, esRappiCard, RAPPICARD_DESDE } = require('./fechaPago');
+const { corteDelCiclo } = require('./cortes');
 const { parseDetallesTasa, PREFIJO_SCRAPE } = require('./tasas');
 
 // Tasa publicada cada mes: la última lectura del mes que guardó el historial. Se recuerda por conexión
@@ -48,13 +55,16 @@ function tasasPublicadas(db, nombre) {
 //   tasaEn    (ciclo que cobra, tasa propia) -> la que aplica ese mes
 //   diaCompra días que se suman a los que van de la compra al corte
 //   diaPago   días que se suman a los que van del corte al pago
+//   corteDe   (ciclo) -> su corte, donde no cae siempre el mismo día (RappiCard)
+//   tasaDelMesFacturado  la cuota del mes anterior devenga a la tasa de aquel mes y no a la de este
 function reglasInteresDe(db, tarjetaId) {
-  const tj = db.prepare('SELECT nombre, banco, franquicia, dia_pago, tasa_mv_avances FROM tarjetas WHERE id=?').get(tarjetaId);
-  if (!esBancolombiaVisa(tj)) return null;
+  const tj = db.prepare('SELECT id, nombre, banco, franquicia, dia_corte, dia_pago, tasa_mv_avances FROM tarjetas WHERE id=?').get(tarjetaId);
+  const rappi = esRappiCard(tj);
+  if (!rappi && !esBancolombiaVisa(tj)) return null;
   const publicadas = tasasPublicadas(db, tj.nombre);
   const mesActual = hoyLocal().slice(0, 7);
   return {
-    desde: REGLAS_DESDE,
+    desde: rappi ? RAPPICARD_DESDE : REGLAS_DESDE,
     tasaEn: (ciclo, propia) => {
       // Un mes que no ha llegado se proyecta con la tasa de hoy. De uno pasado sin lectura no se sabe cuál
       // regía: manda la del plan.
@@ -62,7 +72,8 @@ function reglasInteresDe(db, tarjetaId) {
       return vigente > 0 ? Math.min(propia, vigente) : propia;
     },
     diaCompra: 1,
-    diaPago: -1,
+    diaPago: rappi ? 0 : -1,
+    ...(rappi ? { corteDe: ciclo => corteDelCiclo(db, tj, ciclo), tasaDelMesFacturado: true } : {}),
   };
 }
 

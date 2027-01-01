@@ -1,14 +1,15 @@
 // backend/routes/dashboard.js — /api/dashboard
 const { Router } = require('express');
-const { hoyLocal, addDays } = require('../helpers/dates');
+const { hoyLocal, daysBetween } = require('../helpers/dates');
 const { calcularAmortizacionAvance } = require('../engine/amortizacion');
 const { calcularAmortizacionDiferida } = require('../engine/amortizacion');
-const { calcExtracto } = require('../engine/extracto');
+const { calcExtracto, fechasDelCiclo } = require('../engine/extracto');
 const { minimoEfectivo } = require('../helpers/extractoOficial');
 const { creditosDeTarjeta, cicloAnterior } = require('../helpers/creditoReverso');
 const { nuOptsDif, avanceOpts, isDualExtracto } = require('../helpers/banco');
 const { costoIntlDeCompra, interesesIntlDelCiclo } = require('../helpers/interesIntl');
-const { fechaPagoProyectada, esBancolombiaVisa } = require('../helpers/fechaPago');
+const { fechaPagoEstimada } = require('../helpers/fechaPago');
+const { cortePrevisto, corteDelCiclo, siguienteCiclo } = require('../helpers/cortes');
 const { interesColaCuotasFinales } = require('../engine/colaCuotaFacturada');
 const { deudaDiferidaTercero, interesFinalTercero } = require('../helpers/deudaTercero');
 
@@ -32,15 +33,12 @@ module.exports = function(db) {
       : " AND tarjeta_id IN (SELECT id FROM tarjetas WHERE estado='activa')";
     const tjParams = tarjeta_id ? [tarjeta_id] : [];
 
-    let diaCorte = 30, diaPago = 16, esRappiDash = false, dualExtractoDash = false;
+    let dualExtractoDash = false;
     let tjDash = null;
     if (tarjeta_id) {
-      const tj = db.prepare('SELECT dia_corte, dia_pago, banco, franquicia FROM tarjetas WHERE id=?').get(tarjeta_id);
+      const tj = db.prepare('SELECT id, dia_corte, dia_pago, banco, franquicia FROM tarjetas WHERE id=?').get(tarjeta_id);
       tjDash = tj || null;
       if (tj) {
-        diaCorte = tj.dia_corte;
-        diaPago = tj.dia_pago || 16;
-        esRappiDash = tj.banco && (tj.banco.toLowerCase().includes('rappi') || tj.banco.toLowerCase().includes('davivienda'));
         dualExtractoDash = isDualExtracto(tj.franquicia);
       }
     }
@@ -217,17 +215,13 @@ module.exports = function(db) {
       }
     });
 
-    // Se deriva de hoyLocal() y no de new Date() para que el reloj se pueda congelar en las
-    // pruebas: en produccion es la misma fecha local, y los diasFaltan de abajo salen identicos
-    // (el Math.ceil contra una medianoche local da el mismo entero a cualquier hora del dia).
-    const now = new Date(hoyLocal() + 'T00:00:00');
-    let proximoCorteDate;
-    if (now.getDate() < diaCorte) {
-      proximoCorteDate = new Date(now.getFullYear(), now.getMonth(), diaCorte);
-    } else {
-      proximoCorteDate = new Date(now.getFullYear(), now.getMonth() + 1, diaCorte);
-    }
-    const diasParaCorte = Math.ceil((proximoCorteDate - now) / 86400000);
+    // Todo se cuenta desde hoyLocal() y no desde new Date(), para que el reloj se pueda congelar en las pruebas.
+    // Próximo corte: el de este mes si aún no llega, el del mes siguiente si ya pasó (o es hoy).
+    const corteDe = ciclo => (tjDash ? corteDelCiclo(db, tjDash, ciclo) : cortePrevisto(null, ciclo));
+    const mesDeHoy = hoyLocal().slice(0, 7);
+    let proximoCorte = corteDe(mesDeHoy);
+    if (proximoCorte <= hoyLocal()) proximoCorte = corteDe(siguienteCiclo(mesDeHoy));
+    const diasParaCorte = daysBetween(hoyLocal(), proximoCorte);
 
     const totalAbonosHist = db.prepare('SELECT COALESCE(SUM(monto),0) as total FROM abonos_avance' + (tarjeta_id ? ' WHERE avance_id IN (SELECT id FROM avances WHERE tarjeta_id=?)' : '')).get(...tjParams);
     const totalPagos = db.prepare('SELECT COALESCE(SUM(monto),0) as total FROM pagos WHERE 1=1' + tjFilter).get(...tjParams);
@@ -380,45 +374,18 @@ module.exports = function(db) {
     }
 
     // Fecha de Pago: respeta el ciclo navegado y permite override manual por ciclo.
-    // Jerarquía: 1) fechas_pago_custom (manual)  2) extractos.fecha_pago (histórico)
-    //            3) cálculo desde tarjeta + ciclo (proyección)
-    let fechaPago;
-    let esFechaPagoManual = false;
-
+    // Jerarquía: 1) fechas_pago_custom (manual)  2) la del extracto ya pagado (histórico)  3) la calculada.
+    // La de un extracto PENDIENTE se calcula aquí y no se lee de su fila: esa solo se pone al día al abrir Pagos.
+    let fechaPago = null, esFechaPagoManual = false, esFechaPagoEstimada = false;
     if (tarjeta_id) {
       const custom = db.prepare("SELECT fecha_pago FROM fechas_pago_custom WHERE tarjeta_id=? AND ciclo=?").get(tarjeta_id, cicloActual);
-      if (custom && custom.fecha_pago) {
-        fechaPago = new Date(custom.fecha_pago + 'T00:00:00');
-        esFechaPagoManual = true;
-      } else {
-        const extFechaRow = db.prepare("SELECT fecha_pago FROM extractos WHERE tarjeta_id=? AND ciclo=?").get(tarjeta_id, cicloActual);
-        if (extFechaRow && extFechaRow.fecha_pago) {
-          fechaPago = new Date(extFechaRow.fecha_pago + 'T00:00:00');
-        }
-      }
+      const pagado = db.prepare("SELECT fecha_pago FROM extractos WHERE tarjeta_id=? AND ciclo=? AND estado='pagado'").get(tarjeta_id, cicloActual);
+      if (custom && custom.fecha_pago) { fechaPago = custom.fecha_pago; esFechaPagoManual = true; }
+      else if (pagado && pagado.fecha_pago) fechaPago = pagado.fecha_pago;
+      else esFechaPagoEstimada = fechaPagoEstimada(tjDash, cicloActual);
     }
-
-    if (!fechaPago) {
-      // Cálculo por ciclo (no por "hoy"): para el ciclo navegado, determinamos
-      // su fecha_corte y luego su fecha_pago según las reglas del banco.
-      const [yrC, moC] = cicloActual.split('-').map(Number);
-      const lastDayCicloMonth = new Date(yrC, moC, 0).getDate();
-      const fechaCorteCiclo = new Date(yrC, moC - 1, Math.min(diaCorte, lastDayCicloMonth));
-      if (esRappiDash) {
-        // RappiCard/Davivienda: corte + 14 días
-        const corteIso = fechaCorteCiclo.toISOString().slice(0, 10);
-        const fpIso = addDays(corteIso, 14);
-        fechaPago = new Date(fpIso + 'T00:00:00');
-      } else if (esBancolombiaVisa(tjDash)) {
-        // Bancolombia Visa: corte + 17 dias calendario, al siguiente habil (helpers/fechaPago.js).
-        const corteIso = fechaCorteCiclo.toISOString().slice(0, 10);
-        fechaPago = new Date(fechaPagoProyectada(tjDash, cicloActual, corteIso) + 'T00:00:00');
-      } else {
-        // Resto: dia_pago del mes siguiente al ciclo
-        fechaPago = new Date(yrC, moC, diaPago);
-      }
-    }
-    const diasParaPago = Math.ceil((fechaPago - now) / 86400000);
+    if (!fechaPago) fechaPago = fechasDelCiclo(db, tjDash || {}, cicloActual).pago;
+    const diasParaPago = daysBetween(hoyLocal(), fechaPago);
 
     // Pago mínimo REAL de un ciclo, EN VIVO, vía el motor único calcExtracto (engine/extracto.js).
     // Se usa para "Próximos Pagos" en vez del valor persistido en extractos.pago_minimo, que solo
@@ -444,24 +411,19 @@ module.exports = function(db) {
       // Antes el gate era por mes calendario (ciclo < mes actual), lo que retrasaba la alerta
       // en tarjetas cuyo pago cae poco después del corte (RappiCard).
       // El pago mínimo se RECALCULA en vivo (calcPagoMinimoCiclo), no se lee el persistido.
-      // COALESCE: si hay override en fechas_pago_custom, esa fecha gana sobre extractos.fecha_pago.
-      // COALESCE cortes_custom: si el banco adelantó el corte de un ciclo, el pago aparece cuando
-      // venció el corte REAL (cc.fecha_corte), no el teórico → el widget revela el pago a tiempo.
-      const rawExt = db.prepare(`
-        SELECT ext.ciclo, COALESCE(ext.monto_pagado, 0) as monto_pagado,
-          COALESCE(fpc.fecha_pago, ext.fecha_pago) as fecha_pago,
-          CASE WHEN fpc.fecha_pago IS NOT NULL THEN 1 ELSE 0 END as es_manual
-        FROM extractos ext
-        LEFT JOIN fechas_pago_custom fpc ON fpc.tarjeta_id = ext.tarjeta_id AND fpc.ciclo = ext.ciclo
-        LEFT JOIN cortes_custom cc ON cc.tarjeta_id = ext.tarjeta_id AND cc.ciclo = ext.ciclo
-        WHERE ext.tarjeta_id = ? AND ext.estado = 'pendiente' AND COALESCE(cc.fecha_corte, ext.fecha_corte) < ?
-        ORDER BY COALESCE(fpc.fecha_pago, ext.fecha_pago) ASC
-      `).all(tarjeta_id, hoy);
-      extractosVencidos = rawExt
+      // Las fechas también salen en vivo: el corte y la fecha límite fijados con el extracto si los hay
+      // (cortes_custom, fechas_pago_custom) y si no los calculados, nunca los guardados en la fila.
+      const limites = {};
+      db.prepare('SELECT ciclo, fecha_pago FROM fechas_pago_custom WHERE tarjeta_id=?').all(tarjeta_id).forEach(f => { limites[f.ciclo] = f.fecha_pago; });
+      extractosVencidos = db.prepare("SELECT ciclo, COALESCE(monto_pagado, 0) as monto_pagado FROM extractos WHERE tarjeta_id=? AND estado='pendiente' ORDER BY ciclo").all(tarjeta_id)
+        .filter(e => corteDe(e.ciclo) < hoy)
         .map(e => {
-          const pmReal = calcPagoMinimoCiclo(e.ciclo);
-          return { ciclo: e.ciclo, pagoMinimo: pmReal, pagado: Math.round(e.monto_pagado), falta: Math.round(pmReal - e.monto_pagado), fechaPago: e.fecha_pago, esFechaManual: !!e.es_manual, tipo: e.fecha_pago < hoy ? 'vencido' : 'proximo' };
+          const pmReal = calcPagoMinimoCiclo(e.ciclo), manual = limites[e.ciclo];
+          const fechaPago = manual || fechasDelCiclo(db, tjDash, e.ciclo).pago;
+          return { ciclo: e.ciclo, pagoMinimo: pmReal, pagado: Math.round(e.monto_pagado), falta: Math.round(pmReal - e.monto_pagado), fechaPago,
+            esFechaManual: !!manual, esFechaEstimada: !manual && fechaPagoEstimada(tjDash, e.ciclo), tipo: fechaPago < hoy ? 'vencido' : 'proximo' };
         })
+        .sort((a, b) => a.fechaPago.localeCompare(b.fechaPago))
         .filter(e => e.falta > 1);
     }
 
@@ -616,8 +578,8 @@ module.exports = function(db) {
       deudaPersonalDiferidas: Math.round(cuotasDiferidasPersonalCorte),
       deudaPersonalIntIntl: Math.round(interesesComprasIntlPersonal || 0),
       saldoBolsilloUsd: saldoBolsilloUsd,
-      proximoCorte: { fecha: proximoCorteDate.toISOString().slice(0, 10), diasFaltan: diasParaCorte },
-      fechaPago: { fecha: fechaPago.toISOString().slice(0, 10), diasFaltan: diasParaPago, esManual: esFechaPagoManual },
+      proximoCorte: { fecha: proximoCorte, diasFaltan: diasParaCorte },
+      fechaPago: { fecha: fechaPago, diasFaltan: diasParaPago, esManual: esFechaPagoManual, esEstimada: esFechaPagoEstimada },
       interesesMes: Math.round((interesesMesAvances + interesesMesDiferidas + interesesComprasIntl + interesesMesCola) * 100) / 100,
       interesesMesCuotasFinales: Math.round(interesesMesCola * 100) / 100,
       interesesMesAvances: Math.round(interesesMesAvances * 100) / 100,

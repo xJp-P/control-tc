@@ -16,7 +16,7 @@
 > pago. **No** es el **"día del pago"** de §4.3.1, que es el día DENTRO del periodo facturado en que el
 > pago entró de verdad. Son dos magnitudes distintas y dan números distintos: no se pueden cruzar.
 
-**Estado del análisis:** documento VIVO. La versión original fue documentación pre-implementación (sin cambios de código). **Actualizado en v5.7.0** con el backtesting de los 10 extractos (oct-2025 → jul-2026): el layout real del texto extraído (§1.1), la fórmula de intereses CALIBRADA y su segundo término (§4.3.1) y por qué la app no puede predecir el mínimo (§4.3.2). Deroga la explicación anterior de "capitalización diaria". Esa versión **sí** modificó código (el parser de conciliación) y dejó identificado —pero NO implementado— un ajuste pendiente en el conteo de días del motor. Las conclusiones de §8 y §10 quedan matizadas por §4.3. **Revisado en v5.9.2**: se cuadró la aritmética del apéndice §11 (ahora verificable con una forma cerrada), se alineó el residual de marzo con el de julio en §4.3.1 y se desambiguaron las dos columnas de "días". Sin cambios de código.
+**Estado del análisis:** documento VIVO. La versión original fue documentación pre-implementación (sin cambios de código). **Actualizado en v5.7.0** con el backtesting de los 10 extractos (oct-2025 → jul-2026): el layout real del texto extraído (§1.1), la fórmula de intereses CALIBRADA y su segundo término (§4.3.1) y por qué el mínimo se lee del extracto al pagar (§4.3.2). Deroga la explicación anterior de "capitalización diaria". El ajuste del conteo de días que esa versión dejó pendiente, el segundo término y la tasa menor de las dos se calculan en la app desde los extractos de diciembre de 2026 (§10.1). **Revisado en v5.9.2**: se cuadró la aritmética del apéndice §11 (ahora verificable con una forma cerrada), se alineó el residual de marzo con el de julio en §4.3.1 y se desambiguaron las dos columnas de "días". Sin cambios de código.
 
 ---
 
@@ -250,8 +250,8 @@ Los $25.914,77 son intereses sobre las diferidas (incluyendo cuota 1), porque la
 > capitalización extra que explicar; en convención base-30 aporta ~$11 y en convención 365 días va en
 > **dirección contraria**. La causa real es el **número de días del periodo**.
 
-**La fórmula del banco es la misma del motor** — `interés = saldo × tasaMV × (días / 30)`, por cuota y
-sumada. Lo que difiere es el insumo **días**.
+La forma es `interés = saldo × tasaMV × (días / 30)`, por cuota y sumada, con los días **reales** entre los dos
+cortes impresos. Desde los extractos de diciembre de 2026 la app calcula así (§10.1).
 
 **Prueba de calibración (ciclo 2, nov-2025).** Es el ciclo de nacimiento de las 5 diferidas, sin saldo
 previo que contamine. Con los días REALES (contando el día de la transacción, inclusive):
@@ -263,8 +263,8 @@ previo que contamine. Con los días REALES (contando el día de la transacción,
 | **Total calculado** | | | **$25.914,78** |
 | **Total impreso en el PDF** | | | **$25.914,77** |
 
-Error: **$0,01** sobre 5 términos. La forma de la fórmula queda confirmada al centavo. Con el conteo
-que hace hoy el motor (`daysBetween` exclusivo: 29 y 27 días) daría $25.028,44 → **−$886,33**.
+Error: **$0,01** sobre 5 términos. La forma de la fórmula queda confirmada al centavo. Sin contar el día de la
+compra (29 y 27 días) daría $25.028,44 → **−$886,33**.
 
 Dos convenciones rivales quedaron descartadas con este mismo ciclo: sin prorrateo por día → $26.589,97;
 `días_vivos / días_del_periodo` → $25.078,81.
@@ -273,19 +273,17 @@ Dos convenciones rivales quedaron descartadas con este mismo ciclo: sin prorrate
 > que generan los periodos de 30 y 28 días, y son ellos —no los montos— los que sostienen la
 > calibración. Los capitales sí son sintéticos.
 
-#### La causa raíz: cortes sintéticos vs. cortes reales
+#### Por qué importan los días: el banco adelanta el corte
 
-`calcularAmortizacionDiferida` ([backend/engine/amortizacion.js](../../backend/engine/amortizacion.js))
-genera los cortes con `addMonths(fechaPrimerCorte, i)` → siempre el **día fijo**, siempre **30 días**.
-Pero RappiCard **adelanta el corte** cuando cae en fin de semana, y entonces el periodo facturado no
-mide 30 días.
+RappiCard **adelanta el corte** cuando el 20 cae viernes (corta el 19) o sábado (corta el 18); en domingo no se
+mueve. El periodo facturado no mide entonces lo que iría de un 20 al siguiente.
 
 Caso medido — ciclo julio-2026, periodo impreso *"desde 19 jun 2026 hasta 20 jul 2026"* (**32 días**,
 porque el corte de junio fue el **18**, un jueves: el 20-jun cayó sábado):
 
 | | Interés |
 |---|---|
-| App (30 días sintéticos) | $17.726,10 |
+| Contando de un 20 al siguiente (30 días) | $17.726,10 |
 | Con 32 días reales | $18.907,84 |
 | **Banco (PDF)** | **$19.314,08** |
 
@@ -331,7 +329,7 @@ periodo en que el usuario pagó**:
 > El ciclo 1 (oct-2025) no aparece en la tabla: la tarjeta aun no tenia diferidas — su minimo fueron 26.940 de puro contado, sin intereses que calibrar.
 
 **Cinco ciclos cuadran dentro de ±$0,02** (dos de ellos exactos a dos decimales) y el de nacimiento
-queda a $0,01. El residual absoluto total cae de **$10.788** (modelo actual de la app) a **$587**
+queda a $0,01. El residual absoluto total cae de **$10.788** (el cálculo de la app hasta noviembre de 2026) a **$587**
 —la suma de la última columna—, concentrado en diciembre y enero, los dos ciclos adyacentes al corte
 adelantado del 18-dic, lo que apunta a un ajuste de timing que el banco aplica al mover un corte. No
 se persigue más (decisión del usuario, 27-jul-2026).
@@ -355,39 +353,20 @@ que se apartan más son los cuatro en que se pagó **después** de esa fecha (de
 
 Parte de los residuos que la tabla de arriba atribuía al corte adelantado son, entonces, pagos fuera de fecha.
 
-### 4.3.2 ⚠️ Por qué la app NUNCA podrá predecir el mínimo al peso
+### 4.3.2 ⚠️ Por qué el mínimo se lee del extracto al pagar
 
-El segundo término depende de **cuándo paga el usuario** — información del **futuro** en el momento de
-proyectar el extracto. Sobre el saldo de julio, ese término vale $37 si se paga el día 1 y $739 si se
-paga el día 20: **la misma deuda tiene un mínimo distinto según el día de pago**.
+El segundo término depende de **cuándo paga el usuario**, que al proyectar un extracto todavía no ha pasado. Sobre el
+saldo de julio, ese término vale $37 si se paga el día 1 y $739 si se paga el día 20: **la misma deuda tiene un mínimo
+distinto según el día de pago**.
 
-> **Consecuencia de diseño (v5.7.0):** perseguir la exactitud dentro del motor es imposible por
-> construcción. Por eso la app deja de adivinar y **lee la cifra oficial del PDF** (tabla
-> `extractos_oficiales` + `estrategia.parsearResumen`, determinista, sin LLM, validado 10/10 contra
-> estos mismos extractos). El motor sigue alimentando deuda, cupo y proyecciones; la cifra oficial solo
-> manda al momento de pagar.
+- Con el pago registrado, la app usa ese día y queda a unos pesos del extracto (diciembre de 2026: menos de $10).
+- Sin él, lo supone en la fecha límite: la que se haya fijado con el extracto o, si no, la estimada (§7).
+- Al pagar manda la cifra impresa (tabla `extractos_oficiales` + `estrategia.parsearResumen`, sin LLM). El cálculo
+  alimenta deuda, cupo y proyecciones.
 
-**Lo irónico:** la app **ya conoce** el corte real — está en `cortes_custom` (`2026-06 → 2026-06-18`,
-motor de cortes adelantados de v4.6.0) y lo usan los candados y el display desde v4.7.0. Simplemente
-**no llega al motor de amortización**.
-
-> **Fix identificado pero NO implementado** (decisión del usuario, 27-jul-2026): pasar los cortes
-> reales al motor vía un `opts.cortesReales` opcional. Es un **sub-proyecto de alto riesgo**: la firma
-> de `calcularAmortizacionDiferida` la consumen ~24 call sites y alimenta deuda, cupo, pago mínimo y
-> conciliación IA; las `fechaCorte` generadas son además la CLAVE con que `engine/extracto.js` asigna
-> cada cuota a un ciclo, así que un corte que cruce el límite de mes podría duplicar una cuota en un
-> extracto y borrarla del siguiente. Corregirlo mueve números históricos en AMBAS direcciones.
-> Además, el sub-fix del día inclusivo en la cuota 1 **contaminaría el experimento de campo abierto**
-> (SUSCRIPCION DIGITAL #70 / STREAMING DEMO #71), cuya pregunta central es justamente desde qué fecha arranca el interés de
-> la primera cuota. Debe ir gateado por banco y esperar al extracto de agosto.
->
-> Y aunque se implemente, **NO alcanza la exactitud**: arregla el primer término de la fórmula, no el
-> segundo (§4.3.2). Por eso la solución de producto fue leer la cifra oficial del PDF, no afinar más
-> el modelo.
-
-**Efecto práctico mientras tanto:** la app **subestima** el interés de RappiCard cuando el banco
-adelanta el corte. En julio-2026 fueron $1.588 de un pago mínimo de $308.940 (0,5%) — y desde v5.7.0
-eso ya no obliga al usuario a mirar el PDF: la app le propone la cifra exacta del banco al pagar.
+> **Al conciliar:** una diferencia de intereses de pocos pesos es normal. Si es mayor, las causas conocidas son, en
+> este orden: la app no tiene registrado el pago del mes anterior, el banco cortó otro día, o el pago entró después
+> de la fecha límite.
 
 ---
 
@@ -481,14 +460,14 @@ A partir del ciclo 3 aparece una tercera línea llamada **"Pago alternativo"**:
 
 ## 7. Fecha de pago: aproximación vs realidad
 
-La memoria del proyecto y el código actual usan: `fecha_pago = fecha_corte + 14 días` (helper `addDays` en `backend/helpers/dates.js`).
+La app calcula `corte + 10 días` y la muestra como **estimada** hasta que se fija la del extracto. Hasta noviembre de 2026 calculaba `corte + 14`.
 
 **Realidad observada en 15 ciclos (oct-2025 → dic-2026):** del corte a la fecha límite pasan **entre 10 y 15 días** (11, 10, 13, 10, 11, 12, 14, 12, 13, 14, 11, 11, 13, 12, 15) y ninguna regla de calendario ni de días hábiles los acierta todos. Dos consecuencias:
 
 - **La fecha límite se LEE del extracto** (`estrategia.parsearPeriodo`); la calculada es solo una estimación.
-- **El día 20 + 14 que usa la app se PASA de la fecha real en 12 de 15 meses.** No es una aproximación "segura": en los cuatro meses en que se pagó tarde, esa cuenta decía que el pago iba a tiempo. `corte + 10` no se pasa nunca.
+- **El día 20 + 14 se PASABA de la fecha real en 12 de 15 meses**, también en los cuatro en que se pagó tarde. `corte + 10` no se pasa nunca: puede pedir pagar unos días antes, nunca después.
 
-**El corte sí tiene regla (15 de 15):** el 20; si el 20 cae **viernes**, el 19; si cae **sábado**, el 18. En domingo no se mueve.
+**El corte sí tiene regla (15 de 15):** el 20; si el 20 cae **viernes**, el 19; si cae **sábado**, el 18. En domingo no se mueve. La app lo prevé así; si el banco cortara otro día, la conciliación lo detecta y se puede fijar el corte real de ese mes.
 
 Detalle de los 7 primeros ciclos:
 
@@ -507,7 +486,7 @@ El patrón aparente es: la fecha de pago cae en el **último día calendario del
 - Corte 20/oct → pago 31/oct (último día de octubre)
 - Corte 19/feb → pago 02/mar (1 marzo es domingo, ajusta al lunes)
 
-**Implicación (corregida en dic-2026):** la regla `+14 días` da casi siempre una fecha POSTERIOR a la real, y eso no es un colchón: es el riesgo de pagar en mora creyendo que se está a tiempo. Decidir si refinar es una conversación aparte; **el residual del 0,07%** mencionado en la memoria refleja este comportamiento.
+**Implicación:** una fecha calculada POSTERIOR a la real no es un colchón: es pagar en mora creyendo que se está a tiempo. Por eso la estimación es la más temprana de las observadas.
 
 ---
 
@@ -525,7 +504,7 @@ El patrón aparente es: la fecha de pago cae en el **último día calendario del
 | Compras diferidas: cuota 1 cobra intereses | ✅ **Sí (sin diferimiento)** ← diferencia con Bancolombia |
 | Cuota mostrada en diferidas | Capital puro (`monto/N`) |
 | Tasa de diferidas | `min(tasa de origen, tasa vigente)`: la de origen es un techo (§2.2). La vigente se actualiza el 1° de cada mes según la Tasa de Usura del Banco de la República |
-| Modelo de cálculo de intereses | **DOS términos**: `saldo vivo × tasaMV × días_periodo/30` **+** `capital ya facturado × tasaMV × día_del_pago/30`. El motor solo modela el primero. **No es capitalización diaria** (derogado en §4.3). Ver §4.3.1 y §4.3.2 |
+| Modelo de cálculo de intereses | **DOS términos**: `saldo vivo × tasaMV × días_periodo/30` **+** `capital ya facturado × tasaMV × día_del_pago/30`. La app calcula los dos desde los extractos de dic-2026. **No es capitalización diaria** (derogado en §4.3). Ver §4.3.1 y §4.3.2 |
 | Avances tradicionales | Modelados como diferidas (sin evidencia clara aún) |
 | Comisión de avance | No observada |
 | Pago Mínimo: fórmula | Capital + Intereses + Mora + Otros − Saldo a favor |
@@ -589,11 +568,11 @@ const intlCheckboxLabel = aplicaIntlForm
 
 2. **`backend/engine/amortizacion.js → calcularAmortizacionDiferida`**:
    - Sin flag `esBancolombia`, cae en `interesTotal = interesPeriodo` desde i=0 → la cuota 1 **sí** cobra intereses ✓
-   - Fórmula `saldoInicial × tasaMV × (dias/30)`: la **FORMA** está confirmada al centavo contra el PDF (§4.3) ✓, pero el insumo `dias` **NO** — usa cortes sintéticos de 30 días y conteo exclusivo. Ver §4.3.
+   - Desde los extractos de dic-2026 (`backend/helpers/reglasInteres.js`): días reales entre cortes contando el de la compra, `min(origen, publicada)`, y la cuota ya facturada hasta el día del pago incluido, a la tasa del mes en que se facturó. Los meses anteriores conservan el cálculo con que se pagaron ✓
 
 3. **`backend/routes/extractos.js`**:
    - Detección `esRappiCardCalc` por `banco.includes('rappi')` o `'davivienda'` ✓
-   - Fecha pago: `addDays(fechaCorte, 14)` ✓ (aproximación aceptable)
+   - Fecha de pago estimada: corte + 10 días (`backend/helpers/fechaPago.js`, §7) ✓
    - Compras 1/1 (no diferidas) **no acumulan intereses** porque `aplicaIntl=false` impide que se entre a la rama de cálculo ✓
 
 4. **`backend/routes/dashboard.js`**:
@@ -605,18 +584,16 @@ const intlCheckboxLabel = aplicaIntlForm
    - Card "Deuda USD" oculta para RappiCard (porque `data.dualExtracto=false`) ✓
    - Columnas "Int Intl" y "Total" ocultas en tablas de Compras y Terceros para RappiCard (porque `aplicaIntl=false`) ✓
 
-### 10.2 Lo que NO requiere cambios (con UNA excepción abierta)
+### 10.2 Lo que NO requiere cambios
 
 ✅ **La arquitectura actual ya distingue correctamente RappiCard** de las otras franquicias: la detección por banco, los flags y las ramas de cálculo están bien.
 
-⚠️ **La excepción:** el **conteo de días** del motor de amortización cuando el banco adelanta el corte (§4.3). Está identificado y cuantificado ($1.588 en el ciclo de julio-2026, el 74% del desfase de intereses), y **NO implementado por decisión del usuario** — es un sub-proyecto de alto riesgo que además contaminaría un experimento de campo en curso. No dar por cerrado este documento sin leer §4.3.
+**Lo que sigue sin modelarse:** los intereses que el banco cobra cuando el pago entra después de la fecha límite (§4.3.1).
 
 ### 10.3 Mejoras opcionales (no bloqueantes)
 
-1. **Refinar la fecha de pago**: en lugar de `corte + 14 días`, calcular "último día calendario del mes siguiente al corte (ajustado a hábil)". Acercaría más al comportamiento real del banco. Residual actual: ~0,07% (despreciable).
-2. **Mostrar "Pago Alternativo" (30% del Pago Mínimo)**: feature opcional que puede añadirse al detalle del extracto para tarjetas RappiCard. Ayudaría al usuario a saber el mínimo absoluto antes de mora.
-3. **Tasa por diferida (pendiente)**: el motor cobra siempre la `tasa_mv` con que nació la diferida, pero el banco cobra `min(origen, vigente)` (§2.2). Mientras no se modele, la conciliación avisa la diferencia de cada compra con la tasa impresa.
-4. **Auto-actualización mensual de tasas**: ya implementada vía `tarjetas.url_tasas` + scraping. Al inicio del mes el sistema consulta la página oficial (Bancolombia, RappiCard, Nu) y actualiza `tasa_mv_avances` y `tasa_mv_diferidas` de la tarjeta para que las nuevas compras/diferidas hereden la tasa actualizada del mes.
+1. **Mostrar "Pago Alternativo" (30% del Pago Mínimo)**: feature opcional que puede añadirse al detalle del extracto para tarjetas RappiCard. Ayudaría al usuario a saber el mínimo absoluto antes de mora.
+2. **Auto-actualización mensual de tasas**: ya implementada vía `tarjetas.url_tasas` + scraping. Al inicio del mes el sistema consulta la página oficial (Bancolombia, RappiCard, Nu) y actualiza `tasa_mv_avances` y `tasa_mv_diferidas` de la tarjeta para que las nuevas compras/diferidas hereden la tasa actualizada del mes.
 
 ---
 

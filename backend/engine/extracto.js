@@ -5,25 +5,27 @@
 // Conciliación (services/movimientos.js). Recibe `db` explícitamente.
 const { calcularAmortizacionAvance, calcularAmortizacionDiferida } = require('./amortizacion');
 const { esNuBank, nuOptsDif, avanceOpts, isDualExtracto } = require('../helpers/banco');
-const { fechaPagoProyectada } = require('../helpers/fechaPago');
+const { fechaPagoProyectada, fechaPagoEstimada } = require('../helpers/fechaPago');
 const { interesColaCuotasFinales } = require('./colaCuotaFacturada');
 const { interesesIntlDelCiclo, costoIntlDeCompra } = require('../helpers/interesIntl');
-const { siguienteCiclo } = require('../helpers/cortes');
+const { siguienteCiclo, cortePrevisto, corteDelCiclo } = require('../helpers/cortes');
+
+// Corte y fecha limite de un ciclo, calculados. El corte es el que se espera (RappiCard lo adelanta si cae viernes
+// o sabado: helpers/cortes.js); el del extracto, si ya se fijo, lo pone encima quien lo muestra. La fecha limite
+// de RappiCard cuenta desde el corte de verdad; las demas, como siempre (helpers/fechaPago.js).
+function fechasDelCiclo(db, tj, ciclo) {
+  const corte = cortePrevisto(tj, ciclo);
+  const desde = fechaPagoEstimada(tj, ciclo) ? corteDelCiclo(db, tj, ciclo) : corte;
+  return { corte, pago: fechaPagoProyectada(Object.assign({}, tj, { dia_pago: tj.dia_pago || 16 }), ciclo, desde) };
+}
 
 function calcExtracto(db, tarjetaId, cicloStr, incluirPagadas) {
   const tj = db.prepare('SELECT * FROM tarjetas WHERE id=?').get(tarjetaId);
   if (!tj) return null;
-  const diaCorte = tj.dia_corte || 30;
-  const diaPago = tj.dia_pago || 16;
   const esNuCalc = esNuBank(db, tj);
   const dualExtracto = !esNuCalc && isDualExtracto(tj.franquicia);
 
-  const [year, month] = cicloStr.split('-').map(Number);
-  const lastDayOfMonth = new Date(year, month, 0).getDate();
-  const fechaCorte = new Date(year, month - 1, Math.min(diaCorte, lastDayOfMonth)).toISOString().slice(0, 10);
-  // RappiCard: corte + 14. Bancolombia Visa: corte + 17 dias calendario, al siguiente habil (medido en
-  // 4 extractos). El resto: dia_pago del mes siguiente. Ver helpers/fechaPago.js.
-  const fechaPago = fechaPagoProyectada(Object.assign({}, tj, { dia_pago: diaPago }), cicloStr, fechaCorte);
+  const { corte: fechaCorte, pago: fechaPago } = fechasDelCiclo(db, tj, cicloStr);
 
   const comprasIndividuales = db.prepare(`
     SELECT c.id, c.fecha, c.descripcion, c.nota_personal, c.tasa_intl, c.valor_cop, c.valor_usd, c.tasa_usd,
@@ -179,4 +181,4 @@ function calcExtracto(db, tarjetaId, cicloStr, incluirPagadas) {
   };
 }
 
-module.exports = { calcExtracto };
+module.exports = { calcExtracto, fechasDelCiclo };

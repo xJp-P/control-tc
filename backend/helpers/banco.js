@@ -142,7 +142,7 @@ function fechaPagoDeTarjeta(db, tarjetaId) {
 }
 
 // Lo que se inyecta a la amortizacion de UNA diferida ademas de su gracia y su calendario:
-//   fechaPagoDe        (solo Bancolombia) -> interes de la cuota facturada hasta el pago.
+//   fechaPagoDe        (Bancolombia; en RappiCard va dentro de `reglas`) -> interes de la cuota facturada hasta el pago.
 //   interesArrastrado  -> el interes de la cuota 1 que el plan ORIGINAL difirio y que esta hija de
 //                         "Sellar y Renacer" cobra en su cuota 1 (si no, se perdia al reprogramar).
 //   capitalFacturadoPrevio (solo Bancolombia) -> la ultima cuota SELLADA de esa reprogramacion, que
@@ -165,15 +165,14 @@ function extrasDif(db, dif) {
   const out = {};
   if (tarjetaId != null && _bancoInfo(db, Number(tarjetaId)).esBancolombia) {
     const f = fechaPagoDeTarjeta(db, Number(tarjetaId));
-    if (f) {
-      out.fechaPagoDe = f;
-      if (Number(capPrevio) > 0) out.capitalFacturadoPrevio = Number(capPrevio);
-    }
+    if (f) out.fechaPagoDe = f;
   }
   if (Number(arrastrado) > 0) out.interesArrastrado = Number(arrastrado);
   const reglas = tarjetaId != null ? reglasInteresDe(db, Number(tarjetaId)) : null;
   // La hija de una reprogramacion no nace de una compra sino de un corte: no hay dia de compra que sumar.
-  if (reglas) out.reglas = dif.sin_gracia_cuota1 ? Object.assign({}, reglas, { diaCompra: 0 }) : reglas;
+  // Donde la cuota facturada no devengaba hasta el pago antes de medirlo (RappiCard), la fecha va con las reglas.
+  if (reglas) out.reglas = Object.assign({}, reglas, dif.sin_gracia_cuota1 ? { diaCompra: 0 } : {}, out.fechaPagoDe ? {} : { fechaPagoDe: fechaPagoDeTarjeta(db, Number(tarjetaId)) });
+  if (Number(capPrevio) > 0 && (out.fechaPagoDe || reglas)) out.capitalFacturadoPrevio = Number(capPrevio);
   return Object.keys(out).length ? out : null;
 }
 
@@ -187,7 +186,7 @@ function nuOptsDif(db, dif) {
   if (!cap && !extra) {
     // Sin nada que inyectar se devuelve EXACTAMENTE lo de siempre (sin envolver en un objeto), para
     // que el comportamiento y la huella de los motores no se muevan ni un peso. Es el caso de toda
-    // tarjeta que no es Bancolombia.
+    // tarjeta que no es Bancolombia ni RappiCard.
     if (dif && dif.sin_gracia_cuota1) return undefined;
     return nuOpts(db, (dif && typeof dif === 'object') ? dif.tarjeta_id : dif);
   }

@@ -37,7 +37,7 @@ function interesFinalTercero(db, dif, tabla) {
   const total = Math.round(fin.interes);
   if (!(total > 0)) return null;
   // La fecha se cuenta desde el PRIMER corte, como las cuotas: desde el último, un 28 de febrero daría 28 de marzo.
-  return { num: tabla.length + 1, fecha_corte: addMonths(dif.fecha_primer_corte, tabla.length), capital: 0, interes: total, total, interes_final: true };
+  return { num: tabla.length + 1, fecha_corte: fin.corteReal || addMonths(dif.fecha_primer_corte, tabla.length), capital: 0, interes: total, total, interes_final: true };
 }
 
 // Diferida vinculada a la compra: por diferida_id, o por (tarjeta, etiqueta, fecha) en las viejas.

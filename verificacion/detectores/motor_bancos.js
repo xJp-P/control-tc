@@ -1,11 +1,12 @@
 'use strict';
-// verificacion/detectores/motor_bancos.js — R31 a R33: el calendario y el interes de cada banco, contra lo que imprimen sus extractos.
+// verificacion/detectores/motor_bancos.js — R31 a R34: el calendario y el interes de cada banco, contra lo que imprimen sus extractos.
 
 const path = require('path');
 const fs = require('fs');
 const vm = require('vm');
 const { resultado, leer, pedir, conApp } = require('../lib');
 const { sembrarTarjeta, sembrarDiferida } = require('./bancolombia');
+const { disenoNuevo, analizarCon } = require('./rappicard').ayudas;
 
 const arnes = () => {
   const r = { notas: [], cifras: {}, total: 0, ok: 0 };
@@ -113,6 +114,15 @@ const R31 = {
 
 // Lo que no esta en la BD del usuario se fija aqui: la fecha de hoy y la tasa que "publico" el banco cada mes.
 const congelar = (raiz, hoy) => { const d = require(path.join(raiz, 'backend', 'helpers', 'dates.js')); d.hoyLocal = () => hoy; d.cicloActualStr = () => hoy.slice(0, 7); };
+// Lo mismo con una fecha distinta de la que congela la suite: hay modulos que se quedan con la funcion al cargarse, asi
+// que se cargan aparte y al final vuelven los que habia (si no, los detectores siguientes correrian en otra fecha).
+const conFecha = async (raiz, hoy, fn) => {
+  const base = fs.realpathSync.native(path.join(raiz, 'backend')).toLowerCase() + path.sep;
+  const suyos = () => Object.keys(require.cache).filter(k => k.toLowerCase().startsWith(base)), antes = suyos().map(k => [k, require.cache[k]]);
+  const soltar = () => suyos().forEach(k => { delete require.cache[k]; });
+  soltar(); congelar(raiz, hoy);
+  try { await fn(); } finally { soltar(); antes.forEach(([k, m]) => { require.cache[k] = m; }); }
+};
 const publicar = (db, nombre, mes, pct, dia) => db.prepare('INSERT INTO historial (accion, descripcion, detalles, fecha) VALUES (?,?,?,?)')
   .run('actualizar', 'Tasas actualizadas desde la web: ' + nombre, 'Compras MV: ' + pct + '% | Avances MV: ' + pct + '%', mes + '-' + (dia || '03') + ' 08:00:00');
 const pagado = (db, tj, ciclo, corte, dia) => db.prepare("INSERT INTO extractos (tarjeta_id, ciclo, fecha_corte, fecha_pago, pago_minimo, pago_total, estado, monto_pagado, fecha_pagado) VALUES (?,?,?,?,1,1,'pagado',1,?)").run(tj, ciclo, corte, dia, dia);
@@ -282,4 +292,104 @@ const R33 = {
   },
 };
 
-module.exports = [R31, R32, R33];
+// ─── R34: RappiCard, el corte de verdad, la fecha limite y el interes ────────────────────────────
+// POR QUE EXISTE: la app contaba siempre de dia 20 a dia 20 y no cobraba la cuota del mes anterior hasta su pago: el
+// pago minimo salia corrido entre unos pesos y mas de mil todos los meses. Y daba catorce dias para pagar cuando el
+// banco ha llegado a dar diez. Cada cifra de aqui esta hecha a mano sobre un plan de 300.000 al 2%. Va con sus pares:
+// otra tarjeta con el mismo dia de corte, y los meses de antes, que ya se pagaron y no pueden moverse.
+const R34 = {
+  id: 'R34',
+  nombre: 'RappiCard: los dias de corte a corte, la cuota anterior hasta su pago y una fecha limite que no se pasa',
+  defecto: 'los dias vuelven a contarse de un 20 al siguiente aunque el banco corte antes',
+  mutar(raiz) { cambiar(raiz, 'backend/helpers/cortes.js', 'return dia === 5 ? addDays(teorico, -1) : dia === 6 ? addDays(teorico, -2) : teorico;', 'return teorico;'); },
+  async medir(raiz) {
+    const { chk, cifras, notas, fin } = arnes();
+    try {
+      await conFecha(raiz, '2029-04-20', () => conApp(raiz, 'R34', async (port, db) => {
+        const A = require(path.join(raiz, 'backend', 'engine', 'amortizacion.js')), B = require(path.join(raiz, 'backend', 'helpers', 'banco.js'));
+        const { calcExtracto } = require(path.join(raiz, 'backend', 'engine', 'extracto.js')), K = require(path.join(raiz, 'backend', 'helpers', 'cortes.js'));
+        const tarjeta = (nombre, banco) => { const id = sembrarTarjeta(raiz, db, nombre, banco, 'Visa', null, 0.02); db.prepare('UPDATE tarjetas SET dia_corte=20, dia_pago=4 WHERE id=?').run(id); return id; };
+        const T = tarjeta('R34 RAPPI', 'RappiCard'), O = tarjeta('R34 OTRA', 'Otro banco');
+        publicar(db, 'R34 RAPPI', '2029-03', '2.5'); publicar(db, 'R34 RAPPI', '2029-04', '1.8'); publicar(db, 'R34 RAPPI', '2029-05', '2.5'); publicar(db, 'R34 RAPPI', '2029-06', '1.5'); publicar(db, 'R34 OTRA', '2029-04', '1.8');
+        const ver = async (ruta) => (await pedir(port, 'GET', ruta)).j || {};
+        const tj = id => db.prepare('SELECT * FROM tarjetas WHERE id=?').get(id);
+        const plan = (t, compra, corte, monto, n) => sembrarDiferida(db, t, 'R34 PLAN ' + compra, monto || 300000, 0.02, n || 3, compra, corte);
+        const tabla = id => { const d = db.prepare('SELECT * FROM diferidas WHERE id=?').get(id);
+          return A.calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, null, B.nuOptsDif(db, d)).tabla; };
+
+        // [1] El corte que se espera: viernes, el jueves; sabado, el jueves tambien; domingo y entre semana, el 20.
+        const c = (t, m) => K.corteDelCiclo(db, tj(t), m).slice(8);
+        cifras.cortes = ['2029-01', '2029-03', '2029-04', '2029-05'].map(m => c(T, m)).join(' ');
+        chk('1 previstos', cifras.cortes === '18 20 19 20', 'sabado, martes, viernes y domingo cortan el ' + cifras.cortes + ' y deberian ser 18 20 19 20');
+        chk('1 hacia atras no', c(T, '2026-11') === '20', 'noviembre de 2026 (viernes) ya se cerro con el 20 y ahora dice ' + c(T, '2026-11'));
+        chk('1 otra tarjeta', c(O, '2029-04') === '20', 'otra tarjeta que corta el 20 pasa a cortar el ' + c(O, '2029-04'));
+
+        // [2] Lo comprado despues de ese corte va al extracto siguiente, y la pantalla lo sabe antes de guardar.
+        const comprar = async (t, fecha) => { const r = await pedir(port, 'POST', '/api/compras', { tarjeta_id: t, fecha, descripcion: 'R34 ' + fecha, valor_cop: 15000 }); return db.prepare('SELECT id, ciclo FROM compras WHERE id=?').get(r.j && r.j.id) || {}; };
+        const borde = await comprar(T, '2029-04-20');
+        chk('2 despues del corte', borde.ciclo === '2029-05' && (await comprar(T, '2029-04-19')).ciclo === '2029-04' && (await comprar(O, '2029-04-20')).ciclo === '2029-04', 'la del 20 de abril queda en ' + borde.ciclo);
+        const detalle = await ver('/api/tarjetas/' + T);
+        chk('2 la pantalla', detalle.cortes_custom && detalle.cortes_custom['2029-04'] === '2029-04-19' && !('2029-05' in detalle.cortes_custom) && detalle.ciclo_vigente === '2029-05', JSON.stringify([detalle.ciclo_vigente, detalle.cortes_custom]).slice(0, 200));
+
+        // [3] El interes, mes a mes. Comprado el 10-mar; marzo se pago el 27-mar; abril sigue sin pagar. La publicada: 2,5 en marzo, 1,8 en abril, 2,5 en mayo.
+        pagado(db, T, '2029-03', '2029-03-20', '2029-03-27');
+        const p = plan(T, '2029-03-10', '2029-03-20'), t = tabla(p), suelto = f => f.interesPeriodo - f.interesCuotaFacturada;
+        cifras.meses = t.map(f => pesos(f.interesTotal)).join(' ');
+        chk('3 marzo', igual(t[0].interesTotal, 2200), 'marzo cobra ' + t[0].interesTotal + ' y deberia ser 2.200 (11 dias contando el de la compra)');
+        chk('3 abril', igual(suelto(t[1]), 3600), 'abril cobra ' + pesos(suelto(t[1])) + ' por el saldo y deberia ser 3.600 (30 dias, del 20-mar al 19-abr, al 1,8%)');
+        chk('3 cuota de marzo', igual(t[1].interesCuotaFacturada, 466.67), 'la cuota de marzo cuesta ' + t[1].interesCuotaFacturada + ' hasta su pago y deberia ser 466,67 (7 dias con el del pago, a la tasa de marzo)');
+        chk('3 mayo', igual(suelto(t[2]), 2066.67), 'mayo cobra ' + pesos(suelto(t[2])) + ' y deberia ser 2.066,67 (31 dias desde el 19-abr; la publicada subio y el plan no pasa de su 2)');
+        chk('3 cuota de abril', igual(t[2].interesCuotaFacturada, 600), 'la cuota de abril, sin pagar, cuesta ' + t[2].interesCuotaFacturada + ' y deberia ser 600 (10 dias, hasta la fecha limite, al 1,8% de abril)');
+        chk('3 ultima cuota', igual(calcExtracto(db, T, '2029-06', false).interesCuotasFinales, 666.67), 'junio cobra ' + calcExtracto(db, T, '2029-06', false).interesCuotasFinales + ' por la cuota de mayo y deberia ser 666,67');
+        // De otra persona, ese ultimo cargo lleva la fecha del corte de verdad (el plan termina en junio y julio de 2029 corta un viernes).
+        const pj = plan(T, '2029-04-25', '2029-05-20', 200000, 2), q = db.prepare('SELECT * FROM diferidas WHERE id=?').get(pj);
+        const cargo = require(path.join(raiz, 'backend', 'helpers', 'deudaTercero.js')).interesFinalTercero(db, q, tabla(pj)) || {};
+        chk('3 el ultimo cargo', cargo.fecha_corte === '2029-07-19' && cargo.total > 0, 'el cargo final cae el ' + cargo.fecha_corte + ' y deberia ser el 19 de julio');
+        db.prepare('DELETE FROM diferidas WHERE id=?').run(pj);
+        // La que sigue de una reprogramacion cuenta desde el mismo corte, y arrastra la cuota que ya se facturo.
+        const h = plan(T, '2029-03-20', '2029-04-20', 200000, 2);
+        db.prepare('UPDATE diferidas SET sin_gracia_cuota1=1, reprog_total=3, capital_facturado_previo=100000 WHERE id=?').run(h);
+        chk('3 reprogramada', igual(tabla(h)[0].interesTotal, 4066.67) && igual(tabla(h)[1].interesTotal, 2666.67), 'el plan reprogramado cobra ' + tabla(h).map(f => f.interesTotal).join(' y ') + ' y deberian ser 4.066,67 y 2.666,67, como el original');
+        db.prepare('DELETE FROM diferidas WHERE id=?').run(h);
+        const o = tabla(plan(O, '2029-03-10', '2029-03-20'));
+        chk('3 otra tarjeta', igual(o[1].interesTotal, 4133.33), 'otra tarjeta cobra ' + o[1].interesTotal + ' en abril y deberia seguir en 4.133,33 (31 dias al 2%, sin mas)');
+
+        // [4] Hacia atras no: noviembre de 2026 como se pago; diciembre ya con el corte que imprimio el extracto (19-nov) y la cuota hasta su pago.
+        db.prepare("INSERT INTO cortes_custom (tarjeta_id, ciclo, fecha_corte) VALUES (?, '2026-11', '2026-11-19')").run(T);
+        pagado(db, T, '2026-11', '2026-11-19', '2026-11-27');
+        const v = tabla(plan(T, '2026-10-10', '2026-10-20'));
+        cifras.caballo = v.map(f => pesos(f.interesTotal)).join(' ');
+        chk('4 noviembre', igual(v[1].interesTotal, 4133.33), 'noviembre de 2026 ya se pago con 4.133,33 y ahora dice ' + v[1].interesTotal);
+        chk('4 diciembre', igual(v[2].interesTotal, 2600), 'diciembre de 2026 cobra ' + v[2].interesTotal + ' y deberia ser 2.600 (31 dias de 100.000 y 8 de la cuota de noviembre)');
+
+        // [5] La fecha limite: diez dias, dicho como estimacion, hasta que se fija la del extracto. La fila guardada con la cuenta vieja no manda.
+        db.prepare("INSERT INTO extractos (tarjeta_id, ciclo, fecha_corte, fecha_pago, pago_minimo, pago_total, estado) VALUES (?, '2029-04', '2029-04-20', '2029-05-04', 1, 1, 'pendiente')").run(T);
+        const limites = async (t, ciclo) => { const d = await ver('/api/dashboard?tarjeta_id=' + t + '&ciclo=' + ciclo), e = (await ver('/api/extractos?tarjeta_id=' + t)).find(x => x.ciclo === ciclo) || {}, q = (d.extractosVencidos || []).find(x => x.ciclo === ciclo) || {};
+          return [d.fechaPago.fecha, d.fechaPago.esEstimada, e.fecha_corte, e.fecha_pago, e.es_fecha_pago_estimada, q.fechaPago, q.esFechaEstimada].join(' '); };
+        const abril = await limites(T, '2029-04');
+        cifras.limite = abril;
+        chk('5 estimada en las tres', abril === '2029-04-29 true 2029-04-19 2029-04-29 true 2029-04-29 true', 'Resumen, Pagos e Inicio dicen ' + abril);
+        limite(db, T, '2029-04', '2029-05-02');
+        const fijada = await limites(T, '2029-04');
+        chk('5 la del extracto manda', fijada === '2029-05-02 false 2029-04-19 2029-05-02 false 2029-05-02 false', 'con la fecha del extracto dicen ' + fijada);
+        const F = require(path.join(raiz, 'backend', 'helpers', 'fechaPago.js'));
+        chk('5 hacia atras no', F.fechaPagoProyectada(tj(T), '2026-11', '2026-11-19') === '2026-12-03' && !F.fechaPagoEstimada(tj(T), '2026-11') && !F.fechaPagoEstimada(tj(O), '2029-04'), 'un mes viejo, u otra tarjeta, cambia de fecha limite');
+        const ui = (f, re) => re.test(leer(path.join(raiz, 'public', 'js', f)));
+        chk('5 se ve', ui('resumen.js', /fp\.esEstimada && e\('span'.{0,60}FECHA_ESTIMADA.{0,12}'Estimada'/) && ui('pagos.js', /es_fecha_pago_estimada\) lineas\.push/) && ui('dashboard.js', /esFechaEstimada \? ' · estimada'/), 'alguna pantalla no avisa que la fecha es una estimacion');
+
+        // [6] Si el banco corta el dia de siempre y la app esperaba antes, se fija ese corte y todo vuelve a su sitio.
+        const papel = (corte) => disenoNuevo({ extra: ['2029-04-20 TIENDA DEL BORDE $15.000,00 $15.000,00 1 de 1 $0,00 0,00% M.V. $0,00', '0,00% E.A.'] }).replace('20 feb 2029', '21 mar 2029').replace('02 abr 2029 20 mar 2029', '02 may 2029 ' + corte + ' abr 2029');
+        db.prepare("UPDATE compras SET descripcion='TIENDA DEL BORDE' WHERE id=?").run(borde.id);
+        const ia = async (corte) => { const r = (await analizarCon(raiz, db, T, papel(corte), null, '2029-04')).r, d = r.discrepancias.find(x => x.tipo === 'corte_desfasado') || { accion_sugerida: {} }; return { d, mover: r.discrepancias.filter(x => x.tipo === 'mover_ciclo').length }; };
+        const k = await ia('20'), lejos = await ia('21');
+        chk('6 se puede fijar', k.d.sentido === 'inverso' && k.d.accion_sugerida.operacion === 'fecha_corte_movida' && k.d.impacto_pago_minimo === -15000 && k.mover === 0, JSON.stringify([k.d.sentido, k.d.accion_sugerida.operacion, k.d.impacto_pago_minimo, k.mover]));
+        chk('6 mas alla del dia de siempre no', lejos.d.sentido === 'inverso' && lejos.d.accion_sugerida.operacion === 'ninguna' && lejos.mover === 1, JSON.stringify([lejos.d.sentido, lejos.d.accion_sugerida.operacion, lejos.mover]));
+        await pedir(port, 'POST', '/api/compras/aplicar-corte-ciclo', k.d.accion_sugerida.parametros);
+        chk('6 aplicado', db.prepare('SELECT ciclo FROM compras WHERE id=?').get(borde.id).ciclo === '2029-04' && igual(suelto(tabla(p)[1]), 3720), 'la compra queda en ' + db.prepare('SELECT ciclo FROM compras WHERE id=?').get(borde.id).ciclo + ' y abril cobra ' + pesos(suelto(tabla(p)[1])) + ' (31 dias: 3.720)');
+      }));
+    } catch (e) { notas.push('FALLO montando el escenario: ' + e.message); }
+    return fin(23);
+  },
+};
+
+module.exports = [R31, R32, R33, R34];

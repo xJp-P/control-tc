@@ -11,8 +11,9 @@
 const TOLERANCIA_PAGO_COP = 2000;
 const { calcularAmortizacionAvance, calcularAmortizacionDiferida } = require('../../engine/amortizacion');
 const { nuOptsDif, avanceOpts } = require('../../helpers/banco');
-const { calcExtracto } = require('../../engine/extracto');
-const { siguienteCiclo } = require('../../helpers/cortes');
+const { calcExtracto, fechasDelCiclo } = require('../../engine/extracto');
+const { siguienteCiclo, corteDeCiclo } = require('../../helpers/cortes');
+const { fechaPagoEstimada } = require('../../helpers/fechaPago');
 const { REGLAS_DESDE } = require('../../helpers/reglasInteres');
 
 module.exports = function(router, ctx) {
@@ -77,15 +78,20 @@ module.exports = function(router, ctx) {
       LEFT JOIN extractos_oficiales eo ON eo.tarjeta_id = ext.tarjeta_id AND eo.ciclo = ext.ciclo
       WHERE ext.tarjeta_id = ? ORDER BY ext.ciclo DESC
     `).all(tarjeta_id);
+    const tj = db.prepare('SELECT * FROM tarjetas WHERE id=?').get(tarjeta_id);
     result.forEach(ext => {
+      // Las de un extracto pendiente se calculan siempre: la fila puede traer las de una regla anterior.
+      if (ext.estado === 'pendiente' && tj) { const f = fechasDelCiclo(db, tj, ext.ciclo); ext.fecha_corte = f.corte; ext.fecha_pago = f.pago; }
       // Si hay override manual de fecha de pago, lo aplicamos al campo display.
       // El valor "auto" original sigue intacto en la columna extractos.fecha_pago.
       if (ext.fecha_pago_custom) {
         ext.fecha_pago_auto = ext.fecha_pago;
         ext.fecha_pago = ext.fecha_pago_custom;
         ext.es_fecha_pago_manual = true;
+        ext.es_fecha_pago_estimada = false;
       } else {
         ext.es_fecha_pago_manual = false;
+        ext.es_fecha_pago_estimada = ext.estado === 'pendiente' && fechaPagoEstimada(tj, ext.ciclo);
       }
       // Corte adelantado (cortes_custom): mismo patrón que la fecha de pago manual — se aplica al
       // campo display y se marca con un flag para que la UI muestre "(ADELANTADO)". El valor teórico
@@ -93,7 +99,7 @@ module.exports = function(router, ctx) {
       if (ext.fecha_corte_custom) {
         ext.fecha_corte_auto = ext.fecha_corte;
         ext.fecha_corte = ext.fecha_corte_custom;
-        ext.es_corte_adelantado = true;
+        ext.es_corte_adelantado = ext.fecha_corte_custom < corteDeCiclo(ext.ciclo, (tj && tj.dia_corte) || 30);
       } else {
         ext.es_corte_adelantado = false;
       }

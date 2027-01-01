@@ -143,7 +143,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
   const [comprasTj, setComprasTj] = useState([]);
   const [minimoAppVivo, setMinimoAppVivo] = useState(null);
   // Día de corte y cortes reales (cortes_custom) de la tarjeta: con ellos "Crear compra" decide el ciclo
-  // por la fecha. Se relee tras cada acción porque "Aplicar corte adelantado" cambia esos cortes.
+  // por la fecha. Se relee tras cada acción porque "Aplicar el corte real" cambia esos cortes.
   const [tarjetaViva, setTarjetaViva] = useState(null);
   function recargarContexto() {
     if (!tarjetaId) { setComprasTj([]); setMinimoAppVivo(null); setTarjetaViva(null); return; }
@@ -196,7 +196,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     const map = {
       crear_compra: 'Crear compra', eliminar_compra: 'Eliminar compra', editar_valor: 'Editar valor', mover_ciclo: 'Mover de ciclo',
       reprogramar_cuotas: 'Reprogramar cuotas', actualizar_tasa_intl: 'Actualizar tasa internacional',
-      actualizar_fecha_pago: 'Actualizar fecha de pago', fecha_corte_movida: 'Aplicar corte adelantado',
+      actualizar_fecha_pago: 'Actualizar fecha de pago', fecha_corte_movida: 'Aplicar el corte real',
       convertir_a_diferida: 'Convertir a diferida', crear_diferida_omitida: 'Crear diferida omitida', reversar_compra: 'Reversar compra', anular_plan: 'Anular compra',
       registrar_pago: 'Registrar pago', fijar_pago_minimo_oficial: 'Usar el pago mínimo del extracto', ninguna: 'Sin acción',
       marcar_nacional: 'Marcar como nacional (0%)', marcar_internacional: 'Marcar como internacional'
@@ -343,8 +343,8 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     }
     if (op === 'fecha_corte_movida') {
       const fc = p.fecha_corte != null ? p.fecha_corte : d.fecha_extracto;
-      return { titulo: 'Fijar el corte adelantado de este ciclo', endpoint: 'POST /api/compras/aplicar-corte-ciclo',
-        filas: [['Corte que calculó la app', fmtDate(d.fecha_app)], ['Corte real del extracto', fmtDate(fc)], ['Ciclo', p.ciclo || ciclo], ['Efecto', 'las compras posteriores al corte pasan al ciclo siguiente (ahora y a futuro)']] };
+      return { titulo: 'Fijar el corte real de este ciclo', endpoint: 'POST /api/compras/aplicar-corte-ciclo',
+        filas: [['Corte que calculó la app', fmtDate(d.fecha_app)], ['Corte real del extracto', fmtDate(fc)], ['Ciclo', p.ciclo || ciclo], ['Efecto', 'cada compra queda en el ciclo que le toca según ese corte (ahora y a futuro)']] };
     }
     if (op === 'anular_plan') {
       // ANULACION: el banco cargo y anulo el mismo dia con la misma autorizacion, asi que nunca entro
@@ -585,7 +585,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
         const r = await api('/extractos/fecha-pago-custom', { method: 'PUT', body: { tarjeta_id: Number(tarjetaId), ciclo: ciclo, fecha_pago: fp } });
         if (r && r.error) throw new Error(r.error);
       } else if (op === 'fecha_corte_movida') {
-        // Persiste el corte adelantado (cortes_custom) y reubica las compras de la ventana.
+        // Persiste el corte real (cortes_custom) y reubica las compras de la ventana.
         const fc = p.fecha_corte != null ? p.fecha_corte : d.fecha_extracto;
         if (!fc) throw new Error('No hay una fecha de corte para aplicar.');
         const r = await api('/compras/aplicar-corte-ciclo', { method: 'POST', body: { tarjeta_id: Number(tarjetaId), ciclo: (p.ciclo || ciclo), fecha_corte: fc } });
@@ -700,15 +700,15 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     const out = [];
     if (dd.tipo === 'corte_desfasado') {
       const afc = Array.isArray(dd.compras_afectadas) ? dd.compras_afectadas : [];
-      const inverso = dd.sentido === 'inverso';
+      const inverso = dd.sentido === 'inverso', fijable = opDe(dd) === 'fecha_corte_movida';
       if (afc.length) {
         out.push(inverso
-          ? 'Estas compras que la app puso en ' + (dd.ciclo_origen || 'el próximo ciclo') + ' el banco las facturó en este ciclo; aparecen en la lista como acciones para traerlas:'
+          ? 'Estas compras que la app puso en ' + (dd.ciclo_origen || 'el próximo ciclo') + ' el banco las facturó en este ciclo' + (fijable ? '. Al aplicar el corte pasan solas:' : '; aparecen en la lista como acciones para traerlas:')
           : 'Estas compras quedaron después del corte real y el banco las cobra en ' + (afc[0].ciclo_destino || 'el próximo ciclo') + '. Al aplicar el corte pasan solas:');
         afc.forEach(cc => out.push('· ' + (cc.descripcion || ('#' + cc.compra_id)) + ' (' + fCorta(cc.fecha) + ')'));
       } else {
         out.push(inverso
-          ? 'No hay compras del mes siguiente en la ventana del desfase: es solo informativo.'
+          ? (fijable ? 'No hay compras en la ventana del desfase. Aplica el corte para que los días de interés queden como los del banco.' : 'No hay compras del mes siguiente en la ventana del desfase: es solo informativo.')
           : (dd.hay_compras_ventana
             ? 'Hay compras en la ventana del desfase: al aplicar el corte pasan solas al ciclo siguiente.'
             : 'No hay compras en la ventana por ahora. Aplica el corte para que las próximas entren al ciclo correcto.'));

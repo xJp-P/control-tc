@@ -828,7 +828,7 @@ function CardResumen({ tarjeta, onDataChange }) {
       e('div', { className: 'ds-panel-head' }, e('h2', { className: 'ds-panel-title' }, 'Fechas y tasas')),
       fp && e('div', { className: 'res-bloque' },
         e('div', { className: 'res-bloque-head' },
-          e('span', { className: 'k' }, 'Fecha límite de pago', fp.esManual && e('span', { className: 'res-tag' }, 'Manual')),
+          e('span', { className: 'k' }, 'Fecha límite de pago', fp.esManual ? e('span', { className: 'res-tag' }, 'Manual') : fp.esEstimada && e('span', { className: 'res-tag', title: FECHA_ESTIMADA }, 'Estimada')),
           e('button', { type: 'button', className: 'res-icon-btn', title: 'Editar la fecha de pago de este ciclo', 'aria-label': 'Editar la fecha de pago de este ciclo',
             onClick: () => { setFechaPagoInput(fp.fecha || ''); setShowFechaPagoModal(true); } }, e(Ico, { name: 'edit', size: 14 }))),
         e('div', { className: 'res-fecha' }, fechaCorta(fp.fecha)),
@@ -1750,7 +1750,7 @@ function CardResumen({ tarjeta, onDataChange }) {
             value: fechaPagoInput,
             onChange: (ev) => setFechaPagoInput(ev.target.value)
           }),
-          data.fechaPago && data.fechaPago.esManual && e('div', { className: 'form-hint' }, 'Hoy esta fecha está fijada a mano.')
+          data.fechaPago && (data.fechaPago.esManual || data.fechaPago.esEstimada) && e('div', { className: 'form-hint' }, data.fechaPago.esManual ? 'Hoy esta fecha está fijada a mano.' : FECHA_ESTIMADA)
         ),
         e('div', { className: 'modal-actions' },
           data.fechaPago && data.fechaPago.esManual && e('button', {

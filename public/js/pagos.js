@@ -257,7 +257,7 @@ function Pagos({ tarjeta, onDataChange }) {
         const d = entreDias(hoy, x.fecha_pago);
         lineas.push(sub('d', d < 0 ? 'Venció hace ' + plural(-d, 'día', 'días') : d === 0 ? 'Vence hoy' : 'En ' + plural(d, 'día', 'días'), d < 0 ? 'pg-mal' : d <= 5 ? 'pg-tarde' : ''));
       }
-      if (x.es_fecha_pago_manual) lineas.push(sub('m', 'Fecha manual'));
+      if (x.es_fecha_pago_manual || x.es_fecha_pago_estimada) lineas.push(sub('m', x.es_fecha_pago_manual ? 'Fecha manual' : 'Estimada', '', x.es_fecha_pago_manual ? undefined : FECHA_ESTIMADA));
       return lineas;
     };
     const celdaMinimo = () => {
@@ -475,7 +475,7 @@ function Pagos({ tarjeta, onDataChange }) {
             fila('Pago mínimo' + (esUsd ? ' en dólares' : ''), fmtMon(pagoMinimoActual)),
             fila('Pago total' + (esUsd ? ' en dólares' : ''), fmtMon(pagoTotalActual)),
             !esUsd && pagoExtracto.intereses_intl > 0 && fila('Intereses internacionales (incluidos)', fmtCOP(pagoExtracto.intereses_intl)),
-            fila('Fecha límite', e(Fragment, null, fmtDate(pagoExtracto.fecha_pago), pagoExtracto.es_fecha_pago_manual && e('span', { className: 'mf-opc' }, ' · manual'))),
+            fila('Fecha límite', e(Fragment, null, fmtDate(pagoExtracto.fecha_pago), (pagoExtracto.es_fecha_pago_manual || pagoExtracto.es_fecha_pago_estimada) && e('span', { className: 'mf-opc' }, pagoExtracto.es_fecha_pago_manual ? ' · manual' : ' · estimada'))),
             yaPagado > 0 && fila('Ya abonado', fmtMon(yaPagado)),
             yaPagado > 0 && fila('Restante', fmtMon(restante), 'total'),
             yaPagado > 0 && e('div', { className: 'dash-meter' },
