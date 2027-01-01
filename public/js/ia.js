@@ -428,6 +428,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     // aunque el usuario confirme (evita sembrar datos de ejemplo como "SUSCRIPCION DEMO" en su tarjeta).
     if (isMock) { toast('Modo demo: es un resultado de ejemplo; las acciones no se aplican.'); setAccionSel(null); return; }
     setAplicando(true); setErrAplicar('');
+    let hecho = 'Acción aplicada.';
     try {
       if (!tarjetaId) throw new Error('No hay tarjeta seleccionada.');
       if (op === 'crear_compra') {
@@ -556,6 +557,8 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
             if (p.cobrar_intereses === false) body.cobrar_intereses = false;
             const r = await api('/compras/' + cid + '/reprogramar-saldo', { method: 'POST', body });
             if (r && r.error) throw new Error(r.error);
+            // Lo que un tercero ya habia adelantado de cuotas que desaparecen no puede pasar en silencio.
+            if (r && r.saldo_favor_creado > 0) hecho = 'Cuotas reprogramadas. Lo que ya te había adelantado (' + fmtCOP(r.saldo_favor_creado) + ') pasó a saldo a su favor, en Terceros.';
           } else {
             // Nada facturado todavia: el plan se regenera entero desde el origen, que es mas simple y
             // no crea una diferida hija. desde_conciliacion exime del candado de "ciclo cerrado" (la IA
@@ -642,7 +645,7 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
       }
       setAplicadas(prev => Object.assign({}, prev, { [idx]: true }));
       setAccionSel(null);
-      toast('Acción aplicada.');
+      toast(hecho);
       // Releer compras y pago minimo: lo que este panel muestre a partir de ahora debe describir la BD
       // DESPUES de esta accion, no la foto del analisis.
       recargarContexto();

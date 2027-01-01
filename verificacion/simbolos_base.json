@@ -228,7 +228,7 @@
     {
       "nombre": "CHANGELOG",
       "tipo": "const",
-      "lineas": 563,
+      "lineas": 566,
       "pieza": "js/changelog.js"
     },
     {
@@ -336,7 +336,7 @@
     {
       "nombre": "ReprogramarForm",
       "tipo": "function",
-      "lineas": 208,
+      "lineas": 209,
       "pieza": "js/formularios.js"
     },
     {
@@ -432,7 +432,7 @@
     {
       "nombre": "IaResultado",
       "tipo": "function",
-      "lineas": 839,
+      "lineas": 842,
       "pieza": "js/ia.js"
     },
     {

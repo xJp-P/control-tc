@@ -1095,6 +1095,7 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
   const nota = (clave, texto, aviso) => e('div', { key: clave, className: 'mf-nota' + (aviso ? ' aviso' : '') }, e(Ico, { name: aviso ? 'alert' : 'info', size: 14, color: aviso ? 'var(--warn)' : undefined }), e('span', null, texto));
   const corteVigente = plan && cicloEfectivo === vigente && plan.filas[0] ? plan.filas[0].corte : null;
 
+  const ejemplo = actualN > k + 1 ? k + 1 : actualN + 1;   // un cambio de verdad: "de 3 a 3" no lo es
   return e('form', { onSubmit: (ev) => { ev.preventDefault(); if (valido && !rechazo) setConfirmando(true); } },
     e('p', { className: 'mf-contexto' },
       item.etiqueta + ' · ' + actualN + ' cuotas, ' + k + ' ya facturada' + (k === 1 ? '' : 's') + ' · saldo a reprogramar ' + fmtCOP(saldoRestante) + '.'),
@@ -1103,7 +1104,7 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
       e('div', { className: 'rp-elegir' },
         opciones.length > 0 && e('div', { className: 'rp-ops', role: 'group', 'aria-label': 'Comparar número de cuotas' }, opciones.map(opcion)),
         e('input', { type: 'number', className: 'form-input rp-otro', 'aria-label': 'Otro número de cuotas', min: k + 1, max: 120, value: numCuotas, onChange: ev => setNumCuotas(ev.target.value), required: true })),
-      e('div', { className: 'form-hint' }, k > 0 ? 'Cuenta también la' + (k === 1 ? '' : 's') + ' ya facturada' + (k === 1 ? '' : 's') + '. Si el banco pasa de ' + actualN + ' a ' + (k + 1) + ', escribe ' + (k + 1) + '.' : 'Es el total que verás en el banco.')
+      e('div', { className: 'form-hint' }, k > 0 ? 'Cuenta también la' + (k === 1 ? '' : 's') + ' ya facturada' + (k === 1 ? '' : 's') + '. Si el banco pasa de ' + actualN + ' a ' + ejemplo + ', escribe ' + ejemplo + '.' : 'Es el total que verás en el banco.')
     ),
     (() => {
       if (err) return e('div', { className: 'mf-error' }, err);

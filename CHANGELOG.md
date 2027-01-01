@@ -8,6 +8,20 @@ Los cambios de cada versión, de la más nueva a la primera. Son los mismos text
 
 Arriba a la derecha aparece la versión de la app. Haz clic en ella para leer los cambios de esta versión y de todas las anteriores. La ventana se abre sola una vez después de actualizar.
 
+### Intereses como en el banco
+
+En la Visa de Bancolombia y en la RappiCard, el interés se calcula con las reglas que salen de sus extractos: los días entre cortes, la tasa más baja entre la de la compra y la del mes, y la cuota anterior hasta el día en que la pagas.
+
+En la Visa, el interés de una compra internacional a una cuota llega en el extracto siguiente y corre hasta que pagas. Si la compra es de otra persona, se suma a lo que te debe.
+
+Rige desde los extractos de diciembre de 2026. Los meses anteriores no cambian.
+
+### Cortes como los del banco
+
+En la Visa de Bancolombia, lo que compras el mismo día del corte queda en el extracto siguiente. Antes quedaba en el que cierra y había que moverlo a mano.
+
+En la RappiCard, cuando el 20 cae viernes o sábado el corte se adelanta al jueves. La app ya lo tiene en cuenta para saber en qué extracto va cada compra.
+
 ### Extractos de RappiCard
 
 El asistente de IA vuelve a leer los extractos de RappiCard, que en diciembre cambiaron de diseño. Reconoce el nuevo y el anterior: pago mínimo, fechas, pagos, devoluciones y cada compra.
@@ -20,7 +34,7 @@ Si RappiCard vuelve a contar las cuotas desde uno (una compra a 3 cuotas sale co
 
 Los pagos que haces a la RappiCard ya no se confunden con una compra que falta por registrar.
 
-La fecha límite de la RappiCard se toma del extracto. El banco da entre 10 y 15 días según el mes, así que conviene conciliarlo apenas llegue.
+La fecha límite de la RappiCard se toma del extracto, porque el banco da entre 10 y 15 días según el mes. Mientras no lo concilies verás la más temprana, a 10 días del corte, con la marca "Estimada".
 
 El asistente tiene en cuenta si ya registraste el pago anterior y si corregiste la fecha límite.
 
@@ -29,6 +43,16 @@ El asistente tiene en cuenta si ya registraste el pago anterior y si corregiste 
 La diferencia de intereses sale en un solo renglón, con los días que contó el banco, los que contó la app y la fecha en que cortó cada uno.
 
 Cuando el asistente dice que las diferencias explican todo lo que falta, es porque la app sumó los renglones que ves. Si falta o sobra algo, dice cuánto. Cada valor aclara si está de más o de menos en la app.
+
+Si una diferencia la cobra el extracto siguiente, el asistente dice a qué mes afecta. Y los botones largos ya no tapan el monto.
+
+### Compras con otras cuotas
+
+En la Visa de Bancolombia, el asistente ya compara también las compras a las que les cambiaste las cuotas. Si el banco quedó con otro plan, "Aplicar" lo deja igual en la app.
+
+Al reprogramar otra vez una compra, el total de cuotas incluye las que ya te cobraron, como lo cuenta el banco.
+
+En las compras divididas y en los planes con abonos a capital solo avisa: esas cuotas se revisan a mano.
 
 ### Modelos de IA al día
 

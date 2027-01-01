@@ -109,12 +109,12 @@ const R35 = {
           };
           const res = { conciliacion_pago_minimo: {}, discrepancias: [d], pagos_detectados: [] };
           const c = montarConEstado(raiz, [{ d, idx: 0 }], { fetch: red });
-          c.window.__addToast = () => {};
+          const avisos = []; c.window.__addToast = m => avisos.push(String(m));
           const arbol = c.IaResultado({ resultado: res, tarjetaId: T, ciclo: ciclo || CICLO, onAplicado: () => {}, onRefrescar: () => {} });
           const boton = buscarNodo(arbol, n => n.type === 'button' && /\bia-confirmar-btn\b/.test(n.props.className || ''));
           if (!boton) return { texto: textoDe(arbol), enviados, post: {} };
           await boton.props.onClick();
-          return { texto: textoDe(arbol), enviados, post: enviados[0] || {} };
+          return { texto: textoDe(arbol), enviados, post: enviados[0] || {}, avisos: avisos.join(' | ') };
         };
         const arrastre = d => d.interes_arrastrado + ' / ' + d.capital_facturado_previo, antes = { arrastre: arrastre(fila(A)), entero: entero(A, 'TIENDA R35') };
         const ap = await aplicar(nuestras[0] || d4);
@@ -148,7 +148,7 @@ const R35 = {
           const arbol = c.ReprogramarForm({ item: det, tarjeta: tj, onSave: x => env.push(x), onCancel: () => {} }), b = buscarNodo(arbol, n => n.type === 'button' && /Confirmar reprogramaci/.test(textoDe(n)));
           if (b) b.props.onClick(); return { texto: textoDe(arbol), env: env[0], inicio: c.__hooks }; };
         const abre = pantalla({});
-        chk('6 cuenta como el banco', abre.inicio[0] === 4 && abre.inicio[4] === '12' && /4 cuotas, 3 ya facturadas/.test(abre.texto), 'abre en ' + abre.inicio[0] + ' cuotas, origen ' + abre.inicio[4] + ': ' + abre.texto.slice(0, 160));
+        chk('6 cuenta como el banco', abre.inicio[0] === 4 && abre.inicio[4] === '12' && /4 cuotas, 3 ya facturadas/.test(abre.texto) && /pasa de 4 a 5, escribe 5/.test(abre.texto), 'abre en ' + abre.inicio[0] + ' cuotas, origen ' + abre.inicio[4] + ': ' + abre.texto.slice(0, 160));
         const pide = Object.assign({}, pantalla({ 0: 5, 3: true }).env, { ciclo_efectivo: '2029-04' });
         const sim = (await pedir(port, 'POST', '/api/compras/' + A + '/reprogramar-saldo/simular', Object.assign({}, pide, { opciones: [5] }), 20000)).j || {}, op = (sim.opciones || [])[0] || {};
         const deudaAntes = entero(A, 'TIENDA R35'), r5 = await pedir(port, 'POST', '/api/compras/' + A + '/reprogramar-saldo', pide);
@@ -166,13 +166,14 @@ const R35 = {
         const dt = comparar([linea('AJENA R35', '2/4', 400000, 700000, { fecha: '09/01/2029' })]).discrepancias[0];
         const at = dt ? await aplicar(dt) : { post: {} }, favor = db.prepare("SELECT COALESCE(SUM(monto),0) t FROM saldos_favor_tercero WHERE persona_id=?").get(P).t;
         chk('7 tercero', bol.s === 200 && at.post.s === 200 && cuotas(Q) === '2 de 4: 400000 400000 300000' && favor === 150000, 'bolsillo ' + bol.s + ', aplicar ' + at.post.s + ', quedo ' + cuotas(Q) + ', a su favor ' + favor);
+        chk('7 y se avisa', /a su favor/.test(at.avisos || '') && /150\.000/.test(at.avisos || '') && !/a su favor/.test(ap.avisos || 'a su favor'), 'al aplicar dice: ' + at.avisos + ' // y sin adelanto: ' + ap.avisos);
         // [8] Un plan que la app ya dio por facturado ese mes no se corrige hacia atras.
         const tarde = compra('TARDE R35', { fecha: '2029-01-03' }); await reprogramar(tarde, 6, { ciclo_efectivo: '2029-04' });
         const atras = await reprogramar(tarde, 5, { capital_cuota_extracto: 400000 });
         chk('8 hacia atras', atras.s === 409 && /2029-04/.test((atras.j || {}).error || ''), atras.s + ' ' + atras.b.slice(0, 200));
       }));
     } catch (e) { notas.push('FALLO ejecutando: ' + (e.stack || e.message).slice(0, 700)); }
-    return fin(33);
+    return fin(34);
   },
 };
 

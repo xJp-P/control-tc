@@ -632,8 +632,8 @@ function detectarFechasCorridas(cruce, fechaCorte) {
     if (aCorte < 0 || aCorte > 2) return;
     out.push({
       tipo: 'fecha_corrida',
-      descripcion: 'Compra "' + (m.descripcion_app || ('#' + m.compra_id)) + '": la app la tiene el ' + fa + ' y el banco el ' + fe + ', a ' + aCorte
-        + ' dia(s) del corte (' + fechaCorte + '). Hoy cuadra, pero en el borde del corte un dia la cambia de mes: confirma la fecha.',
+      descripcion: 'Compra "' + (m.descripcion_app || ('#' + m.compra_id)) + '": la app la tiene el ' + fa + ' y el banco el ' + fe + ', ' + (aCorte ? 'a ' + aCorte + (aCorte === 1 ? ' día' : ' días') + ' del corte' : 'el día del corte')
+        + ' (' + fechaCorte + '). Hoy cuadra, pero en el borde del corte un día la cambia de mes: confirma la fecha.',
       severidad: 'baja', compra_id: m.compra_id, fecha_app: fa, fecha_extracto: fe,
       accion_sugerida: { operacion: 'ninguna', parametros: {} },
     });
@@ -776,8 +776,8 @@ function detectarFechasPlanes(cruce, sobrantes, planesNuevos) {
     const efecto = nuevos.reduce((s, p) => s + p.monto * p.tasa * Math.abs(d) / 30, 0);
     out.push({
       tipo: 'fecha_corrida',
-      descripcion: 'Plan nuevo "' + (m.descripcion_app || m.descripcion_extracto || '') + '": la app lo fecha el ' + fa + ' y el banco el ' + fe + ' (' + Math.abs(d) + ' dia(s) '
-        + (d > 0 ? 'despues' : 'antes') + '). El interes de su cuota 1 cuenta desde esa fecha y lo cobra la cuota 2: son unos ' + fmt(efecto) + ' el mes que viene. '
+      descripcion: 'Plan nuevo "' + (m.descripcion_app || m.descripcion_extracto || '') + '": la app lo fecha el ' + fa + ' y el banco el ' + fe + ' (' + Math.abs(d) + (Math.abs(d) === 1 ? ' día ' : ' días ')
+        + (d > 0 ? 'después' : 'antes') + '). El interés de su cuota 1 cuenta desde esa fecha y lo cobra la cuota 2: son unos ' + fmt(efecto) + ' el mes que viene. '
         + 'El banco cuenta desde la suya.',
       severidad: severidadPorMonto(efecto), compra_id: partes[0], compra_ids: partes, fecha_app: fa, fecha_extracto: fe,
       // Mismo signo que impacto_pago_minimo: si el banco empieza despues, la app va a cobrar de MAS.

@@ -5958,7 +5958,7 @@ const F38 = {
       chk('lo que cobra el mes siguiente', sig.verde && /Afecta a abril/.test(sig.todo) && !/Ya está en los intereses/.test(sig.todo), 'un renglon que mueve el mes siguiente no lo dice');
       chk('fecha corta', /del 24 oct a otra tasa/.test(k.todo) && !/2029-10-24/.test(k.todo), 'la fecha sale como la guarda la base');
       // "Marcar como internacional" mas "Descartar" no caben en una linea: sin salto, el boton se monta sobre el impacto.
-      chk('los botones no tapan el monto', /\.ia-dif \.acc \{[^}]*flex-wrap: wrap/.test(leer(path.join(raiz, 'public', 'index.html'))), 'los botones de la fila no saltan de linea');
+      chk('los botones no tapan el monto', /\.ia-dif \.acc \{[^}]*flex-flow: row-reverse wrap/.test(leer(path.join(raiz, 'public', 'index.html'))), 'los botones de la fila no saltan de linea');
       const g = pintar([interes, fila(0, { tipo: 'monto_erroneo', accion_sugerida: { operacion: 'editar_valor', parametros: { compra_id: 1, valor_cop: 5 } } })]);
       chk('con algo que aplicar', /Aplica la que corresponda/.test(g.sub), 'hay una accion y no lo dice: ' + g.sub);
       const h = pintar([fila(null, { impacto_pago_minimo: undefined })]);

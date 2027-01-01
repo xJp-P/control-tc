@@ -252,8 +252,8 @@ module.exports = function(router, ctx) {
               descripcion: (multi
                 ? 'El ciclo abarca dos meses y el extracto factura las compras internacionales con una tasa por mes (la usura cambia el 1°). '
                 : 'El extracto factura las compras internacionales con una tasa mensual distinta a la registrada en la app. ')
-                + (algunaSinFijar ? 'Algunas compras aun no tienen su tasa fijada. ' : '')
-                + 'Sincronizalas para que el interes intl use la tasa real de cada mes.',
+                + (algunaSinFijar ? 'Algunas compras aún no tienen su tasa fijada. ' : '')
+                + 'Actualízalas para que su interés use la tasa real de cada mes.',
               severidad: 'media',
               compra_id: null,
               grupos,
@@ -325,7 +325,7 @@ module.exports = function(router, ctx) {
           if (d != null && d !== 0 && Math.abs(d) <= 5) {
             resu.discrepancias.push({
               tipo: 'fecha_pago_movida',
-              descripcion: 'La fecha limite de pago del extracto (' + fpExt + ') no coincide con la que muestra la app (' + fpApp + '). Suele moverse por festivos o fines de semana.',
+              descripcion: 'La fecha límite de pago del extracto (' + fpExt + ') no coincide con la que muestra la app (' + fpApp + '). Suele moverse por festivos o fines de semana.',
               severidad: 'media',
               impacto_pago_minimo: 0,
               fecha_app: fpApp,
@@ -490,7 +490,7 @@ module.exports = function(router, ctx) {
             if (!Array.isArray(resu.discrepancias)) resu.discrepancias = [];
             resu.discrepancias.push({
               tipo: 'pago_minimo_oficial',
-              descripcion: 'El extracto exige ' + fmtPesos(resumenPdf.pago_minimo) + ' de pago minimo y la app estima '
+              descripcion: 'El extracto exige ' + fmtPesos(resumenPdf.pago_minimo) + ' de pago mínimo y la app estima '
                 + fmtPesos(mv.pago_minimo_app || 0) + '. Fija la cifra oficial para pagar el valor exacto sin transcribirlo a mano.',
               valor_extracto: resumenPdf.pago_minimo,
               valor_app: mv.pago_minimo_app || 0,

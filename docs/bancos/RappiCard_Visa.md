@@ -330,9 +330,8 @@ periodo en que el usuario pagó**:
 
 **Cinco ciclos cuadran dentro de ±$0,02** (dos de ellos exactos a dos decimales) y el de nacimiento
 queda a $0,01. El residual absoluto total cae de **$10.788** (el cálculo de la app hasta noviembre de 2026) a **$587**
-—la suma de la última columna—, concentrado en diciembre y enero, los dos ciclos adyacentes al corte
-adelantado del 18-dic, lo que apunta a un ajuste de timing que el banco aplica al mover un corte. No
-se persigue más (decisión del usuario, 27-jul-2026).
+—la suma de la última columna—, concentrado en diciembre y enero: los dos se pagaron después de la fecha límite
+(ver la confirmación con 15 extractos, más abajo).
 
 **Hipótesis descartadas con aritmética, no con opinión:**
 - **Capitalización diaria** — la E.A. 24,36% *es* 1,8334% MV; aporta ~$11 y en convención 365 va en dirección contraria.
@@ -350,8 +349,6 @@ que se apartan más son los cuatro en que se pagó **después** de esa fecha (de
   límite; el resto va en la línea de mora.
 - Cuando NO los imprimió, cobró de más el equivalente a entre medio día y doce días de interés de esa cuota. Cómo lo
   calcula sigue sin identificar.
-
-Parte de los residuos que la tabla de arriba atribuía al corte adelantado son, entonces, pagos fuera de fecha.
 
 ### 4.3.2 ⚠️ Por qué el mínimo se lee del extracto al pagar
 
@@ -482,10 +479,6 @@ Detalle de los 7 primeros ciclos:
 | 7 | 14 |
 | **Promedio** | **11,6** |
 
-El patrón aparente es: la fecha de pago cae en el **último día calendario del mes natural siguiente al corte** (con ajustes a día hábil cuando el último cae en sábado/domingo). Por ejemplo:
-- Corte 20/oct → pago 31/oct (último día de octubre)
-- Corte 19/feb → pago 02/mar (1 marzo es domingo, ajusta al lunes)
-
 **Implicación:** una fecha calculada POSTERIOR a la real no es un colchón: es pagar en mora creyendo que se está a tiempo. Por eso la estimación es la más temprana de las observadas.
 
 ---
@@ -524,13 +517,13 @@ Esta es la sección clave que justifica las decisiones de diseño en la UI.
 | **Compras intl en COP marcadas con tasa** | ✅ Sí (genera `INT INTL`) | ❌ **No (todas las compras tras conversión COP son tratadas iguales)** |
 | **`aplicaIntInternacional` retorna** | `true` | `false` |
 | **Cuota 1 de diferidas cobra intereses** | ❌ No (con flag `difiere_intereses_cuota1=1`) | ✅ Sí (siempre desde la cuota 1) |
-| **Modelo de avances** | "Saldo facturado" (cuota 2+ cobra sobre saldo + cuotaCapital) | Igual que diferidas (cuota = capital, interés sobre saldo) |
+| **Modelo de avances** | Saldo por días, más la cuota facturada hasta el pago | Sin extractos con un avance: se calcula como una diferida |
 | **Tasa MV** | Se actualiza el 1° de cada mes (Tasa de Usura BanRep) — igual que RappiCard | Se actualiza el 1° de cada mes (Tasa de Usura BanRep) — igual que Bancolombia |
 | **Por qué los datos parecen mostrar comportamientos distintos** | Sus ciclos abarcan meses con cambios de tasa, así que "se nota" entre cuotas | En los 7 ciclos analizados el día de corte cae cerca del 20 y los movimientos del mismo ciclo cayeron mayoritariamente en el mismo mes, así que se ve más estable — pero la tasa real del producto SÍ cambia mes a mes |
 | **Compra a 1 cuota** | 0% MV (igual) | 0% MV (igual) |
 | **Comisión de avance** | $6.840 (Visa Platinum) | No observada en datos |
 | **Concepto "Pago Alternativo"** | ❌ No existe | ✅ Sí (30% del Pago Mínimo) |
-| **Fecha de pago** | `dia_pago` configurado en la tarjeta (ej. 16 del mes) | Entre 10 y 15 días después del corte: se lee del extracto (§7) |
+| **Fecha de pago** | Corte + 17 días, corrida al siguiente día hábil | Entre 10 y 15 días después del corte: se lee del extracto (§7) |
 
 ### 9.1 Por qué el checkbox "Compra Internacional" en RappiCard NO debe decir "(acumula intereses)"
 
@@ -543,14 +536,7 @@ En RappiCard, en cambio:
 
 **Razón de UX:** mostrar "(acumula intereses)" cuando el sistema no acumula nada generaría confusión. Por eso desde la implementación del label dinámico (v2.7.1), tarjetas con `aplicaIntInternacional=false` muestran únicamente **"Compra Internacional"**, dejando claro que el flag es informativo y los campos USD/Tasa de abajo son opcionales.
 
-Esta decisión está implementada en `public/index.html` línea ~2509:
-```js
-const aplicaIntlForm = !!(tarjeta && tarjeta.banco
-  && tarjeta.banco.toLowerCase().includes('bancolombia') && !_dualForm);
-const intlCheckboxLabel = aplicaIntlForm
-  ? 'Compra internacional (acumula intereses)'
-  : 'Compra Internacional';
-```
+Lo decide `aplicaIntlForm` en `public/js/formularios.js` (Bancolombia sin extracto dual).
 
 ✓ Para RappiCard, `aplicaIntlForm` retorna `false` (porque `banco.includes('bancolombia')` es falso). Resultado: label "Compra Internacional" sin paréntesis.
 
@@ -563,8 +549,8 @@ const intlCheckboxLabel = aplicaIntlForm
 1. **`backend/helpers/banco.js`**:
    - `aplicaIntInternacional('Davivienda', 'Visa')` → `false` ✓
    - `isDualExtracto('Visa')` → `false` ✓
-   - `nuOpts(db, tarjetaId)` retorna `undefined` para RappiCard (porque `esNu=false` y `esBancolombia=false`) → diferidas usan modelo estándar ✓
-   - `avanceOpts(db, tarjetaId)` retorna `undefined` → avances usan modelo estándar (no "saldo facturado" de Bancolombia) ✓
+   - `nuOptsDif(db, diferida)` no activa `esNu` ni `esBancolombia`, pero sí entrega las reglas medidas de RappiCard (`reglas`, ver el punto 2) ✓
+   - `avanceOpts(db, tarjetaId)` retorna `undefined` → los avances usan el modelo estándar, porque no hay un extracto que los mida ✓
 
 2. **`backend/engine/amortizacion.js → calcularAmortizacionDiferida`**:
    - Sin flag `esBancolombia`, cae en `interesTotal = interesPeriodo` desde i=0 → la cuota 1 **sí** cobra intereses ✓

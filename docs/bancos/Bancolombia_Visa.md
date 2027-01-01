@@ -231,6 +231,8 @@ Es decir, **las cuotas resultantes NO son iguales** (no es `monto / 2` cada una)
 
 **Arrastre del interés aplazado.** Con la gracia de la cuota 1, su interés se cobra en la cuota 2. Si se reprograma cuando solo la cuota 1 está facturada, esa cuota 2 deja de existir, pero el banco **no condona** el interés: lo cobra la primera cuota del plan nuevo, junto con lo que devengó la cuota 1 desde su corte hasta el pago. En la app, "Sellar y Renacer" guarda los dos datos en la diferida hija (`interes_arrastrado` y `capital_facturado_previo`) y su cuota 1 los cobra.
 
+**Cómo se compara con el extracto.** El banco no parte nada al reprogramar: sigue imprimiendo el valor original de la compra y "N de M" con el total nuevo. La app sí parte el plan (cuotas selladas por un lado, saldo por otro), así que antes de comparar lo vuelve a armar (`backend/helpers/planReprogramado.js`). Si el banco y la app no llevan las mismas cuotas, la app emite ella misma la discrepancia `cuota_reprogramada`, con el total del banco y el capital que cobra ese mes: **el total incluye las cuotas ya facturadas**, no es lo que falta por pagar.
+
 ---
 
 ## 6. Avances — interés sobre el saldo diario
@@ -288,7 +290,7 @@ Ejemplo sintético: una cuota de $100.000 facturada el 30 a 2% MV y pagada 13 d�
 
 Con estas reglas, el interés calculado queda a menos de $25 del impreso en los diez meses:
 
-1. **Días de calendario** entre cortes impresos, sobre 30.
+1. **Días de calendario** entre cortes impresos, sobre 30. Febrero corta el último día del mes y marzo vuelve al 30: un plan que nace en febrero no se queda cortando el 28.
 2. **El día de la compra (o del avance) cuenta; el día del pago no.**
 3. **La tasa cobrada es la MENOR** entre la tasa con que nació el plan y la vigente del mes en que corta el extracto. Es la que el banco imprime en cada línea.
 4. **El interés del primer periodo** de una compra a cuotas o de una internacional de una cuota lo cobra el extracto siguiente; el de un avance, el mismo.
@@ -391,7 +393,7 @@ Festivos: fijos, los trasladables al lunes (Ley Emiliani) y los que dependen de 
 | **Helper `aplicaIntInternacional`** | `true` | `false` (porque es dual) |
 | **Helper `isDualExtracto`** | `false` | `true` |
 | **Cuota 1 de diferidas/avances** | Capital puro si `difiere_intereses_cuota1 = 1` (estándar) | Capital puro siempre — los intereses van al cargo agregado |
-| **Modelo de intereses de avances** | "Saldo facturado" desde cuota 2 — validado al peso vs extracto Platinum abr 2026 | Mismo principio observado, pero la fórmula exacta requiere un quinto ciclo de validación |
+| **Modelo de intereses de avances** | Saldo sin facturar por los días del periodo, más la cuota facturada hasta el pago (§6.2), medido en 10 extractos seguidos | Sin extractos seguidos que lo midan: la app aplica la forma general, sin las reglas de §6.5 |
 | **Tasas MV** | Iguales: cambian mes a mes (1,8895% – 1,9915%) | Iguales: cambian mes a mes (1,8311% – 1,8895%) |
 | **Comisión de avance** | $6.840 observado (fija) | Variable: $6.580 – $6.920 según el avance |
 
@@ -411,9 +413,9 @@ Festivos: fijos, los trasladables al lunes (Ley Emiliani) y los que dependen de 
 
 5. **Avances en Visa Platinum: comisión fija $6.840.** En Mastercard observamos comisiones desde $6.580 hasta $6.920 según el avance (ver la tabla de §5 de `Bancolombia_Mastercard.md`), y en Amex $6.500 constante. La diferencia puede ser por categoría de tarjeta (Platinum vs Gold) o por el monto del avance. Es información a tener en cuenta si se diseña una calculadora de avances futura.
 
-6. **El "corte de transacciones" es anterior a la fecha de fin de período impresa.** El período nominal del extracto (la leyenda "del día A al día B") **no** garantiza que todas las transacciones hasta el último día entren en ese ciclo. El banco cierra la captura de movimientos algunos días **antes** de la fecha de fin impresa; las compras de los últimos días del período pueden quedar facturadas en el extracto del ciclo **siguiente**.
-   - **Implicación para la conciliación:** una compra registrada en la app en los últimos días del ciclo (según el `dia_corte` configurado) puede aparecer todavía "del mes" en la app, pero el banco la difiere al siguiente extracto. El pago mínimo de la app quedará por encima del extracto por el valor de esa compra, y la diferencia **se resuelve sola** cuando llega el extracto del ciclo siguiente.
-   - **No es un error de datos:** la compra está bien registrada según la lógica de corte de la app; es un desfase de timing inherente a que el `dia_corte` del cliente es una aproximación del corte real de captura del banco. No debe "corregirse" moviendo la compra.
+6. **Lo comprado el día del corte sale en el extracto siguiente.** El periodo impreso ("del día A al día B") incluye el día del corte, pero las compras de ese mismo día el banco las cobra un mes después. Sus propios cargos (intereses, cuota de manejo) fechados ese día sí entran en el que cierra.
+   - **En la app:** desde el corte de diciembre de 2026 lo hace igual (`cicloDeFecha` en `backend/helpers/cortes.js`, solo Visa): una compra del día del corte entra en el extracto siguiente, y una de ese día que se vuelve plan factura allí su primera cuota. Las anteriores no se movieron.
+   - **Al conciliar:** si una compra de uno o dos días **antes** del corte no está en el papel, puede ser que el banco la procesara tarde. Se resuelve sola con el extracto siguiente o se mueve de mes a mano.
 
 ---
 
