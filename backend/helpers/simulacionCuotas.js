@@ -16,6 +16,7 @@ const { nuOptsDif, esBancolombiaBank, fechaPagoDeTarjeta } = require('./banco');
 const { minimoEfectivo } = require('./extractoOficial');
 const { addMonths } = require('./dates');
 const { SQL_TASAS_DEL_MES } = require('./reglasInteres');
+const { planCompleto } = require('./planReprogramado');
 
 const MAX_OPCIONES = 8;
 
@@ -111,6 +112,10 @@ function simularReprogramacion(db, compraId, body, aplicar) {
   const plan = compra.diferida_id ? db.prepare('SELECT * FROM diferidas WHERE id=?').get(compra.diferida_id) : null;
   if (!plan) return { status: 400, body: { error: 'La compra no tiene un plan de cuotas vinculado.' } };
 
+  // Una compra que ya se habia reprogramado trae aqui solo su saldo: el valor de la compra y el total del banco salen
+  // del plan completo (helpers/planReprogramado.js).
+  const completo = planCompleto(db, plan, compra), valorCompra = completo.valor || plan.monto;
+
   const T = compra.tarjeta_id;
   const esBancolombia = esBancolombiaBank(db, T);
   const minimo = (base, ciclo) => { const e = calcExtracto(base, T, ciclo); return e ? e.pagoMinimo : 0; };
@@ -129,9 +134,9 @@ function simularReprogramacion(db, compraId, body, aplicar) {
     try {
       const r = aplicar(mem, compraId, Object.assign({}, b, { num_cuotas_nuevas: M }), () => {});
       if (r.status !== 200) return { cuotas: M, error: (r.body && r.body.error) || 'No se puede reprogramar a ' + M + ' cuotas.' };
-      vigente = r.body.ciclo_vigente; facturadas = r.body.k; saldo = r.body.saldo_restante;
+      vigente = r.body.ciclo_vigente; facturadas = r.body.facturadas; saldo = r.body.saldo_restante;
       const hija = mem.prepare('SELECT * FROM diferidas WHERE id=?').get(r.body.hija_id);
-      const filas = filasDelPlan(mem, hija, vigente, r.body.k, M);
+      const filas = filasDelPlan(mem, hija, vigente, r.body.facturadas, M);
       filas.forEach(f => {
         // Lo que cambia es la diferencia entre los dos cálculos; se le suma a la cifra que la app muestra hoy.
         const antes = minimoHoy(f.ciclo);
@@ -139,9 +144,9 @@ function simularReprogramacion(db, compraId, body, aplicar) {
         f.minimo_despues = Math.max(0, Math.round(antes.visible + minimo(mem, f.ciclo) - antes.calculado));
       });
       return Object.assign({ cuotas: M }, resumen(filas), {
-        reparto: certezaDelReparto(esBancolombia, plan.monto, r.body.capital_por_cuota),
+        reparto: certezaDelReparto(esBancolombia, valorCompra, r.body.capital_por_cuota),
         // Lo que enseña el simulador de Bancolombia: valor de la compra / cuotas, sin intereses.
-        cifra_del_banco: esBancolombia ? Math.round(plan.monto / M) : null,
+        cifra_del_banco: esBancolombia ? Math.round(valorCompra / M) : null,
         bolsillo_liberado: r.body.bolsillo_liberado, saldo_favor_creado: r.body.saldo_favor_creado,
       });
     } finally { mem.exec('ROLLBACK TO opcion'); mem.exec('RELEASE opcion'); }
@@ -151,7 +156,7 @@ function simularReprogramacion(db, compraId, body, aplicar) {
   // El plan de hoy, desde el mismo mes que las opciones, para medir el ahorro.
   let actual = null;
   if (vigente) {
-    actual = Object.assign({ cuotas: plan.num_cuotas }, resumen(filasDelPlan(db, plan, vigente, 0, plan.num_cuotas)));
+    actual = Object.assign({ cuotas: completo.total }, resumen(filasDelPlan(db, plan, vigente, completo.selladas, completo.total)));
     resultado.forEach(o => { if (!o.error) o.ahorro = actual.interes - o.interes; });
   }
   return { status: 200, body: { ciclo: vigente, facturadas, saldo, tercero: compra.persona_nombre || null, actual, opciones: resultado } };

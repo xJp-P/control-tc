@@ -7,6 +7,7 @@
 const { hoyLocal } = require('../../helpers/dates');
 const { calcularAmortizacionDiferida } = require('../../engine/amortizacion');
 const { nuOptsDif } = require('../../helpers/banco');
+const { planCompleto } = require('../../helpers/planReprogramado');
 const { compraTerceroConReembolso } = require('../../helpers/bolsillo');
 const { bloqueoCuotasCicloCerrado } = require('../../helpers/banco');
 
@@ -137,8 +138,12 @@ module.exports = function(router, ctx) {
     // Info de la compra vinculada para la UI de "Reprogramar Cuotas" (necesita el compra_id para el
     // POST /compras/:id/reprogramar-saldo y saber si es elegible: no grupo, no tercero, no USD pura).
     const compraVinc = db.prepare('SELECT id, grupo_id, persona_id, valor_cop, valor_usd, monto_abonado, ciclo FROM compras WHERE diferida_id=? ORDER BY id LIMIT 1').get(d.id);
+    // Las cuotas que ya se facturaron antes de este plan, si es el saldo de una reprogramacion: el formulario cuenta
+    // el total como el banco y necesita el valor de la compra para saber cuanto vale una cuota.
+    const plan = planCompleto(db, d);
     res.json({
       ...d, amortizacion: amort.tabla, resumen: amort.resumen, abonos,
+      cuotas_selladas: plan.selladas, valor_compra: plan.valor, plan_original: plan.original,
       compra_id: compraVinc ? compraVinc.id : null,
       grupo_id: compraVinc ? compraVinc.grupo_id : null,
       es_de_tercero: !!(compraVinc && compraVinc.persona_id),

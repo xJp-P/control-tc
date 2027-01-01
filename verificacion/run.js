@@ -38,7 +38,8 @@ const DETECTORES = []
   .concat(require('./detectores/rappicard'))
   .concat(require('./detectores/modelos_ia'))
   .concat(require('./detectores/ia_suma'))
-  .concat(require('./detectores/motor_bancos'));
+  .concat(require('./detectores/motor_bancos'))
+  .concat(require('./detectores/reprogramadas'));
 
 async function principal() {
   const L = console.log;

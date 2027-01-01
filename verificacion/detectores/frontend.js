@@ -6396,4 +6396,5 @@ module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.cargarFrontend = cargarFrontend;
 module.exports.piezasEnOrden = piezasEnOrden;
+module.exports.ayudas = { montarConEstado, buscarNodo, textoDe };      // las comparte reprogramadas.js
 module.exports.RUTA_SIMBOLOS = RUTA_SIMBOLOS;

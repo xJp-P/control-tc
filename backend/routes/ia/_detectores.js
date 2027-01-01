@@ -10,6 +10,7 @@ const { calcExtracto } = require('../../engine/extracto');
 const { calcularAmortizacionDiferida, calcularAmortizacionAvance, tasaQueCobra } = require('../../engine/amortizacion');
 const { nuOptsDif, avanceOpts } = require('../../helpers/banco');
 const { addMonths, addDays } = require('../../helpers/dates');
+const { planCompleto } = require('../../helpers/planReprogramado');
 
 // Fecha de una linea del extracto en ISO: "17/11/2026" (Bancolombia) o "2026-11-17" (RappiCard).
 function fechaISO(s) {
@@ -806,11 +807,14 @@ function planesDeLaApp(db, tarjetaId, ciclo) {
     const tabla = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, abonos, opts).tabla;
     const f = tabla.find(r => String(r.fechaCorte).slice(0, 7) === ciclo);
     if (!f) return;
-    const c = db.prepare('SELECT id, grupo_id FROM compras WHERE diferida_id=? ORDER BY id LIMIT 1').get(d.id);
-    const selladas = d.reprog_total ? Math.max(0, d.reprog_total - d.num_cuotas) : 0;
-    const p = { tipo: 'diferida', diferida_ids: [d.id], compra_ids: c ? [c.id] : [], etiqueta: d.etiqueta, fecha: String(d.fecha_compra).slice(0, 10),
-      valor: Number(d.monto) || 0, saldo: Math.max(0, f.saldoInicial - f.cuotaCapital - (f.abonoCapital || 0)), capital: f.cuotaCapital, tasa: tasaQueCobra(opts, ciclo, Number(d.tasa_mv) || 0),
-      cuota: (f.numCuota + selladas) + '/' + (d.reprog_total || d.num_cuotas) };
+    const c = db.prepare('SELECT id, grupo_id, tarjeta_id, fecha, persona_id, descripcion FROM compras WHERE diferida_id=? ORDER BY id LIMIT 1').get(d.id);
+    // El saldo de una reprogramacion se busca en el papel por lo que el banco imprime de el: el valor y la fecha de la
+    // COMPRA, no los de la fila (su monto es lo que faltaba y su fecha, el corte en que empezo el plan nuevo).
+    const plan = planCompleto(db, d, c);
+    const p = { tipo: 'diferida', diferida_ids: [d.id], compra_ids: c ? [c.id] : [], etiqueta: d.etiqueta, fecha: String(c && d.sin_gracia_cuota1 ? c.fecha : d.fecha_compra).slice(0, 10),
+      dividida: !!(c && c.grupo_id), con_abonos: abonos.length > 0, numero: f.numCuota + plan.selladas, total: plan.total,
+      valor: plan.valor || Number(d.monto) || 0, saldo: Math.max(0, f.saldoInicial - f.cuotaCapital - (f.abonoCapital || 0)), capital: f.cuotaCapital, tasa: tasaQueCobra(opts, ciclo, Number(d.tasa_mv) || 0),
+      cuota: (f.numCuota + plan.selladas) + '/' + plan.total };
     if (c && c.grupo_id) {
       const g = grupos.get(c.grupo_id);
       if (!g) { grupos.set(c.grupo_id, p); return; }
@@ -857,8 +861,12 @@ function emparejarPlanes(planesBanco, app) {
   return out;
 }
 
-function compararSaldosPlanes(db, tarjetaId, ciclo, planesBanco) {
-  const out = { comparados: 0, sin_pareja: 0, discrepancias: [] };
+// Y con el saldo, el PLAN (v7.2.0): si al banco le quedan otras cuotas o factura otra cuota este mes, lo que cambio es
+// el numero de cuotas. Son tres cifras impresas, asi que lo dice la app y no la IA, con la correccion lista para
+// aplicar. `conPlan` en false donde el "N de M" impreso no identifica al plan (RappiCard lo reinicia).
+// `iguales`: compras cuyo plan es el del papel; lo que la IA diga de sus cuotas se descarta (_planes.js).
+function compararSaldosPlanes(db, tarjetaId, ciclo, planesBanco, conPlan = true) {
+  const out = { comparados: 0, sin_pareja: 0, discrepancias: [], iguales: [] };
   if (!Array.isArray(planesBanco) || !planesBanco.length || !tarjetaId || !ciclo) return out;
   const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CO');
   const r2 = (n) => Math.round(n * 100) / 100;
@@ -866,7 +874,28 @@ function compararSaldosPlanes(db, tarjetaId, ciclo, planesBanco) {
   pares.forEach(({ banco: b, app: p }) => {
     out.comparados++;
     const dif = r2(Number(b.saldo) - p.saldo);                 // + el banco tiene MAS, - tiene MENOS
-    if (Math.abs(dif) <= TOL_SALDO_PLAN) return;
+    const quedan = b.cuota_m - b.cuota_n, difCuota = r2(p.capital - Number(b.cuota));
+    const otroPlan = conPlan && p.tipo === 'diferida' && b.cuota_n > 0 && b.cuota_m > 0
+      && (Math.abs(difCuota) > TOL_SALDO_PLAN || (quedan !== p.total - p.numero && b.cuota_m !== p.total));
+    if (otroPlan) {
+      // La app no sabe reprogramar una compra dividida, ni un plan con abonos, ni uno sin compra: ahi solo avisa.
+      const traba = p.dividida ? 'La app todavía no puede cambiar las cuotas de una compra dividida.' : p.con_abonos ? 'Como el plan tiene abonos a capital, la app no puede cambiarle las cuotas.'
+        : !p.compra_ids.length ? 'Cambia las cuotas desde Diferidas.'
+        : b.cuota_n !== p.numero ? 'Además van en cuotas distintas: revisa primero la fecha de la compra.' : null;
+      out.discrepancias.push({
+        tipo: 'cuota_reprogramada', determinista: true,
+        descripcion: 'El banco lleva "' + p.etiqueta + '" en la cuota ' + b.cuota_n + ' de ' + b.cuota_m + ' y la app en la ' + p.numero + ' de ' + p.total + ': este mes el banco cobra ' + fmt(b.cuota) + ' y la app ' + fmt(p.capital)
+          + '. Después de esta cuota al banco le quedan ' + fmt(b.saldo) + ' por cobrar y a la app ' + fmt(p.saldo) + '.' + (traba ? ' ' + traba : ''),
+        valor_extracto: r2(Number(b.cuota)), valor_app: r2(p.capital), diferencia: r2(-difCuota),
+        compra_id: p.compra_ids[0] != null ? p.compra_ids[0] : null, compra_ids: p.compra_ids,
+        plan: { tipo: p.tipo, etiqueta: p.etiqueta, cuota_app: p.cuota, cuota_extracto: b.cuota_n + '/' + b.cuota_m, valor: r2(p.valor), saldo_extracto: r2(Number(b.saldo)), diferida_ids: p.diferida_ids },
+        impacto_pago_minimo: Math.round(difCuota), severidad: severidadPorMonto(Math.max(Math.abs(difCuota), Math.abs(dif))),
+        accion_sugerida: traba ? { operacion: 'ninguna', parametros: {} }
+          : { operacion: 'reprogramar_cuotas', parametros: { compra_id: p.compra_ids[0], num_cuotas: b.cuota_m, capital_cuota: r2(Number(b.cuota)) } },
+      });
+      return;
+    }
+    if (Math.abs(dif) <= TOL_SALDO_PLAN) { out.iguales.push(...p.compra_ids); return; }
     const cuotaBanco = (b.cuota_n && b.cuota_m) ? b.cuota_n + '/' + b.cuota_m : null;
     const interes = Math.abs(dif) * p.tasa;                    // un mes de interes sobre la diferencia
     out.discrepancias.push({
@@ -875,7 +904,7 @@ function compararSaldosPlanes(db, tarjetaId, ciclo, planesBanco) {
         + ': el banco tiene ' + fmt(Math.abs(dif)) + (dif < 0
           ? ' MENOS. Suele ser un abono a capital (tuyo, o el excedente de un pago que aplicó el banco) que la app no tiene: regístralo como abono a capital del plan. Sin él, la app cobra unos ' + fmt(interes) + ' de interés de más el mes que viene.'
           : ' MÁS. Revisa el plan en la app: un abono que el banco no aplicó, otro número de cuotas u otra tasa. Con esa diferencia la app cobra unos ' + fmt(interes) + ' de interés de menos el mes que viene.')
-        + (cuotaBanco && cuotaBanco !== p.cuota ? ' La app va en la cuota ' + p.cuota + '.' : ''),
+        + (cuotaBanco && cuotaBanco !== p.cuota ? ' La app va en la cuota ' + p.cuota.replace('/', ' de ') + '.' : ''),
       valor_extracto: r2(Number(b.saldo)), valor_app: r2(p.saldo), diferencia: dif,
       compra_id: p.compra_ids[0] != null ? p.compra_ids[0] : null, compra_ids: p.compra_ids,
       plan: { tipo: p.tipo, etiqueta: p.etiqueta, cuota_app: p.cuota, cuota_extracto: cuotaBanco, valor: r2(p.valor), diferida_ids: p.diferida_ids || [], avance_ids: p.avance_ids || [] },

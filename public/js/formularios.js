@@ -964,11 +964,15 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
   const anterior = cicloAnterior(vigente);
   const tabla = item.amortizacion || [];
   const montoR = Math.round((item.monto || 0) * 100) / 100;
+  // Si la compra ya se había reprogramado, este plan solo trae lo que faltaba. El total se cuenta como el banco (con
+  // las cuotas que se sellaron antes) y la cuota base sale del valor de la COMPRA, no del saldo.
+  const selladas = item.cuotas_selladas || 0;
+  const valorCompra = selladas && item.valor_compra > 0 ? item.valor_compra : montoR;
   // Solo para el valor inicial del campo: un hook no puede depender de un estado que aun no existe.
   // El k que se manda es el de abajo, atado al ciclo EFECTIVO que elija el usuario.
   const kVigente = tabla.filter(q => q.fechaCorte.slice(0, 7) < vigente).length;
 
-  const [numCuotas, setNumCuotas] = useState(item.num_cuotas || (kVigente + 1));
+  const [numCuotas, setNumCuotas] = useState(item.num_cuotas ? item.num_cuotas + selladas : kVigente + 1);
   const [cobrarInt, setCobrarInt] = useState(true);
   const [tasaMv, setTasaMv] = useState(((item.tasa_mv || 0) * 100).toFixed(4)); // hereda la tasa del plan
   const [confirmando, setConfirmando] = useState(false);
@@ -977,7 +981,7 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
   // Plan ORIGINAL del banco. Puede NO ser el que la app tiene hoy (una reprogramacion anterior desde
   // este mismo formulario re-planifico la fila desde el origen). De el sale la CUOTA BASE con la que
   // el banco comprime; vaciar el campo = repartir el saldo en partes iguales, como se hacia antes.
-  const [numOriginal, setNumOriginal] = useState(String(item.num_cuotas || ''));
+  const [numOriginal, setNumOriginal] = useState(String((selladas ? item.plan_original : item.num_cuotas) || ''));
   // Un extracto llega SIEMPRE despues de su corte: si estas conciliando el papel, la reprogramacion
   // ya fue efectiva en el ciclo que factura, no en el que corre. Sin declararlo se sella un mes de
   // mas y la compresion se corre (medido con NETFLIX en agosto-2026).
@@ -987,13 +991,14 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
   // k = cuotas ya facturadas antes del ciclo EFECTIVO. Saldo = monto - Σ capital(k).
   const nOrig = parseInt(numOriginal, 10) > 0 ? parseInt(numOriginal, 10) : 0;
   const kBruto = tabla.filter(q => q.fechaCorte.slice(0, 7) < cicloEfectivo).length;
-  const k = nOrig > 0 ? Math.min(nOrig, kBruto) : kBruto;
-  const cuotaBase = nOrig > 0 ? Math.round((montoR / nOrig) * 100) / 100 : 0;
+  const kPlan = nOrig > 0 && !selladas ? Math.min(nOrig, kBruto) : kBruto;   // las de ESTE plan
+  const k = selladas + kPlan;
+  const cuotaBase = nOrig > 0 ? Math.round((valorCompra / nOrig) * 100) / 100 : 0;
   // Con el plan original declarado, la cuota sellada es la del BANCO (monto/original) y no la que la
   // app proyecta hoy. Solo sirve para el encabezado; las cuotas nuevas las da la simulación.
   let sumSellado = 0;
-  if (nOrig > 0 && nOrig !== (item.num_cuotas || 0)) sumSellado = Math.round(cuotaBase) * k;
-  else for (let i = 0; i < k; i++) sumSellado += Math.round(tabla[i].cuotaCapital);
+  if (nOrig > 0 && !selladas && nOrig !== (item.num_cuotas || 0)) sumSellado = Math.round(cuotaBase) * kPlan;
+  else for (let i = 0; i < kPlan; i++) sumSellado += Math.round(tabla[i].cuotaCapital);
   const saldoRestante = Math.round((montoR - sumSellado) * 100) / 100;
 
   const M = parseInt(numCuotas, 10);
@@ -1022,7 +1027,7 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
   // Aquí no se calcula nada: el backend ejecuta la reprogramación de verdad sobre una copia en memoria y
   // devuelve cuota por cuota lo que quedaría (helpers/simulacionCuotas.js). Antes este formulario estimaba
   // el reparto y el interés por su cuenta, y no coincidían con lo que después se aplicaba.
-  const actualN = item.num_cuotas || 0;   // el mismo total que espera el campo: el del plan que se reprograma
+  const actualN = (item.num_cuotas || 0) + selladas;   // el mismo total que espera el campo: el del plan que se reprograma
   const sugeridas = [k + 1, k + 2, k + 3, k + 5].filter(n => n < actualN);
   const opciones = (valido && sugeridas.indexOf(M) === -1 ? sugeridas.concat(M) : sugeridas).sort((a, b) => a - b);
   const pedido = item.compra_id && opciones.length && tasaNum >= 0 && tasaNum < 1 && saldoRestante > 0
@@ -1052,7 +1057,7 @@ function ReprogramarForm({ item, tarjeta, onSave, onCancel }) {
         e('div', { className: 'mf-titulo' }, e(Ico, { name: 'alert', size: 18, color: 'var(--warn)' }), 'Confirmar reprogramación'),
         e('div', null, item.etiqueta, ':'),
         e('ul', { className: 'mf-lista' },
-          e('li', null, 'Se sellarán ', e('strong', null, String(k)), ' cuota(s) ya facturada(s) como registro histórico (intocables).'),
+          e('li', null, 'Se sellarán ', e('strong', null, String(kPlan)), ' cuota(s) ya facturada(s) como registro histórico (intocables).'),
           e('li', null, 'El saldo de ', e('strong', null, fmtCOP(saldoRestante)), ' se reprograma a ', e('strong', null, String(remanente)), ' cuota(s)', cobrarInt ? (' al ' + parseFloat(tasaMv).toFixed(4) + '% MV.') : ' sin intereses.'),
           plan && e('li', null, 'Pagarías ', plan.filas.map((f, i) => e('span', { key: i }, i > 0 && (i === plan.filas.length - 1 ? ' y ' : ', '), e('strong', null, fmtCOP(f.total)), f.limite ? ' el ' + DS.fechaCorta(f.limite) : '')), '.'),
           e('li', null, 'Reprogramación efectiva en el ciclo ', e('strong', null, cicloEfectivo), cicloEfectivo !== vigente ? ' (el del extracto que estás conciliando).' : ' (el vigente).'),

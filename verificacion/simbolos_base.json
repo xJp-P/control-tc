@@ -336,7 +336,7 @@
     {
       "nombre": "ReprogramarForm",
       "tipo": "function",
-      "lineas": 203,
+      "lineas": 208,
       "pieza": "js/formularios.js"
     },
     {
@@ -432,7 +432,7 @@
     {
       "nombre": "IaResultado",
       "tipo": "function",
-      "lineas": 834,
+      "lineas": 839,
       "pieza": "js/ia.js"
     },
     {

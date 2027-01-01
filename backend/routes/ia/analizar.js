@@ -15,7 +15,7 @@ const { construirPrompt } = require('./_prompt');
 const { detectarReversos, detectarPagosOmitidos, calibrarSeveridad, conciliarIntereses, marcarDentroDeIntereses, cruzarPagosDetectados, detectarFechasCorridas,
   cruzarSobrantes, detectarClasificacionIntl, detectarFechasPlanes, detectarAbonosReversados, marcarPagosReversados,
   compararSaldosPlanes } = require('./_detectores');
-const { compararInteresPlanes, descartarReprogramacionAparente, descartarPagosComoCompra } = require('./_planes');
+const { compararInteresPlanes, descartarLoDichoDelPlan, descartarReprogramacionAparente, descartarPagosComoCompra } = require('./_planes');
 const { aplicaIntInternacional, esBancolombiaBank } = require('../../helpers/banco');
 const { costoIntlDeCompra } = require('../../helpers/interesIntl');
 const { corteDeCiclo } = require('../../helpers/cortes');
@@ -668,7 +668,11 @@ module.exports = function(router, ctx) {
       // plan: sin esta comparacion nadie lo veia. Solo con estrategias que leen los planes (parsearPlanes).
       try {
         if (estrategia && typeof estrategia.parsearPlanes === 'function' && mv && mv.tarjeta) {
-          const saldos = compararSaldosPlanes(db, mv.tarjeta.id, mv.ciclo, estrategia.parsearPlanes(texto_redactado) || []);
+          const saldos = compararSaldosPlanes(db, mv.tarjeta.id, mv.ciclo, estrategia.parsearPlanes(texto_redactado) || [], !estrategia.reiniciaNumeracion);
+          if (!estrategia.reiniciaNumeracion) {
+            const n = descartarLoDichoDelPlan(resu, saldos);
+            if (n) resu.planes_repetidos_descartados = n;
+          }
           resu.saldos_planes = { comparados: saldos.comparados, distintos: saldos.discrepancias.length, sin_pareja: saldos.sin_pareja };
           if (saldos.discrepancias.length) {
             if (!Array.isArray(resu.discrepancias)) resu.discrepancias = [];

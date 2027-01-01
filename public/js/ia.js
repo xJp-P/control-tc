@@ -314,7 +314,10 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
     if (op === 'reprogramar_cuotas') {
       const esDividir = Array.isArray(p.cuotas) && p.cuotas.length > 0;
       if (esDividir) return { titulo: 'Reprogramar dividiendo en cuotas', endpoint: 'POST /api/compras/' + cid + '/dividir-cuotas', filas: [['Compra', '#' + cid], ['Cuotas (irregulares)', String(p.cuotas.length)], ['Detalle', p.cuotas.map(q => q.ciclo + ': ' + fmtCOP(q.monto)).join('   |   ')]] };
-      const filasRepro = [['Compra', '#' + cid], ['Nuevo total de cuotas', String(p.num_cuotas || '')], ['Ciclo efectivo de la reprogramación', ciclo]];
+      const plan = d.plan || {}, cuotaDe = c => 'cuota ' + String(c).replace('/', ' de ');
+      const filasRepro = [['Compra', plan.etiqueta || ('#' + cid)]];
+      if (plan.cuota_app && plan.cuota_extracto) filasRepro.push(['En la app', cuotaDe(plan.cuota_app)], ['En el extracto', cuotaDe(plan.cuota_extracto)]);
+      filasRepro.push(['Nuevo total de cuotas', String(p.num_cuotas || '')], ['Ciclo efectivo de la reprogramación', ciclo]);
       const capExtR = Number(p.capital_cuota != null ? p.capital_cuota : d.valor_extracto);
       if (capExtR > 0) filasRepro.push(['Capital que factura el extracto', fmtCOP(capExtR) + ' — el reparto del saldo debe reproducirlo']);
       if (Number(p.num_cuotas_original) > 0) filasRepro.push(['Plan original del banco', String(p.num_cuotas_original) + ' cuota(s)']);
@@ -535,7 +538,9 @@ function IaResultado({ resultado, isMock, tarjetaId, ciclo, onAplicada, onReanal
           if (!a.diferida_id) throw new Error('La compra #' + cid + ' no es una compra a cuotas (diferida).');
           const dif = await api('/diferidas/' + a.diferida_id);
           if (!dif || dif.error) throw new Error((dif && dif.error) || 'No se pudo leer el plan de cuotas de la compra #' + cid + '.');
-          if (cuotasFacturadasAntesDe(dif, ciclo) > 0) {
+          // Lo mismo si la compra YA se habia reprogramado (sin_gracia_cuota1): num_cuotas es el total del
+          // banco, con las cuotas que la app sello antes, y el otro destino lo tomaria como cuotas por pagar.
+          if (cuotasFacturadasAntesDe(dif, ciclo) > 0 || dif.sin_gracia_cuota1) {
             // ciclo_efectivo = el ciclo del EXTRACTO que se concilia, NUNCA el vigente: el papel llega
             // despues de su corte, asi que la reprogramacion ya fue efectiva ahi. Sin declararlo el
             // backend sella un mes de mas y corre la compresion (medido con NETFLIX en agosto-2026:

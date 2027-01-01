@@ -11,6 +11,7 @@ const { compraTerceroConReembolso } = require('../../helpers/bolsillo');
 const { tasaDelMesDeCompra } = require('../../helpers/tasas');
 const { cicloDeFecha, corteDeCiclo } = require('../../helpers/cortes');
 const { simularReprogramacion } = require('../../helpers/simulacionCuotas');
+const { planCompleto } = require('../../helpers/planReprogramado');
 
 // Reparte un saldo en `cuotas` conservando la CUOTA BASE del plan original y comprimiendo las
 // unidades sobrantes en las PRIMERAS cuotas (las siguientes a facturar). Es el modelo real del
@@ -53,6 +54,27 @@ function deducirPlanOriginal(tablaDe, monto, M, V, capitalExtracto) {
     if (Math.round(caps[0]) === Math.round(capitalExtracto)) return n;
   }
   return 0;
+}
+
+// Reparto de lo que falta de un plan que YA se habia reprogramado (v7.2.0). La cuota base es la del plan con que nacio
+// la compra, no la del saldo. Con el extracto en la mano manda el papel: si la base conocida no da la cuota que
+// factura, se busca otro plan de origen que la de, y si ninguno la da, esa cuota va tal cual y el resto en partes
+// iguales. Devuelve el capital de cada cuota, o null si va en partes iguales.
+function repartirSaldoDeHija(plan, declarado, M, saldo, cuotas, capitalExtracto) {
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const con = (n) => {
+    const base = plan.valor && n > 0 ? r2(plan.valor / n) : 0;
+    return base > 0 && Math.round(saldo / base) >= cuotas ? repartirComprimido(saldo, base, cuotas) : null;
+  };
+  const conocido = con(declarado || plan.original);
+  if (!(capitalExtracto > 0)) return declarado ? conocido : null;
+  const cuadra = (caps) => Math.abs((caps ? caps[0] : saldo / cuotas) - capitalExtracto) <= 2;
+  if (cuadra(conocido)) return conocido;
+  if (!declarado) for (let n = M; n <= 120; n++) { const caps = con(n); if (caps && cuadra(caps)) return caps; }
+  if (cuadra(null) || cuotas < 2 || capitalExtracto >= saldo) return null;
+  const igual = r2((saldo - capitalExtracto) / (cuotas - 1)), caps = [capitalExtracto];
+  for (let i = 1; i < cuotas - 1; i++) caps.push(igual);
+  return caps.concat(r2(saldo - caps.reduce((s, x) => s + x, 0)));
 }
 
 module.exports = function(router, ctx) {
@@ -352,11 +374,24 @@ module.exports = function(router, ctx) {
     if (extV && extV.estado === 'pagado') {
       return salir(403, { error: 'No se puede reprogramar: el extracto del ciclo vigente ' + V + ' ya está pagado.' });
     }
+    // EL PLAN DEL BANCO. Si la compra ya se habia reprogramado, esta diferida solo lleva lo que faltaba: las cuotas
+    // selladas antes cuentan en el total que escribe el usuario y en el "N de M" que imprime el banco (v7.2.0; antes
+    // M se tomaba como cuotas por pagar y a un plan que el banco dejaba en 4 la app le ponia 5).
+    const plan = planCompleto(db, d, c);
+    const capitalExtracto = Number(capital_cuota_extracto) > 0 ? Number(capital_cuota_extracto) : 0;
+    if (plan.selladas && String(d.fecha_primer_corte).slice(0, 7) > V) {
+      return salir(409, { error: 'La app ya dio por facturada la cuota de ' + V + ' de esta compra con el plan anterior, y lo que falta empieza en ' + String(d.fecha_primer_corte).slice(0, 7) + '. Revisa ese plan en Diferidas antes de cambiarlo.' });
+    }
     // Idempotencia: si la diferida vinculada YA es un saldo reprogramado anclado al vigente (nació con
     // sin_gracia_cuota1=1 y su primer corte en V), un 2º POST (doble clic/reintento) crearía un "nieto" y
     // reemplazaría en silencio el plan recién creado. Se rechaza. Una reprogramación legítima futura tendrá
     // el vigente avanzado → su primer corte ya no será corte(V) actual → no se bloquea.
-    if (d.sin_gracia_cuota1 && d.fecha_primer_corte === corteDeCiclo(V, diaCorte)) {
+    // Con el extracto en la mano si se puede corregir: el plan de la app no es el que imprime el banco.
+    const corrige = () => {
+      const q = calcularAmortizacionDiferida(d.monto, d.tasa_mv, d.num_cuotas, d.fecha_compra, d.fecha_primer_corte, null, nuOptsDif(db, d)).tabla[0];
+      return capitalExtracto > 0 && (M !== plan.total || !q || Math.abs(q.cuotaCapital - capitalExtracto) > 2);
+    };
+    if (d.sin_gracia_cuota1 && d.fecha_primer_corte === corteDeCiclo(V, diaCorte) && !corrige()) {
       return salir(409, { error: 'Esta diferida ya es un saldo reprogramado al ciclo vigente ' + V + '. Para cambiarla de nuevo, revierte primero o espera al próximo ciclo.' });
     }
 
@@ -371,9 +406,11 @@ module.exports = function(router, ctx) {
     // Si no lo declararon, se DEDUCE del capital que el extracto factura este ciclo (ver
     // deducirPlanOriginal). Sin ninguna de las dos cosas se conserva el plan de la fila y el reparto
     // uniforme de siempre: el comportamiento anterior queda intacto.
-    const nOrigDeducido = (!nOrigDeclarado && Number(capital_cuota_extracto) > 0)
-      ? deducirPlanOriginal(tablaDe, d.monto, M, V, Number(capital_cuota_extracto)) : 0;
-    const nOrig = nOrigDeclarado || nOrigDeducido || d.num_cuotas;
+    // En un plan ya reprogramado las cuotas que faltan por sellar son las de SU calendario, no las de otro plan: el
+    // origen solo decide como se reparte lo que queda (repartirSaldoDeHija).
+    const nOrigDeducido = (!nOrigDeclarado && !plan.selladas && capitalExtracto > 0)
+      ? deducirPlanOriginal(tablaDe, d.monto, M, V, capitalExtracto) : 0;
+    const nOrig = (!plan.selladas && (nOrigDeclarado || nOrigDeducido)) || d.num_cuotas;
     const declaraPlan = !!(nOrigDeclarado || nOrigDeducido);
     const amortOrig = calcularAmortizacionDiferida(d.monto, d.tasa_mv, nOrig, d.fecha_compra, d.fecha_primer_corte, null, nuOptsDif(db, d));
     const cuotaBase = Math.round((d.monto / nOrig) * 100) / 100;
@@ -381,8 +418,9 @@ module.exports = function(router, ctx) {
     // k = cuotas ya FACTURADAS (fechaCorte en un ciclo estrictamente anterior al vigente). El corte del
     // vigente aún no llegó → su cuota NO se sella (es parte del saldo/hija).
     const k = tabla.filter(q => q.fechaCorte.slice(0, 7) < V).length;
-    if (M <= k) return salir(400, { error: 'El nuevo total (' + M + ') debe ser mayor que las ' + k + ' cuota(s) ya facturadas antes del ciclo vigente ' + V + '.' });
-    const remanente = M - k;
+    const facturadas = plan.selladas + k;      // las de ahora y las de una reprogramacion anterior
+    if (M <= facturadas) return salir(400, { error: 'El nuevo total (' + M + ') debe ser mayor que las ' + facturadas + ' cuota(s) ya facturadas antes del ciclo vigente ' + V + '.' });
+    const remanente = M - facturadas;
     // Capital de cada cuota sellada (entero) + saldo restante EXACTO = monto − Σsellado. Así la
     // invariante Σ(sellado) + saldoRestante == monto se cumple AL PESO (sin drift de redondeo).
     const sealCapitals = tabla.slice(0, k).map(q => Math.round(q.cuotaCapital));
@@ -394,6 +432,12 @@ module.exports = function(router, ctx) {
     // faltan por facturar no sobra ninguna: conservar la cuota base dejaba la última en NEGATIVO (12 -> 18:
     // 17 cuotas de base suman más que el saldo) y el plan no se alargaba. Ahí el saldo va en partes iguales.
     const comprime = declaraPlan && Math.round(saldoRestante / cuotaBase) >= remanente;
+    const reparto = plan.selladas ? repartirSaldoDeHija(plan, nOrigDeclarado, M, saldoRestante, remanente, capitalExtracto)
+      : (comprime && remanente > 0 && cuotaBase > 0 ? repartirComprimido(saldoRestante, cuotaBase, remanente) : null);
+    // Si al banco solo le queda una cuota y no es el saldo de la app, el plan no es lo unico distinto.
+    if (plan.selladas && remanente === 1 && capitalExtracto > 0 && Math.abs(saldoRestante - capitalExtracto) > 100) {
+      return salir(409, { error: 'El extracto cobra una última cuota de $' + Math.round(capitalExtracto).toLocaleString('es-CO') + ' y en la app quedan $' + Math.round(saldoRestante).toLocaleString('es-CO') + '. Revisa si falta un abono a capital antes de cambiar las cuotas.' });
+    }
 
     // ARRASTRE del interes diferido de la cuota 1. En una diferida con gracia (Bancolombia) la cuota 1
     // NO cobra su interes: lo cobra la cuota 2. Si solo se facturo la cuota 1 y se reprograma, esa cuota
@@ -494,7 +538,7 @@ module.exports = function(router, ctx) {
         const r = db.prepare(`INSERT INTO compras (tarjeta_id, fecha, descripcion, valor_cop, persona_id, estado, ciclo, notas, nota_personal, es_internacional, ciclo_manual, tasa_intl, monto_abonado, monto_bolsillo, interes_sellado)
                               VALUES (?,?,?,?,?,?,?,?,?,0,1,NULL,?,?,?)`)
           .run(c.tarjeta_id, c.fecha, c.descripcion, capital, c.persona_id || null, estadoSello, ciCuota,
-               'Cuota ' + (i + 1) + '/' + M + ' sellada por reprogramacion de saldo (' + d.num_cuotas + '->' + M + ')', c.nota_personal || null, abonado, bolSello, intSellado);
+               'Cuota ' + (plan.selladas + i + 1) + '/' + M + ' sellada por reprogramacion de saldo (' + plan.total + '->' + M + ')', c.nota_personal || null, abonado, bolSello, intSellado);
         sellados.push(r.lastInsertRowid);
       }
 
@@ -507,14 +551,14 @@ module.exports = function(router, ctx) {
         //     nuevo del banco) -> el badge muestra la numeracion del plan "(k+1)/M" (ej. 2/2), no la local 1/1.
         const rDif = db.prepare(`INSERT INTO diferidas (tarjeta_id, etiqueta, monto, tasa_mv, num_cuotas, fecha_compra, fecha_primer_corte, estado, notas, sin_gracia_cuota1, reprog_total, interes_arrastrado, capital_facturado_previo)
                                  VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?)`)
-          .run(c.tarjeta_id, c.descripcion, saldoRestante, tasaHija, remanente, fechaCompraHija, fechaPrimerCorteHija, 'activo', 'Saldo reprogramado (' + d.num_cuotas + '->' + M + ')', M,
+          .run(c.tarjeta_id, c.descripcion, saldoRestante, tasaHija, remanente, fechaCompraHija, fechaPrimerCorteHija, 'activo', 'Saldo reprogramado (' + plan.total + '->' + M + ')', M,
                interesArrastrado > 0 ? interesArrastrado : null, capitalFacturadoPrevio > 0 ? capitalFacturadoPrevio : null);
         hijaId = rDif.lastInsertRowid;
         // Re-vincular la compra ORIGINAL al saldo vivo del vigente (conserva id/fecha/created_at).
         // valor_usd/tasa_usd=NULL → el saldo es COP puro; evita que syncData paso 1 lo reviva a
         // ROUND(valor_usd*tasa_usd) en tarjetas no duales. es_internacional/tasa_intl se conservan.
         db.prepare(`UPDATE compras SET estado='diferida', valor_cop=?, valor_usd=NULL, tasa_usd=NULL, ciclo=?, ciclo_manual=1, diferida_id=?, monto_bolsillo=0, monto_bolsillo_usd=0, notas=? WHERE id=?`)
-          .run(saldoRestante, V, hijaId, (notasBase ? notasBase + ' | ' : '') + 'Diferida a ' + remanente + ' cuotas | Saldo reprogramado ' + d.num_cuotas + '->' + M, c.id);
+          .run(saldoRestante, V, hijaId, (notasBase ? notasBase + ' | ' : '') + 'Diferida a ' + remanente + ' cuotas | Saldo reprogramado ' + plan.total + '->' + M, c.id);
         // MODELO DEL BANCO (calibrado con el extracto de agosto-2026, NETFLIX 4->3): al reducir el
         // numero de cuotas NO re-amortiza el saldo en partes iguales. Conserva la CUOTA BASE del plan
         // original y mete las unidades sobrantes en la SIGUIENTE cuota a facturar. Observado:
@@ -523,8 +567,8 @@ module.exports = function(router, ctx) {
         let optsHijaFinal = optsHija;
         if (interesArrastrado > 0) optsHijaFinal = Object.assign({}, optsHijaFinal || {}, { interesArrastrado });
         if (capitalFacturadoPrevio > 0 && optsHijaFinal && optsHijaFinal.fechaPagoDe) optsHijaFinal = Object.assign({}, optsHijaFinal, { capitalFacturadoPrevio });
-        if (comprime && remanente > 0 && cuotaBase > 0) {
-          const caps = repartirComprimido(saldoRestante, cuotaBase, remanente);
+        if (reparto) {
+          const caps = reparto;
           const insCap = db.prepare('INSERT INTO capital_cuotas (diferida_id, cuota_num, capital) VALUES (?,?,?)');
           const mapa = {};
           caps.forEach((cap, i) => { insCap.run(hijaId, i + 1, cap); mapa[i + 1] = cap; });
@@ -552,7 +596,7 @@ module.exports = function(router, ctx) {
                 VALUES (?,?, 'reprogramacion', ?,?,?,?,?)`)
               .run(c.persona_id, prepagoFuturo, c.id, c.tarjeta_id,
                    'Prepago de cuotas futuras por reprogramacion de ' + c.descripcion, hoyLocal(),
-                   'Reprogramacion de saldo ' + d.num_cuotas + '->' + M + ': habia reembolsado cuotas del plan viejo que ya no existen. Ese prepago queda a su favor para aplicarlo a la deuda que elijas.');
+                   'Reprogramacion de saldo ' + plan.total + '->' + M + ': habia reembolsado cuotas del plan viejo que ya no existen. Ese prepago queda a su favor para aplicarlo a la deuda que elijas.');
             saldoFavorCreado += prepagoFuturo;
           }
           restante = 0;
@@ -590,8 +634,8 @@ module.exports = function(router, ctx) {
     });
     reprogramar();
 
-    registrar('Reprogramacion de saldo: ' + c.descripcion + ' (' + d.num_cuotas + ' -> ' + M + '; ' + k + ' selladas, saldo ' + Math.round(saldoRestante) + ' a ' + remanente + ')', c.tarjeta_id);
-    return salir(200, { ok: true, k, remanente, saldo_restante: Math.round(saldoRestante), hija_id: hijaId, sellados, ciclo_vigente: V, tasa_hija: tasaHija, bolsillo_liberado: Math.round(bolsilloLiberado), saldo_favor_creado: Math.round(saldoFavorCreado), num_cuotas_original: nOrig, plan_original_deducido: !!nOrigDeducido, capital_por_cuota: capitalPorCuotaAplicado, interes_arrastrado: interesArrastrado });
+    registrar('Reprogramacion de saldo: ' + c.descripcion + ' (' + plan.total + ' -> ' + M + '; ' + k + ' selladas, saldo ' + Math.round(saldoRestante) + ' a ' + remanente + ')', c.tarjeta_id);
+    return salir(200, { ok: true, k, facturadas, remanente, saldo_restante: Math.round(saldoRestante), hija_id: hijaId, sellados, ciclo_vigente: V, tasa_hija: tasaHija, bolsillo_liberado: Math.round(bolsilloLiberado), saldo_favor_creado: Math.round(saldoFavorCreado), num_cuotas_original: nOrig, plan_original_deducido: !!nOrigDeducido, capital_por_cuota: capitalPorCuotaAplicado, interes_arrastrado: interesArrastrado });
   }
 
   router.post('/:id/reprogramar-saldo', (req, res) => {

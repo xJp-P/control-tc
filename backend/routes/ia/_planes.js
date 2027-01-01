@@ -91,6 +91,29 @@ function descartarReprogramacionAparente(resu, db, tarjetaId, ciclo, planesBanco
   return antes - resu.discrepancias.length;
 }
 
+// Donde la app ya comparo cada plan con el papel (cuota N de M, lo que cobra este mes y lo que queda), esa comparacion
+// es la unica voz sobre las cuotas de la compra: sobra lo que la IA diga de ellas, este el plan igual o distinto, y
+// tambien la misma cuota repetida como compra que falta o con otro monto. Devuelve cuantas quito.
+const DEL_PLAN = { cuota_reprogramada: 1, monto_erroneo: 1 };
+function descartarLoDichoDelPlan(resu, saldos) {
+  if (!resu || !Array.isArray(resu.discrepancias) || !saldos) return 0;
+  const cambiados = saldos.discrepancias.filter(d => d.tipo === 'cuota_reprogramada');
+  const iguales = new Set((saldos.iguales || []).map(Number)), distintos = new Set(cambiados.flatMap(d => d.compra_ids).map(Number));
+  const cerca = (a, b) => Math.abs(Number(a) - Number(b)) <= TOL_CUOTA;
+  const antes = resu.discrepancias.length;
+  resu.discrepancias = resu.discrepancias.filter(d => {
+    if (!d || d.determinista) return true;
+    const acc = d.accion_sugerida || {}, par = acc.parametros || {}, id = Number(d.compra_id != null ? d.compra_id : par.compra_id);
+    const cuotas = d.tipo === 'cuota_reprogramada' || acc.operacion === 'reprogramar_cuotas';
+    if (iguales.has(id)) return !cuotas;
+    if (distintos.has(id)) return !(cuotas || DEL_PLAN[d.tipo]);
+    if (!(OMITIDAS[d.tipo] || acc.operacion === 'crear_compra' || acc.operacion === 'crear_diferida_omitida')) return true;
+    const montos = [d.valor_extracto, par.valor_cop, par.valor, par.monto, par.capital].filter(v => Number(v) > 0);
+    return !cambiados.some(x => montos.some(v => cerca(v, x.valor_extracto) || cerca(v, x.plan.valor)));
+  });
+  return antes - resu.discrepancias.length;
+}
+
 // Un PAGO que la IA tomo por compra. El diseño nuevo de RappiCard lo imprime en positivo: "crear compra" ahi
 // registraria como gasto la plata con que se pago el mes anterior. Se quita si su monto es el de un pago leido
 // del extracto y ninguna compra del papel vale lo mismo. Devuelve cuantas quito.
@@ -111,4 +134,4 @@ function descartarPagosComoCompra(resu, negativos, lineas) {
   return antes - resu.discrepancias.length;
 }
 
-module.exports = { compararInteresPlanes, descartarReprogramacionAparente, descartarPagosComoCompra };
+module.exports = { compararInteresPlanes, descartarLoDichoDelPlan, descartarReprogramacionAparente, descartarPagosComoCompra };
