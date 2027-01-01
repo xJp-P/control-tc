@@ -199,18 +199,8 @@ function App() {
       .then(() => setAvisosListos(true));
   }, [tarjetas]);
 
-  // Data sync on startup
-  const syncDoneRef = useRef(false);
-  useEffect(() => {
-    if (syncDoneRef.current) return;
-    syncDoneRef.current = true;
-    api('/sync', { method: 'POST' }).then(r => {
-      if (r && r.fixes > 0) {
-        console.log('[Sync] ' + r.fixes + ' correcciones aplicadas');
-        loadTarjetas();
-      }
-    });
-  }, []);
+  // La sincronizacion de datos NO se pide desde aqui: el backend la hace al abrir la base, antes de
+  // atender la primera peticion. Pedirla otra vez al cargar la pantalla la corria dos veces (v7.2.0).
 
   // Modal bloqueante: tarjetas Bancolombia que no tienen difiere_intereses_cuota1 configurado
   const [bancolombiaPendientes, setBancolombiaPendientes] = useState([]);

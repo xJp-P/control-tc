@@ -6324,7 +6324,45 @@ const F40 = {
   },
 };
 
-module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35, F36, F37, F38, F39, F40];
+// ─── F41: al arrancar, la sincronizacion corre UNA vez ──────────────────────
+// POR QUE EXISTE: el registro de arranque mostraba "[Sync] Ejecutando sincronizacion de datos..." dos veces.
+// El backend la corre al abrir la base (initDb) y la pantalla la pedia de nuevo al cargar: el mismo trabajo dos
+// veces, y la segunda escribiendo mientras la app ya esta leyendo.
+//   [A] abrir la app sobre una copia la corre exactamente una vez
+//   [B] cargar la pantalla no escribe nada: ningun efecto de App hace una peticion que no sea de lectura
+const F41 = {
+  id: 'F41',
+  nombre: 'Arranque: la sincronizacion de datos corre una sola vez',
+  async medir(raiz) {
+    const notas = [], cifras = {};
+    const original = console.log;
+    let corridas = 0;
+    console.log = function () { if (/^\[Sync\] Ejecutando/.test(String(arguments[0]))) corridas++; };
+    try { await conApp(raiz, 'F41', async () => {}); } finally { console.log = original; }
+    cifras.al_abrir = corridas;
+    if (corridas !== 1) notas.push('FALLO [A]: al abrir la base la sincronizacion corrio ' + corridas + ' veces');
+
+    const pedidas = [];
+    const respuesta = { ok: true, status: 200, json: async () => ({}) };
+    const ctx = montarConEstado(raiz, [], { fetch: (url, o) => { pedidas.push(((o && o.method) || 'GET').toUpperCase() + ' ' + String(url).replace(/^.*\/api/, '/api')); return Promise.resolve(respuesta); } });
+    ctx.App();
+    ctx.__efectos.forEach(f => { try { const r = f.fn(); if (r && typeof r.catch === 'function') r.catch(() => {}); } catch (e) {} });
+    await new Promise(r => setTimeout(r, 20));
+    cifras.peticiones = pedidas.length;
+    if (!pedidas.some(p => p === 'GET /api/tarjetas')) notas.push('FALLO de sanidad [B]: no se vio la carga de las tarjetas (' + pedidas.join(', ') + ')');
+    const escriben = pedidas.filter(p => !/^GET /.test(p));
+    if (escriben.length) notas.push('FALLO [B]: al cargar, la pantalla pide ' + escriben.join(', '));
+    return resultado(notas.length === 0, cifras, notas);
+  },
+  defecto: 'la pantalla vuelve a pedir la sincronizacion al cargar',
+  mutar(raiz) {
+    const p = path.join(raiz, 'public', 'js', 'app.js'), s = leer(p), a = '  useEffect(() => { loadTarjetas(); }, [loadTarjetas]);';
+    if (s.split(a).length !== 2) throw new Error('aguja no unica: ' + a);
+    fs.writeFileSync(p, s.replace(a, a + " useEffect(() => { api('/sync', { method: 'POST' }); }, []);"), 'utf8');
+  },
+};
+
+module.exports = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35, F36, F37, F38, F39, F40, F41];
 module.exports.medirSimbolos = medirSimbolos;
 module.exports.cargarFrontend = cargarFrontend;
 module.exports.piezasEnOrden = piezasEnOrden;
